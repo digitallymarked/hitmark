@@ -456,6 +456,14 @@ kbd {
 .thumb .tools button { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; background: rgba(0,0,0,0.62); color: #fff; }
 .thumb .tools .ic, .thumb .tools svg { width: 12px; height: 12px; }
 .thumb .tools button:focus-visible { box-shadow: var(--ring); }
+.thumb .role {
+  position: absolute; left: 3px; bottom: 3px; height: 15px; padding: 0 5px; border-radius: 5px;
+  font: 600 9px/15px var(--font); letter-spacing: 0.01em; background: rgba(0,0,0,0.62); color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18);
+}
+.thumb .role[data-role="reference"] { background: rgba(255,255,255,0.92); color: #171717; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.14); }
+@media (hover: hover) and (pointer: fine) { .thumb .role:hover { filter: brightness(1.12); } }
+.thumb .role:focus-visible { box-shadow: var(--ring); }
 .thumbs.sm .thumb { width: 36px; height: 26px; border-radius: 5px; }
 .thumbs.sm .thumb .kind, .thumbs.sm .thumb .tools { display: none; }
 .drop { position: relative; }
@@ -551,6 +559,30 @@ kbd {
 .confirm .opts { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .confirm .opts .btn { justify-content: center; }
 
+/* ---------- Clear fixed items prompt ----------
+   Neutral chrome (never annotation red). Positioned instantly with the untransitioned translate of
+   .float; it enters with opacity + a 6px rise from the toolbar side (--dy), no scale. */
+.fixp {
+  display: flex; align-items: center; gap: 6px; min-height: 44px; max-width: min(460px, calc(100vw - 16px));
+  padding: 6px 6px 6px 10px; border-radius: 12px; font-size: 12px; line-height: 16px;
+  scale: 1; transform: translateY(var(--dy, 6px));
+  transition: opacity 120ms ease, transform 160ms var(--ease-out), visibility 0s linear 160ms;
+}
+.fixp[data-open] { scale: 1; transform: none; transition: opacity 160ms ease, transform 240ms var(--ease-out), visibility 0s; }
+.fixp .fx-ic { width: 20px; height: 20px; border-radius: 999px; display: grid; place-items: center; flex: none; background: var(--row-on); color: var(--fg); }
+.fixp .fx-ic .ic, .fixp .fx-ic svg { width: 12px; height: 12px; }
+.fixp .fx-tx { display: flex; flex-direction: column; min-width: 0; margin-right: 6px; }
+.fixp .fx-tx b { font-weight: 600; color: var(--fg); white-space: nowrap; }
+.fixp .fx-tx span { font-size: 11px; line-height: 14px; color: var(--fg3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fixp .btn { height: 28px; }
+/* Review bar inside the popover: which flagged note this is, and the two decisions. */
+.rev { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-radius: 8px; background: var(--row); font-size: 12px; color: var(--fg); }
+.rev .rev-dot { width: 6px; height: 6px; border-radius: 9px; background: var(--fg2); flex: none; }
+.rev[data-level="changed"] .rev-dot { background: var(--dn-changed); }
+.rev .rev-l { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rev .grow { flex: 1; }
+.rev .btn { height: 26px; padding: 0 8px; }
+
 /* ---------- Toast ---------- */
 .toast { display: flex; align-items: center; gap: 8px; min-height: 38px; max-width: min(460px, calc(100vw - 16px)); padding: 6px 6px 6px 12px; border-radius: 12px; font-size: 12px; line-height: 16px; }
 .toast:not(:has(.btn)) { padding-right: 12px; }
@@ -565,6 +597,7 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .float, .float[data-open] { scale: 1; }
   .float { transition: opacity 120ms ease, visibility 0s linear 120ms; }
+  .fixp, .fixp[data-open] { transform: none; }
   .float[data-open] { transition: opacity 120ms ease, visibility 0s; }
   .toolbar[data-snapping] { transition: none; }
   .tbar-shell, .tbar-clip, .toolbar[data-collapsed] .tbar-shell, .toolbar[data-collapsed] .tbar-clip, .toolbar[data-collapsed][data-has-open] .tbar-ind { transition: none; }
@@ -921,6 +954,128 @@ kbd {
     if (style) out.style = styleOf(el);
     return out;
   }
+  var isMeaningful = (el) => LEAF.test(el.localName) || !!visibleText(el, 8);
+  var interArea = (a, r) => Math.max(0, Math.min(a.right, r.right) - Math.max(a.left, r.left)) * Math.max(0, Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top));
+  var sigClasses = (el) => stableClasses(el).slice(0, 2).map((c) => "." + esc(c)).join("");
+  var indexIn = (el) => [...el.parentElement.children].indexOf(el) + 1;
+  function commonAncestor(els) {
+    if (!els.length) return null;
+    let a = els[0].parentElement;
+    while (a && !els.every((e) => a.contains(e))) a = a.parentElement;
+    return a;
+  }
+  function edgeHint(els, r) {
+    const fx = [];
+    const fy = [];
+    const sides = /* @__PURE__ */ new Set();
+    for (const el of els) {
+      const b = el.getBoundingClientRect();
+      fx.push(Math.max(0, Math.min(b.right, r.right) - Math.max(b.left, r.left)) / b.width);
+      fy.push(Math.max(0, Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top)) / b.height);
+      const rtl = getComputedStyle(el).direction === "rtl";
+      const startEdge = rtl ? r.right >= b.right - 4 : r.left <= b.left + 4;
+      const endEdge = rtl ? r.left <= b.left + 4 : r.right >= b.right - 4;
+      sides.add(startEdge && !endEdge ? "leading" : endEdge && !startEdge ? "trailing" : "middle");
+    }
+    const x = Math.max(...fx);
+    const y = Math.max(...fy);
+    const each = els.length > 1 ? " of each" : "";
+    if (x < 0.5 && sides.size === 1) {
+      const side = [...sides][0];
+      const el = els[0];
+      const b = el.getBoundingClientRect();
+      const px = Math.round(Math.max(...els.map((e) => {
+        const q = e.getBoundingClientRect();
+        return Math.min(q.right, r.right) - Math.max(q.left, r.left);
+      })));
+      let hint = side === "middle" ? `covers only a vertical strip (${px}px wide) through the middle${each}` : `${side} edge only: the first ${px}px${each} (${Math.round(b.width)}px wide)`;
+      if (side === "leading") {
+        const before = getComputedStyle(el, "::before");
+        const marker = el.localName === "li" && getComputedStyle(el).listStyleType !== "none";
+        if (before.content && before.content !== "none" && before.content !== "normal") hint += ", where the ::before bullet / icon sits";
+        else if (marker) hint += ", where the list bullets sit";
+        else hint += ", the leading icon / bullet area";
+      }
+      return hint;
+    }
+    if (y < 0.5) return `covers only a horizontal strip (${Math.round(y * 100)}% of the height${each})`;
+    if (x < 0.95) return `covers ${Math.round(x * 100)}% of the width${each}`;
+    return "";
+  }
+  function overlapsIn(container, rect, { skip = () => false, limit = 3e3 } = {}) {
+    const r = { left: rect.left, top: rect.top, right: rect.left + rect.w, bottom: rect.top + rect.h };
+    const rArea = Math.max(1, rect.w * rect.h);
+    const cands = [];
+    const all = container.querySelectorAll("*");
+    for (let i = 0; i < all.length && i < limit; i++) {
+      const el = all[i];
+      if (skip(el) || /^(script|style|template|noscript|br|wbr)$/.test(el.localName)) continue;
+      const b = el.getBoundingClientRect();
+      if (!b.width || !b.height) continue;
+      const inter = interArea(b, r);
+      if (inter < 16) continue;
+      cands.push({ el, inter, elFrac: inter / (b.width * b.height), areaFrac: inter / rArea });
+    }
+    const byEl = new Map(cands.map((c) => [c.el, c]));
+    const groups = /* @__PURE__ */ new Map();
+    const add = (key, kind, c) => {
+      if (!groups.has(key)) groups.set(key, { key, kind, members: [] });
+      groups.get(key).members.push(c);
+    };
+    for (const c of cands) {
+      const p = c.el.parentElement;
+      if (!p) continue;
+      const sig = c.el.localName + sigClasses(c.el);
+      add(`s|${robustKey(p)}|${sig}`, "siblings", c);
+      if (p.parentElement && container.contains(p.parentElement)) add(`c|${robustKey(p.parentElement)}|${p.localName}|${sig}|${indexIn(c.el)}`, "cousins", c);
+    }
+    const items = [];
+    for (const c of cands) if (c.elFrac >= 0.4 || c.areaFrac >= 0.5) items.push({ members: [c], kind: "single" });
+    for (const g of groups.values()) {
+      if (g.members.length < 2) continue;
+      const sum = g.members.reduce((s, m) => s + m.inter, 0) / rArea;
+      if (sum >= 0.3 || g.members.every((m) => m.elFrac >= 0.4)) items.push({ members: g.members, kind: g.kind, sum });
+    }
+    const best = /* @__PURE__ */ new Map();
+    for (const it of items) {
+      if (it.kind === "single") continue;
+      for (const m of it.members) {
+        const cur = best.get(m.el);
+        if (!cur || it.members.length > cur.members.length || it.members.length === cur.members.length && it.kind === "cousins") best.set(m.el, it);
+      }
+    }
+    let kept = items.filter((it) => it.kind === "single" ? !best.has(it.members[0].el) : it.members.every((m) => best.get(m.el) === it));
+    const els = (it) => it.members.map((m) => m.el);
+    kept = kept.filter((it) => !kept.some((o) => o !== it && els(it).some((a) => els(o).some((d) => a !== d && a.contains(d)))));
+    if (!kept.length) return null;
+    const doc = container.ownerDocument;
+    const out = kept.map((it) => {
+      const ms = els(it);
+      let selector = robustSelector(ms[0]);
+      if (it.kind !== "single") {
+        const sig = ms[0].localName + sigClasses(ms[0]);
+        const p = ms[0].parentElement;
+        selector = it.kind === "siblings" ? `${robustSelector(p)} > ${sig}` : `${robustSelector(p.parentElement)} > ${p.localName} > ${sig}:nth-child(${indexIn(ms[0])})`;
+      }
+      let matches = ms.length;
+      try {
+        matches = doc.querySelectorAll(selector).length;
+      } catch {
+      }
+      const coverage = Math.round(ms.reduce((s, e) => s + byEl.get(e).inter, 0) / rArea * 100) / 100;
+      return { selector, count: ms.length, matches, tag: ms[0].localName, samples: ms.slice(0, 3).map((e) => visibleText(e, 48)), hint: edgeHint(ms, r), coverage };
+    });
+    const pos = (it) => it.members[0].el.getBoundingClientRect();
+    const order = kept.map((it, i) => [i, pos(it)]).sort((a, b) => a[1].top - b[1].top || a[1].left - b[1].left).map(([i]) => i);
+    const flat = order.flatMap((i) => els(kept[i]));
+    return { items: order.map((i) => out[i]), els: flat, common: commonAncestor(flat) || container };
+  }
+  var keys = /* @__PURE__ */ new WeakMap();
+  var keyN = 0;
+  function robustKey(el) {
+    if (!keys.has(el)) keys.set(el, ++keyN);
+    return keys.get(el);
+  }
   function resolve(selector) {
     if (!selector) return null;
     try {
@@ -964,6 +1119,14 @@ kbd {
   var nrm = (s) => String(s ?? "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
   var exact = (s) => `"${s}"`;
   var SOURCE = { capture: "area capture", clip: "screen recording", paste: "pasted", drop: "dropped", file: "file", screenshot: "annotated screenshot" };
+  var CAPTURE_MISSING = {
+    denied: "screen capture permission was denied",
+    unsupported: "screen capture is not available in this browser or context",
+    failed: "the capture failed"
+  };
+  var roleOf = (att) => att.role || (/^(paste|drop|file)$/.test(att.source || "") ? "reference" : "capture");
+  var ROLE_TEXT = { capture: "capture: shows the annotated spot", reference: "reference: example of the desired result" };
+  var attRuns = (pathFor, names) => (att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)}) \u2014 ${ROLE_TEXT[roleOf(att)]}`];
   function attLabel(att) {
     const parts = [att.type || "file"];
     if (att.width && att.height) parts.push(`${att.width}\xD7${att.height}`);
@@ -1002,7 +1165,14 @@ kbd {
       const what2 = e.attr === "placeholder" ? "Placeholder edit" : e.attr === "value" ? "Value edit" : "Text edit";
       return `${what2} on ${t ? t.tag : "element"} ${quote(nrm(e.segment?.before ?? e.before), 48) || '""'}`;
     }
-    if (a.kind === "area") return `Area covering ${a.targets.length} element${a.targets.length === 1 ? "" : "s"}${a.container ? ` inside ${a.container.selector}` : ""}`;
+    if (a.kind === "area") {
+      const inside2 = a.container ? ` inside ${a.container.selector}` : "";
+      if (a.overlaps && a.overlaps.length) {
+        const n = a.overlaps.reduce((s, o) => s + o.count, 0);
+        return `Area over ${n} element${n === 1 ? "" : "s"} (partial overlap)${inside2}`;
+      }
+      return `Area covering ${a.targets.length} element${a.targets.length === 1 ? "" : "s"}${inside2}`;
+    }
     return `Element ${what}${a.targets.length > 1 ? ` (+${a.targets.length - 1} more)` : ""}`;
   }
   function styleRuns(s) {
@@ -1014,6 +1184,14 @@ kbd {
       else runs.push(" (from ", { code: s.bgFrom }, ")");
     }
     runs.push(` \xB7 font ${s.fontFamily} ${s.fontSize}/${s.lineHeight} weight ${s.fontWeight} \xB7 letter-spacing ${s.letterSpacing}`);
+    return runs;
+  }
+  function overlapRuns(o) {
+    const runs = [{ code: o.selector }];
+    if (o.count > 1) runs.push(` \xD7${o.count}${o.matches === o.count ? " (every match on the page)" : ` (of ${o.matches} matches)`}`);
+    const texts = (o.samples || []).filter(Boolean);
+    if (texts.length) runs.push(o.count > 1 ? `: ${texts.map((t) => quote(t, 40)).join(", ")}${o.count > texts.length ? ", \u2026" : ""}` : ` ${quote(texts[0], 48)}`);
+    if (o.hint) runs.push(` \xB7 ${o.hint}`);
     return runs;
   }
   function targetBullets(t, opts = {}) {
@@ -1036,7 +1214,7 @@ kbd {
     B.push({ h: 1, text: "UI feedback (Dial Notes)" });
     B.push({
       p: [
-        'Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not.' + (nAtt ? " Attachments show what each note points at; open them before editing." : "") + (batch.annotations.some((a) => a.kind === "text") ? ' Text edits were typed live on the page: search the source for the exact "before" string and replace it with the "after" string.' : "")
+        'Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not.' + (nAtt ? ' Open the attachments before editing: "capture" attachments show the annotated spot as it is now; "reference" attachments are examples of the desired result (not the current page).' : "") + (batch.annotations.some((a) => a.kind === "text") ? ' Text edits were typed live on the page: for each one, find the element by its selector and HTML snippet, then replace the exact "before" string with the "after" string in that element only (the same string can appear elsewhere on the page).' : "")
       ]
     });
     const head = [];
@@ -1070,7 +1248,12 @@ kbd {
         const r = a.area;
         L.push([`Where: page x=${r.x} y=${r.y} w=${r.w} h=${r.h} \xB7 viewport x=${r.vx} y=${r.vy}`]);
         if (a.container) L.push(["Inside: ", { code: a.container.selector }, a.container.component?.name ? ` (${a.container.component.name})` : ""]);
-        if (a.targets.length) {
+        if (a.overlaps && a.overlaps.length) {
+          const nc = a.contained || 0;
+          L.push([nc ? `Fully contains only ${nc} meaningful element${nc === 1 ? "" : "s"}; the box mostly overlaps parts of the elements below.` : "Fully contains no meaningful element; the box only overlaps parts of the elements below."]);
+          L.push(["Overlaps (most specific elements under the box; repeated ones collapsed into one selector):", { sub: a.overlaps.map(overlapRuns) }]);
+          if (a.common) L.push(["Nearest common container: ", { code: a.common.selector }, a.common.text ? ` ${quote(a.common.text, 48)}` : ""]);
+        } else if (a.targets.length) {
           L.push([
             `Covers ${a.targets.length} element${a.targets.length === 1 ? "" : "s"}:`,
             {
@@ -1093,9 +1276,11 @@ kbd {
       if (atts.length) {
         L.push([
           "Attachments:",
-          { sub: atts.map((att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)})`]) }
+          { sub: atts.map(attRuns(pathFor, names)) }
         ]);
       }
+      const cap = a.kind === "area" && a.autoCapture && CAPTURE_MISSING[a.autoCapture.status];
+      if (cap) L.push([`Area capture: not attached (${cap}).`]);
       B.push({ ul: L });
       if (inlineImages) {
         for (const att of atts) if ((att.type || "").startsWith("image/")) B.push({ img: names.get(att.id), alt: `Annotation ${a.number || i + 1} attachment` });
@@ -1108,10 +1293,12 @@ kbd {
     const t = a.targets[0];
     const L = [[`Type: ${KIND.text}`]];
     if (t) L.push(...targetBullets({ ...t, text: null }));
+    if (e.html) L.push(["HTML before the edit: ", { code: e.html }]);
+    if (e.parent) L.push(["Parent: ", { code: e.parent.selector }, ` (<${e.parent.tag}>)`]);
     if (e.attr) L.push([`Attribute: ${e.attr} (the change is to the element's ${e.attr}, not its text content)`]);
     if (e.landed) L.push(['Status: the page now shows the "after" text, so this is likely already fixed in source. Verify, then resolve.']);
     const atts = a.attachments || [];
-    if (atts.length) L.push(["Attachments:", { sub: atts.map((att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)})`]) }]);
+    if (atts.length) L.push(["Attachments:", { sub: atts.map(attRuns(pathFor, names)) }]);
     B.push({ ul: L });
     if (note) B.push({ note });
     const seg = e.segment || { before: e.before, after: e.after };
@@ -1120,7 +1307,10 @@ kbd {
     const after = full ? e.after : nrm(seg.after);
     B.push({ pre: [...String(before).split("\n").map((l) => `- ${l}`), ...String(after).split("\n").map((l) => `+ ${l}`)].join("\n"), lang: "diff" });
     B.push({ p: [`Changed segment: ${exact(seg.before)} \u2192 ${exact(seg.after)}`] });
-    B.push({ p: ["Search the source for the exact before string ", { code: seg.before }, ` and replace it with `, { code: seg.after }, "."] });
+    B.push({ p: [t ? "In the source of the element above, replace the exact before string " : "Replace the exact before string ", { code: seg.before }, " with ", { code: seg.after }, "."] });
+    const occ = e.occurrences;
+    if (occ && occ.visible > 1) B.push({ p: [`Note: ${exact(nrm(seg.before))} appears ${occ.visible} times on this page; change only the one matching the selector/snippet above.${occ.title ? " It is also in the document <title>." : ""}`] });
+    else if (occ && occ.title) B.push({ p: [`Note: ${exact(nrm(seg.before))} is also in the document <title>; change only the one matching the selector/snippet above.`] });
     if (inlineImages) {
       for (const att of atts) if ((att.type || "").startsWith("image/")) B.push({ img: names.get(att.id), alt: `Annotation ${n} attachment` });
     }
@@ -1183,7 +1373,7 @@ kbd {
   }
   function toJSON(batch, { pathFor = (n) => `attachments/${n}` } = {}) {
     const names = assignNames(batch);
-    const att = (a) => ({ file: pathFor(names.get(a.id)), type: a.type, size: a.size, width: a.width, height: a.height, duration: a.duration, source: a.source });
+    const att = (a) => ({ file: pathFor(names.get(a.id)), type: a.type, size: a.size, width: a.width, height: a.height, duration: a.duration, source: a.source, role: roleOf(a) });
     return JSON.stringify(
       {
         tool: "dial-notes",
@@ -1200,6 +1390,9 @@ kbd {
           point: a.point,
           area: a.area,
           container: a.container,
+          overlaps: a.overlaps,
+          common: a.common,
+          autoCapture: a.autoCapture,
           targets: a.targets,
           nearest: a.nearest,
           edit: a.edit,
@@ -1708,6 +1901,51 @@ kbd {
     if (attr === "placeholder") return el.getAttribute("placeholder") || "";
     return el.textContent;
   }
+  var escText = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  var escAttr = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  var VOID = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
+  function openTag(el, maxAttr = 40) {
+    let s = `<${el.localName}`;
+    for (const a of el.attributes) {
+      if (a.name === "contenteditable" || a.name === "spellcheck") continue;
+      const v = a.value.length > maxAttr ? a.value.slice(0, maxAttr - 1) + "\u2026" : a.value;
+      s += a.value === "" ? ` ${a.name}` : ` ${a.name}="${escAttr(v)}"`;
+    }
+    return s + ">";
+  }
+  function snippet(el, { max = 200, textFor = (n) => n.data } = {}) {
+    const open = openTag(el);
+    if (VOID.test(el.localName)) return open.length > max ? open.slice(0, max - 2) + "\u2026>" : open;
+    const close = `</${el.localName}>`;
+    let inner = "";
+    for (const n of el.childNodes) {
+      if (n.nodeType === 3) inner += escText(textFor(n));
+      else if (n.nodeType === 1 && n.localName !== "dial-notes-edit") inner += `${openTag(n, 24)}\u2026</${n.localName}>`;
+      else if (n.nodeType === 1) inner += escText(n.textContent);
+    }
+    inner = inner.replace(/\s+/g, " ").trim();
+    const room = max - open.length - close.length;
+    if (inner.length > room) inner = inner.slice(0, Math.max(0, room - 1)).trimEnd() + "\u2026";
+    return open + inner + close;
+  }
+  function countVisible(needle, { root = document.body, skip = () => false, textFor = (n) => n.data } = {}) {
+    const want = norm(needle);
+    if (!want) return 0;
+    let count = 0;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => {
+        if (n.nodeType === 3) return NodeFilter.FILTER_ACCEPT;
+        if (skip(n) || /^(script|style|noscript|template|head|title)$/.test(n.localName)) return NodeFilter.FILTER_REJECT;
+        if (n.checkVisibility && !n.checkVisibility({ visibilityProperty: true })) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_SKIP;
+      }
+    });
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const t = norm(textFor(n));
+      if (t.length >= want.length) count += t.split(want).length - 1;
+    }
+    return count;
+  }
 
   // src/app.js
   var MARGIN = 16;
@@ -1739,6 +1977,10 @@ kbd {
   };
   var fmtTime = (t) => new Date(t).toLocaleString(void 0, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   var plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  var ROLE_LABEL = {
+    reference: "Reference: an example of the desired result. Click to mark it as a capture of the spot.",
+    capture: "Capture: shows the annotated spot as it is now. Click to mark it as a reference example."
+  };
   var DialNotes = class {
     constructor({ companion } = {}) {
       this.companionUrl = companion;
@@ -1803,6 +2045,9 @@ kbd {
       this.popDelete = h("button", { class: "btn danger", type: "button" }, icon("trash"), "Delete");
       this.popRevert = h("button", { class: "btn", type: "button", title: "Put the original text back and drop this edit (undo available)" }, icon("undo"), "Revert");
       this.popDiff = h("div", { class: "pdiff", "aria-label": "Text change" });
+      this.revLabel = h("span", { class: "rev-l" });
+      this.revNot = h("button", { class: "btn", type: "button", title: "Keep this note open; clear the flag" }, "Not fixed");
+      this.popReview = h("div", { class: "rev", role: "group", "aria-label": "Review fixed notes" }, h("i", { class: "rev-dot", "aria-hidden": "true" }), this.revLabel, h("span", { class: "grow" }), this.revNot);
       this.popResolve = h("button", { class: "btn", type: "button", title: "Mark as done (R on a focused pin)" }, icon("check"), "Resolve");
       this.popSave = h("button", { class: "btn primary", type: "button" }, "Save", h("kbd", null, `${modKey}\u21B5`));
       this.pop = h(
@@ -1815,6 +2060,7 @@ kbd {
           h("div", { class: "target" }, this.popTitle, this.popSub),
           h("button", { class: "ib sm", type: "button", "aria-label": "Close", "data-close": "" }, icon("close"))
         ),
+        this.popReview,
         this.popDiff,
         this.popDrop,
         this.popThumbs,
@@ -1844,7 +2090,7 @@ kbd {
       );
       this.menuList = h("div", { role: "menu", "aria-label": "Copy targets" });
       this.menu = h("div", { class: "surface float menu" }, h("div", { class: "menu-label" }, "Copy the round with"), this.menuList);
-      const tb = (name, ic, label, keys) => h("button", { class: "tb", type: "button", "aria-label": label, "data-tip": label, "data-keys": keys || "", "data-action": name }, ic);
+      const tb = (name, ic, label, keys2) => h("button", { class: "tb", type: "button", "aria-label": label, "data-tip": label, "data-keys": keys2 || "", "data-action": name }, ic);
       this.listBadge = h("span", { class: "badge" });
       this.dotBadge = h("span", { class: "badge" });
       this.btn = {
@@ -1887,6 +2133,7 @@ kbd {
       this.toolbar = h("div", { class: "toolbar", role: "toolbar", "aria-label": "Dial Notes" }, this.shell, this.clipEl, this.ghost, this.ind);
       this.tip = h("div", { class: "tip", role: "tooltip" });
       this.toast = h("div", { class: "surface float toast", role: "status", "aria-live": "polite" });
+      this.fixp = h("div", { class: "surface float fixp", role: "region", "aria-label": "Notes that look fixed" });
       this.confirmEl = h("div", { class: "surface float confirm", role: "alertdialog", "aria-modal": "false" });
       this.live = h("div", { class: "sr", "aria-live": "polite" });
       this.root = h(
@@ -1906,6 +2153,7 @@ kbd {
         this.list,
         this.menu,
         this.toolbar,
+        this.fixp,
         this.toast,
         this.confirmEl,
         this.tip,
@@ -1994,6 +2242,7 @@ kbd {
       this.popDelete.addEventListener("click", () => this.active && this.deleteAnn(this.active.ann));
       this.popResolve.addEventListener("click", () => this.active && this.resolveAnn(this.active.ann));
       this.popRevert.addEventListener("click", () => this.active && this.revertEdit(this.active.ann));
+      this.revNot.addEventListener("click", () => this.active && this.notFixed(this.active.ann));
       this.popNote.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
@@ -2168,6 +2417,7 @@ kbd {
       this.tb = { x: x + o.x, y: y + o.y, w: o.w, h: o.h, corner: c };
       if (this.panel === "list") this.placeNear(this.list);
       if (this.panel === "menu") this.placeNear(this.menu, this.send);
+      if (this.fixp?.hasAttribute("data-open")) this.placeFixPrompt();
     }
     // Panels open from the toolbar edge that faces the viewport centre.
     placeNear(panel, anchorEl) {
@@ -2342,6 +2592,17 @@ kbd {
           ann._anchor = container;
         }
         ann.targets = covered.map((el, i) => describe(el, { style: i < 3 }));
+        const meaningful = covered.filter(isMeaningful);
+        if (meaningful.length < 2) {
+          const ov = overlapsIn(container || document.body, r, { skip: (n) => n === this.host || n.localName === "dial-notes" });
+          if (ov) {
+            const extra = ov.els.filter((el) => !covered.some((c) => c === el || c.contains(el) || el.contains(c)));
+            ann.overlaps = ov.items;
+            ann.common = describe(ov.common);
+            ann.contained = meaningful.length;
+            ann.targets = [...covered.filter(isMeaningful), ...extra].slice(0, 12).map((el, i) => describe(el, { style: i < 3 }));
+          }
+        }
       } else {
         ann.targets = o.elements.map((el) => describe(el, { style: true }));
         ann._els = o.elements;
@@ -2571,6 +2832,8 @@ kbd {
       this.setCount(this.listBadge, n);
       this.setCount(this.dotBadge, n);
       this.toolbar.toggleAttribute("data-has-open", n > 0);
+      this.flagFixed();
+      this.updateFixPrompt();
       const state = `Round ${this.batch.round || 1}${this.batch.copiedAt ? " \xB7 copied" : ""}`;
       this.btn.list.dataset.tip = `Notes & history \xB7 ${state}`;
       this.toolbar.dataset.round = state;
@@ -2682,11 +2945,11 @@ kbd {
     }
     resolveAnn(ann, { silent } = {}) {
       if (!ann || ann.draft || ann.resolved) return;
+      ann._leaving = true;
       if (this.active?.ann === ann) this.closeActive(true, true);
       const i = this.batch.annotations.indexOf(ann);
       const pin = this.pins.querySelector(`[data-id="${ann.id}"]`);
       const hadFocus = pin && this.shadow.activeElement === pin;
-      ann._leaving = true;
       this.schedule();
       const done = () => {
         delete ann._leaving;
@@ -2695,6 +2958,7 @@ kbd {
         this.persist();
         this.flush();
         this.schedule();
+        if (this.review?.current === ann.id) this.reviewNext();
         if (hadFocus) requestAnimationFrame(() => (this.pins.querySelector(".pin:not([data-hidden])") || this.btn.list).focus({ preventScroll: true }));
       };
       if (prefersReducedMotion()) done();
@@ -2727,6 +2991,8 @@ kbd {
     }
     // Archive the round to History (re-copyable) and start the next one, with a short exit fade.
     async finishRound(carry) {
+      this.endReview();
+      this.fixSeen = this.fixHandled = false;
       this.closeActive(true, true);
       this.togglePanel(null);
       this.flush();
@@ -2743,7 +3009,7 @@ kbd {
       if (carry)
         next.annotations = open.map((a) => {
           const c = { ...a };
-          for (const k of ["copiedAt", "changed", "detached", "resolved"]) delete c[k];
+          for (const k of ["copiedAt", "changed", "detached", "resolved", "fixed"]) delete c[k];
           return c;
         });
       const live = new Map(this.batch.annotations.map((a) => [a.id, a]));
@@ -2761,6 +3027,187 @@ kbd {
       this.schedule();
       this.showToast({ msg: `Round ${n} archived \xB7 Round ${n + 1} started`, detail: carry && open.length ? `${plural(open.length, "unresolved note")} carried over` : "Find it under History", ok: true });
     }
+    // ================================================================ Clear fixed items
+    // Copied notes whose target changed after a reload / HMR / DOM edit are flagged once:
+    // 'fixed' (a text edit whose 'after' text is now on the page) or 'changed' (check it).
+    // The flag outlives opening the popover; it clears on Resolve (kept for Undo), Not fixed, or a new copy.
+    flagFixed() {
+      for (const a of this.batch.annotations) {
+        if (a.resolved || !a.copiedAt || !a.changed || a.fixed) continue;
+        a.fixed = { level: a.kind === "text" && a.edit?.landed ? "fixed" : "changed", at: a.changed };
+      }
+    }
+    fixState() {
+      const b = this.batch;
+      const pending = b.annotations.filter((a) => a.fixed && !a.resolved);
+      if (pending.length) {
+        const fixed = pending.filter((a) => a.fixed.level === "fixed");
+        return { kind: "fixed", pending, fixed, changed: pending.length - fixed.length, sig: "f:" + pending.map((a) => `${a.id}.${a.fixed.level}`).sort().join(",") };
+      }
+      const resolved = b.annotations.filter((a) => a.resolved);
+      const open = b.annotations.length - resolved.length;
+      if (resolved.length && (!open || this.fixHandled)) return { kind: "complete", resolved: resolved.length, open, sig: "c:" + resolved.map((a) => a.id).sort().join(",") };
+      return null;
+    }
+    updateFixPrompt() {
+      if (!this.fixp) return;
+      let st = this.fixState();
+      const blocked = !!this.panel || this.confirmEl.hasAttribute("data-open") || !!this.recorder;
+      if (st?.kind === "fixed") this.fixSeen = true;
+      else if (this.fixSeen) {
+        this.fixSeen = false;
+        this.fixHandled = true;
+        st = this.fixState();
+        if (!st) this.fixHandled = false;
+      }
+      const show = st && this.batch.fixDismissed !== st.sig && !blocked;
+      if (!show) {
+        if (this.fixp.contains(this.shadow.activeElement)) this.btn.list.focus({ preventScroll: true });
+        this.fixp.removeAttribute("data-open");
+        if (!st || this.batch.fixDismissed === st.sig) this.fixSig = null;
+        return;
+      }
+      if (this.fixSig !== st.sig || !this.fixp.hasAttribute("data-open")) this.renderFixPrompt(st);
+      this.fixSig = st.sig;
+    }
+    renderFixPrompt(st) {
+      const focusedAction = this.fixp.contains(this.shadow.activeElement) ? this.shadow.activeElement.dataset.fx : null;
+      const btn = (fx, label, { primary, aria, title: title3 } = {}) => {
+        const b = h("button", { class: `btn${primary ? " primary" : ""}`, type: "button", "data-fx": fx, "aria-label": aria || null, title: title3 || null }, label);
+        b.addEventListener("click", () => this.onFixAction(fx));
+        return b;
+      };
+      const close = h("button", { class: "ib sm", type: "button", "aria-label": "Dismiss", title: "Dismiss until something else changes", "data-fx": "dismiss" }, icon("close"));
+      close.addEventListener("click", () => this.onFixAction("dismiss"));
+      let title2;
+      let sub;
+      const actions = [];
+      if (st.kind === "fixed") {
+        const n = st.pending.length;
+        const f = st.fixed.length;
+        title2 = f ? `${n} ${n === 1 ? "note looks" : "notes look"} fixed` : `${n} ${n === 1 ? "note" : "notes"} changed`;
+        sub = [f && `${f} fixed`, st.changed && `${st.changed} changed`].filter(Boolean).join(" \xB7 ") + (f ? "" : ", check it");
+        actions.push(btn("review", "Review"));
+        if (f) actions.push(btn("resolve", "Resolve all", { primary: true, aria: `Resolve all ${plural(f, "fixed note")}${st.changed ? `; ${st.changed} changed stays for review` : ""}` }));
+      } else {
+        title2 = st.open ? `${st.resolved} resolved \xB7 ${st.open} open` : `All ${plural(st.resolved, "note")} resolved`;
+        sub = `Round ${this.batch.round || 1}${st.open ? " \xB7 open notes can carry over" : ""}`;
+        actions.push(btn("complete", "Complete round", { primary: true }));
+      }
+      this.fixp.dataset.kind = st.kind;
+      this.fixp.replaceChildren(
+        h("span", { class: "fx-ic", "aria-hidden": "true" }, icon("check")),
+        h("span", { class: "fx-tx" }, h("b", null, title2), h("span", null, sub)),
+        ...actions,
+        close
+      );
+      const opening = !this.fixp.hasAttribute("data-open");
+      this.placeFixPrompt();
+      if (opening) {
+        this.fixp.style.transition = "none";
+        getComputedStyle(this.fixp).opacity;
+        this.fixp.style.transition = "";
+        this.fixp.setAttribute("data-open", "");
+        this.announce(`${title2}. ${sub}. Review from the prompt above the toolbar.`);
+      }
+      if (focusedAction) this.fixp.querySelector(`[data-fx="${focusedAction}"]`)?.focus({ preventScroll: true });
+    }
+    placeFixPrompt() {
+      if (!this.tb) return;
+      const pw = this.fixp.offsetWidth;
+      const ph = this.fixp.offsetHeight;
+      const { x, y, w, h: th, corner } = this.tb;
+      const px = corner[1] === "r" ? x + w - pw : x;
+      const below = corner[0] === "t";
+      const py = below ? y + th + 8 : y - ph - 8;
+      this.setXY(this.fixp, clamp(px, 8, innerWidth - pw - 8), clamp(py, 8, innerHeight - ph - 8));
+      this.fixp.style.setProperty("--dy", below ? "-6px" : "6px");
+    }
+    onFixAction(fx) {
+      const st = this.fixState();
+      if (fx === "dismiss") {
+        this.endReview();
+        if (st) this.batch.fixDismissed = st.sig;
+        this.persist();
+        this.flush();
+        return;
+      }
+      if (fx === "complete") return this.completeRound();
+      if (!st || st.kind !== "fixed") return;
+      if (fx === "review") return this.startReview(st.pending);
+      if (fx === "resolve") {
+        const list = st.fixed.slice();
+        for (const a of list) this.resolveAnn(a, { silent: true });
+        this.showToast({ msg: `Resolved ${plural(list.length, "fixed note")}`, undo: () => list.forEach((a) => this.unresolveAnn(a)) });
+      }
+    }
+    // Review: step through the flagged notes by number; each opens at its pin with Resolve / Not fixed.
+    startReview(pending) {
+      const order = new Map(this.batch.annotations.map((a, i) => [a.id, i]));
+      this.review = { ids: pending.map((a) => a.id).sort((x, y) => order.get(x) - order.get(y)), current: null };
+      this.reviewNext();
+    }
+    reviewNext() {
+      const rv = this.review;
+      if (!rv) return;
+      const live = (a) => a && a.fixed && !a.resolved && !a._leaving && !a.detached && a.id !== rv.current;
+      const anns = rv.ids.map((id) => this.batch.annotations.find((a) => a.id === id));
+      const at = rv.ids.indexOf(rv.current);
+      const next = anns.find((a, i) => i > at && live(a)) || anns.find(live);
+      if (!next) return this.endReview();
+      rv.current = next.id;
+      this.togglePanel(null);
+      const g = this.geom(next);
+      const el = ON_ELEMENT(next) ? this.elementsOf(next)[0] : null;
+      const smooth = !prefersReducedMotion();
+      const offscreen = !g || g.y < 0 || g.y + g.h > innerHeight;
+      if (offscreen && el) el.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" });
+      else if (offscreen) scrollTo({ top: (next.point || next.area).y - innerHeight / 3, behavior: smooth ? "smooth" : "auto" });
+      const openIt = () => {
+        if (this.review?.current !== next.id || next.resolved || next._leaving) return;
+        this.reviewing = true;
+        this.openPop(next);
+        this.reviewing = false;
+      };
+      if (offscreen && smooth) setTimeout(openIt, 300);
+      else openIt();
+    }
+    endReview() {
+      if (!this.review) return;
+      const cur = this.review.current;
+      this.review = null;
+      if (this.active && this.active.ann.id === cur) this.closeActive(true, true);
+    }
+    renderReview(ann) {
+      const rv = this.review;
+      const on = !!rv && rv.current === ann.id && !!ann.fixed && !ann.resolved;
+      this.popReview.style.display = on ? "" : "none";
+      this.popResolve.classList.toggle("primary", on);
+      if (on) this.popReview.append(this.popResolve);
+      else this.popRevert.after(this.popResolve);
+      if (!on) return;
+      const k = rv.ids.indexOf(ann.id) + 1;
+      this.popReview.dataset.level = ann.fixed.level;
+      this.revLabel.textContent = `${ann.fixed.level === "fixed" ? "Fixed" : "Changed, check it"} \xB7 ${k} of ${rv.ids.length}`;
+    }
+    // The user checked it and it isn't fixed: drop the flags, re-baseline, keep the note open.
+    notFixed(ann) {
+      delete ann.fixed;
+      delete ann.changed;
+      if (ann.edit) delete ann.edit.landed;
+      ann.fp = this.fingerprint(ann);
+      const reviewing = this.review?.current === ann.id;
+      if (reviewing) {
+        this.reviewing = true;
+        this.closeActive(true, true);
+        this.reviewing = false;
+      }
+      this.persist();
+      this.flush();
+      this.schedule();
+      this.announce(`Note ${this.batch.annotations.indexOf(ann) + 1} kept open`);
+      if (reviewing) this.reviewNext();
+    }
     confirm({ title: title2, body, options }) {
       this.hideToast();
       this.togglePanel(null);
@@ -2776,6 +3223,7 @@ kbd {
       this.confirmEl.replaceChildren(h("b", { id: "dn-confirm-t" }, title2), body ? h("p", null, body) : null, h("div", { class: "opts" }, btns));
       this.confirmEl.setAttribute("aria-labelledby", "dn-confirm-t");
       this.confirmEl.setAttribute("data-open", "");
+      this.updateFixPrompt();
       const cw = this.confirmEl.offsetWidth;
       const ch = this.confirmEl.offsetHeight;
       const { x, y, w, h: tbh, corner } = this.tb;
@@ -2788,6 +3236,7 @@ kbd {
     }
     closeConfirm() {
       this.confirmEl.removeAttribute("data-open");
+      this.updateFixPrompt();
       if (this.confirmEl.contains(this.shadow.activeElement)) {
         this.shadow.activeElement.blur();
         if (this.confirmPrev && this.confirmPrev.isConnected && this.confirmPrev.focus) this.confirmPrev.focus({ preventScroll: true });
@@ -2796,7 +3245,7 @@ kbd {
     // ================================================================ Attachments
     async addFiles(ann, files, source) {
       for (const f of files) {
-        const att = { id: uid(), type: f.type || "application/octet-stream", size: f.size, name: f.name || "", source };
+        const att = { id: uid(), type: f.type || "application/octet-stream", size: f.size, name: f.name || "", source, role: "reference" };
         await this.measure(att, f);
         await putBlob(att.id, f);
         this.urls.set(att.id, URL.createObjectURL(f));
@@ -2842,7 +3291,7 @@ kbd {
       this.urls.set(att.id, u);
       return u;
     }
-    thumb(att, { onRemove, onCopy, small } = {}) {
+    thumb(att, { onRemove, onCopy, onRole, small } = {}) {
       const isVideo = att.type.startsWith("video/");
       const media = isVideo ? h("video", { muted: true, preload: "metadata", playsinline: true }) : h("img", { alt: "" });
       this.urlFor(att).then((u) => u && (media.src = u));
@@ -2858,12 +3307,26 @@ kbd {
         tools.append(b);
       }
       const label = isVideo ? att.duration ? `${att.duration.toFixed(0)}s` : "VID" : (att.type.split("/")[1] || "IMG").toUpperCase().slice(0, 4);
-      return h("span", { class: "thumb", title: `${att.type} ${att.width ? `${att.width}\xD7${att.height}` : ""}`.trim() }, media, small ? null : h("span", { class: "kind" }, label), tools);
+      let role = null;
+      if (onRole) {
+        const r = roleOf(att);
+        role = h("button", { class: "role", type: "button", "data-role": r, "aria-label": ROLE_LABEL[r], title: ROLE_LABEL[r] }, r === "reference" ? "Example" : "Capture");
+        role.addEventListener("click", onRole);
+      }
+      return h("span", { class: "thumb", title: `${att.type} ${att.width ? `${att.width}\xD7${att.height}` : ""}`.trim() }, media, small || role ? null : h("span", { class: "kind" }, label), role, tools);
     }
     renderThumbs(ann) {
       this.popThumbs.replaceChildren(
         ...ann.attachments.map(
           (att) => this.thumb(att, {
+            onRole: () => {
+              att.role = roleOf(att) === "reference" ? "capture" : "reference";
+              const focused = this.shadow.activeElement?.classList.contains("role");
+              this.renderThumbs(ann);
+              this.changed(ann);
+              this.announce(ROLE_LABEL[att.role]);
+              if (focused) this.popThumbs.children[ann.attachments.indexOf(att)]?.querySelector(".role")?.focus({ preventScroll: true });
+            },
             onCopy: () => this.copyAttachment(att),
             onRemove: () => {
               ann.attachments = ann.attachments.filter((a) => a !== att);
@@ -2901,19 +3364,45 @@ kbd {
       try {
         const region = this.regionFor(ann);
         const res = await grabFrame({ region, hide: () => this.captureAttrs(true), show: () => this.captureAttrs(false) });
+        this.captureRefused = null;
         await this.addBlob(ann, res.blob, { source: "capture", width: res.width, height: res.height });
       } catch (e) {
         this.showToast({ msg: captureError(e), error: true });
       }
     }
     async addBlob(ann, blob, meta) {
-      const att = { id: uid(), type: blob.type || "image/png", size: blob.size, ...meta };
+      const att = { id: uid(), type: blob.type || "image/png", size: blob.size, role: "capture", ...meta };
       await putBlob(att.id, blob);
       this.urls.set(att.id, URL.createObjectURL(blob));
       ann.attachments.push(att);
       this.changed(ann);
       if (this.active?.ann === ann) this.renderThumbs(ann);
       return att;
+    }
+    // Every saved Area note gets a cropped capture of the spot (pin + outline in frame). Runs inside
+    // the save gesture so the browser may ask to share the tab; when capture is impossible or refused,
+    // that is recorded on the note (and said in the copy) instead of interrupting with an error.
+    async autoCapture(ann) {
+      if (this.recorder) return;
+      if (ann.attachments.some((a) => a.source === "capture")) return void (ann.autoCapture = { status: "ok" });
+      if (this.captureRefused) {
+        ann.autoCapture = { ...this.captureRefused };
+        return this.persist();
+      }
+      ann.autoCapture = { status: "pending" };
+      const region = this.regionFor(ann);
+      try {
+        const res = await grabFrame({ region, hide: () => this.captureAttrs(true), show: () => this.captureAttrs(false) });
+        if (!this.batch.annotations.includes(ann)) return;
+        const att = await this.addBlob(ann, res.blob, { source: "capture", auto: true, width: res.width, height: res.height });
+        ann.autoCapture = { status: "ok", id: att.id };
+      } catch (e) {
+        const name = e && e.name;
+        const status = name === "NotAllowedError" ? "denied" : name === "NotSupportedError" || name === "TypeError" ? "unsupported" : "failed";
+        ann.autoCapture = { status, reason: captureError(e) };
+        if (status !== "failed") this.captureRefused = { status, reason: ann.autoCapture.reason };
+      }
+      this.persist();
     }
     async captureScreenshot() {
       this.togglePanel(null);
@@ -3044,6 +3533,7 @@ kbd {
       if (!core) return;
       const existing = this.textAnnFor(el, node, null);
       const desc = existing ? null : describe(el, { style: true });
+      const source = existing ? null : this.sourceOf(el);
       const textIndex = directTexts(el).indexOf(node);
       const wrap = document.createElement("dial-notes-edit");
       wrap.style.cssText = "outline:none;cursor:text;white-space:inherit";
@@ -3054,7 +3544,7 @@ kbd {
       const leadN = lead ? document.createTextNode(lead) : null;
       const trailN = trail ? document.createTextNode(trail) : null;
       node.replaceWith(...[leadN, wrap, trailN].filter(Boolean));
-      this.editing = { el, node, wrap, leadN, trailN, lead, trail, core, target: wrap, textIndex, desc, ann: existing, elBefore: el.textContent, multiline: multiline(el) };
+      this.editing = { el, node, wrap, leadN, trailN, lead, trail, core, target: wrap, textIndex, desc, source, ann: existing, elBefore: el.textContent, multiline: multiline(el) };
       this.afterBegin();
       wrap.focus({ preventScroll: true });
       const t = wrap.firstChild;
@@ -3074,10 +3564,11 @@ kbd {
       const attr = fieldAttr(field);
       const existing = this.textAnnFor(field, null, attr);
       const desc = existing ? null : describe(field, { style: true });
+      const source = existing ? null : this.sourceOf(field);
       const origValue = field.value;
       const before = elementText(field, attr);
       if (attr === "placeholder") field.value = before;
-      this.editing = { el: field, field, attr, origValue, core: before, target: field, desc, ann: existing, elBefore: before, multiline: multiline(field) };
+      this.editing = { el: field, field, attr, origValue, core: before, target: field, desc, source, ann: existing, elBefore: before, multiline: multiline(field) };
       this.afterBegin();
       field.focus({ preventScroll: true });
       field.select?.();
@@ -3219,11 +3710,13 @@ kbd {
             after: norm(field ? raw : ed.el.textContent),
             nodeBefore: before,
             nodeAfter: raw,
-            segment: changedSegment(segBefore, field ? raw : coreAfter.trim())
+            segment: changedSegment(segBefore, field ? raw : coreAfter.trim()),
+            ...ed.source
           }
         };
         this.batch.annotations.push(ann);
       }
+      if (!field) ann.edit.occurrences = this.occurrencesOf(ann, ed.node);
       ann._applied = true;
       ann._node = field ? ed.field : ed.node;
       delete ann._lost;
@@ -3233,6 +3726,20 @@ kbd {
       this.schedule();
       const n = this.batch.annotations.indexOf(ann) + 1;
       this.announce(`Text edit saved as note ${n}`);
+    }
+    // Where an edit lives in source: the element's markup before the edit and its parent.
+    sourceOf(el) {
+      const p = el.parentElement;
+      return { html: snippet(el), parent: p ? { tag: p.localName, selector: robustSelector(p) } : null };
+    }
+    // How often the edit's 'before' string shows in the page's visible text, counted against the
+    // pre-edit page: live edits (this one and any others applied) are read as their 'before' text.
+    occurrencesOf(ann, node) {
+      const before = /* @__PURE__ */ new Map([[node, ann.edit.nodeBefore]]);
+      for (const a of this.batch.annotations) if (a.kind === "text" && a._applied && a._node && !a.edit.attr && a !== ann) before.set(a._node, a.edit.nodeBefore);
+      const needle = ann.edit.segment.before;
+      const visible = countVisible(needle, { skip: (n) => n === this.host || n.localName === "dial-notes", textFor: (n) => before.has(n) ? before.get(n) : n.data });
+      return { visible, title: !!needle.trim() && norm(document.title).includes(norm(needle)) };
     }
     // The unresolved text annotation already recorded for this text node / field, if any.
     textAnnFor(el, node, attr) {
@@ -3304,9 +3811,11 @@ kbd {
       a.changed = Date.now();
       return true;
     }
+    // Only text we wrote ourselves is put back: when the page shows the 'after' text because the source
+    // was fixed (landed), that text belongs to the page and must survive archive / delete / revert.
     unapplyEdit(a) {
       if (a.kind !== "text") return;
-      const loc = this.locateEdit(a);
+      const loc = a._applied ? this.locateEdit(a) : null;
       if (loc && loc.value === a.edit.nodeAfter) this.writeEdit(a, loc, a.edit.nodeBefore);
       a._applied = false;
       a._node = null;
@@ -3410,6 +3919,7 @@ kbd {
       this.popRevert.style.display = isText && !ann.resolved ? "" : "none";
       this.popResolve.style.display = ann.draft || ann.resolved ? "none" : "";
       this.renderDiff(ann);
+      this.renderReview(ann);
       this.popNote.placeholder = isText ? "Optional note: why this wording? Paste or drop images here." : "What should change? Paste or drop images and videos here.";
       if (ann.changed) {
         delete ann.changed;
@@ -3464,12 +3974,14 @@ kbd {
       if (!a) return;
       const ann = a.ann;
       if (save) ann.note = this.popNote.value;
+      if (this.review && !this.reviewing && this.review.current === ann.id && !ann._leaving) this.review = null;
       this.pop.removeAttribute("data-open");
       if (this.pop.contains(this.shadow.activeElement)) this.shadow.activeElement.blur();
       this.active = null;
       const empty = !ann.note.trim() && !ann.attachments.length && ann.kind !== "text";
       if (ann.draft && !empty && save) this.changed(ann);
       else if (!ann.draft && empty && save) this.batch.annotations = this.batch.annotations.filter((x) => x !== ann);
+      if (save && ann.kind === "area" && !ann.draft && !ann.autoCapture && this.batch.annotations.includes(ann)) this.autoCapture(ann);
       this.selection = [];
       this.persist();
       this.flush();
@@ -3504,6 +4016,7 @@ kbd {
         this.menuList.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
         this.checkCompanion().then(() => this.panel === "menu" && this.renderMenu(true));
       }
+      this.updateFixPrompt();
     }
     setTab(tab) {
       this.tab = tab;
@@ -3835,7 +4348,9 @@ kbd {
             a.copiedAt = entry.at;
             a.fp = this.fingerprint(a);
             delete a.changed;
+            delete a.fixed;
           }
+          delete batch.fixDismissed;
           msg = `Copied \xB7 Round ${batch.round || 1}`;
           this.persist();
           await this.flush();
@@ -4035,7 +4550,12 @@ kbd {
       const tx = corner[1] === "r" ? x + w - tw : x;
       const ty = corner[0] === "b" ? y - th - 8 : y + tbh + 8;
       const covered = this.panel === "list";
-      this.setXY(this.toast, clamp(tx, 8, innerWidth - tw - 8), covered ? corner[0] === "b" ? 8 : innerHeight - th - 8 : ty);
+      let y2 = covered ? corner[0] === "b" ? 8 : innerHeight - th - 8 : ty;
+      if (!covered && this.fixp.hasAttribute("data-open")) {
+        const pr = this.fixp.getBoundingClientRect();
+        y2 = corner[0] === "b" ? pr.top - th - 8 : pr.bottom + 8;
+      }
+      this.setXY(this.toast, clamp(tx, 8, innerWidth - tw - 8), y2);
       this.toast.style.setProperty("--origin", corner[0] === "b" ? "bottom center" : "top center");
       this.toastT = setTimeout(() => this.hideToast(), undo || action ? 6e3 : error ? 6e3 : 2600);
     }

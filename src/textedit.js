@@ -102,3 +102,57 @@ export function elementText(el, attr) {
   if (attr === 'placeholder') return el.getAttribute('placeholder') || '';
   return el.textContent;
 }
+
+const escText = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const escAttr = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+const VOID = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
+
+function openTag(el, maxAttr = 40) {
+  let s = `<${el.localName}`;
+  for (const a of el.attributes) {
+    if (a.name === 'contenteditable' || a.name === 'spellcheck') continue;
+    const v = a.value.length > maxAttr ? a.value.slice(0, maxAttr - 1) + '…' : a.value;
+    s += a.value === '' ? ` ${a.name}` : ` ${a.name}="${escAttr(v)}"`;
+  }
+  return s + '>';
+}
+
+// The element's markup as it reads in source: own text kept, child elements collapsed to
+// `<a href="#">…</a>`, whitespace collapsed, truncated to about `max` characters.
+// `textFor(node)` may substitute a text node's data (e.g. the pre-edit text).
+export function snippet(el, { max = 200, textFor = (n) => n.data } = {}) {
+  const open = openTag(el);
+  if (VOID.test(el.localName)) return open.length > max ? open.slice(0, max - 2) + '…>' : open;
+  const close = `</${el.localName}>`;
+  let inner = '';
+  for (const n of el.childNodes) {
+    if (n.nodeType === 3) inner += escText(textFor(n));
+    else if (n.nodeType === 1 && n.localName !== 'dial-notes-edit') inner += `${openTag(n, 24)}…</${n.localName}>`;
+    else if (n.nodeType === 1) inner += escText(n.textContent);
+  }
+  inner = inner.replace(/\s+/g, ' ').trim();
+  const room = max - open.length - close.length;
+  if (inner.length > room) inner = inner.slice(0, Math.max(0, room - 1)).trimEnd() + '…';
+  return open + inner + close;
+}
+
+// How often `needle` occurs in the page's visible text nodes (what a source search would also hit,
+// minus scripts and hidden nodes). `textFor(node)` substitutes data, e.g. pre-edit text for edited nodes.
+export function countVisible(needle, { root = document.body, skip = () => false, textFor = (n) => n.data } = {}) {
+  const want = norm(needle);
+  if (!want) return 0;
+  let count = 0;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => {
+      if (n.nodeType === 3) return NodeFilter.FILTER_ACCEPT;
+      if (skip(n) || /^(script|style|noscript|template|head|title)$/.test(n.localName)) return NodeFilter.FILTER_REJECT;
+      if (n.checkVisibility && !n.checkVisibility({ visibilityProperty: true })) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_SKIP;
+    },
+  });
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const t = norm(textFor(n));
+    if (t.length >= want.length) count += t.split(want).length - 1;
+  }
+  return count;
+}

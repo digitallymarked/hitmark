@@ -467,6 +467,14 @@ kbd {
 .thumb .tools button { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; background: rgba(0,0,0,0.62); color: #fff; }
 .thumb .tools .ic, .thumb .tools svg { width: 12px; height: 12px; }
 .thumb .tools button:focus-visible { box-shadow: var(--ring); }
+.thumb .role {
+  position: absolute; left: 3px; bottom: 3px; height: 15px; padding: 0 5px; border-radius: 5px;
+  font: 600 9px/15px var(--font); letter-spacing: 0.01em; background: rgba(0,0,0,0.62); color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18);
+}
+.thumb .role[data-role="reference"] { background: rgba(255,255,255,0.92); color: #171717; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.14); }
+@media (hover: hover) and (pointer: fine) { .thumb .role:hover { filter: brightness(1.12); } }
+.thumb .role:focus-visible { box-shadow: var(--ring); }
 .thumbs.sm .thumb { width: 36px; height: 26px; border-radius: 5px; }
 .thumbs.sm .thumb .kind, .thumbs.sm .thumb .tools { display: none; }
 .drop { position: relative; }
@@ -562,6 +570,30 @@ kbd {
 .confirm .opts { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .confirm .opts .btn { justify-content: center; }
 
+/* ---------- Clear fixed items prompt ----------
+   Neutral chrome (never annotation red). Positioned instantly with the untransitioned translate of
+   .float; it enters with opacity + a 6px rise from the toolbar side (--dy), no scale. */
+.fixp {
+  display: flex; align-items: center; gap: 6px; min-height: 44px; max-width: min(460px, calc(100vw - 16px));
+  padding: 6px 6px 6px 10px; border-radius: 12px; font-size: 12px; line-height: 16px;
+  scale: 1; transform: translateY(var(--dy, 6px));
+  transition: opacity 120ms ease, transform 160ms var(--ease-out), visibility 0s linear 160ms;
+}
+.fixp[data-open] { scale: 1; transform: none; transition: opacity 160ms ease, transform 240ms var(--ease-out), visibility 0s; }
+.fixp .fx-ic { width: 20px; height: 20px; border-radius: 999px; display: grid; place-items: center; flex: none; background: var(--row-on); color: var(--fg); }
+.fixp .fx-ic .ic, .fixp .fx-ic svg { width: 12px; height: 12px; }
+.fixp .fx-tx { display: flex; flex-direction: column; min-width: 0; margin-right: 6px; }
+.fixp .fx-tx b { font-weight: 600; color: var(--fg); white-space: nowrap; }
+.fixp .fx-tx span { font-size: 11px; line-height: 14px; color: var(--fg3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fixp .btn { height: 28px; }
+/* Review bar inside the popover: which flagged note this is, and the two decisions. */
+.rev { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-radius: 8px; background: var(--row); font-size: 12px; color: var(--fg); }
+.rev .rev-dot { width: 6px; height: 6px; border-radius: 9px; background: var(--fg2); flex: none; }
+.rev[data-level="changed"] .rev-dot { background: var(--dn-changed); }
+.rev .rev-l { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rev .grow { flex: 1; }
+.rev .btn { height: 26px; padding: 0 8px; }
+
 /* ---------- Toast ---------- */
 .toast { display: flex; align-items: center; gap: 8px; min-height: 38px; max-width: min(460px, calc(100vw - 16px)); padding: 6px 6px 6px 12px; border-radius: 12px; font-size: 12px; line-height: 16px; }
 .toast:not(:has(.btn)) { padding-right: 12px; }
@@ -576,6 +608,7 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .float, .float[data-open] { scale: 1; }
   .float { transition: opacity 120ms ease, visibility 0s linear 120ms; }
+  .fixp, .fixp[data-open] { transform: none; }
   .float[data-open] { transition: opacity 120ms ease, visibility 0s; }
   .toolbar[data-snapping] { transition: none; }
   .tbar-shell, .tbar-clip, .toolbar[data-collapsed] .tbar-shell, .toolbar[data-collapsed] .tbar-clip, .toolbar[data-collapsed][data-has-open] .tbar-ind { transition: none; }

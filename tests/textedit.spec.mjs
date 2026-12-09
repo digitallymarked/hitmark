@@ -160,7 +160,8 @@ test('edit text: hover hint, click-to-edit, Enter commits a Text edit with befor
     expect(md).toContain('**Note:** Say the billing period up front.');
     expect(md).toContain('```diff\n- Pro plan\n+ Pro plan (billed yearly)\n```');
     expect(md).toContain('Changed segment: "Pro plan" → "Pro plan (billed yearly)"');
-    expect(md).toMatch(/search the source for the exact "before" string/i);
+    expect(md).toContain('find the element by its selector and HTML snippet, then replace the exact "before" string with the "after" string in that element only');
+    expect(md).toContain('In the source of the element above, replace the exact before string `Pro plan` with `Pro plan (billed yearly)`.');
     expect(clip['text/html']).toContain('<pre><code class="language-diff">- Pro plan\n+ Pro plan (billed yearly)</code></pre>');
     // Copying never clears: text stays edited, pin stays (copied style).
     expect(await h2Text(page)).toBe('Pro plan (billed yearly)');

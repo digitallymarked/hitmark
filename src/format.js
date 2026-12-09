@@ -26,6 +26,17 @@ const nrm = (s) => String(s ?? '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').
 // Exact strings for search: never truncated, quotes kept as-is.
 const exact = (s) => `"${s}"`;
 const SOURCE = { capture: 'area capture', clip: 'screen recording', paste: 'pasted', drop: 'dropped', file: 'file', screenshot: 'annotated screenshot' };
+const CAPTURE_MISSING = {
+  denied: 'screen capture permission was denied',
+  unsupported: 'screen capture is not available in this browser or context',
+  failed: 'the capture failed',
+};
+
+// Attachment role. capture: auto/area capture, clip, screenshot (shows the spot as it is now).
+// reference: pasted, dropped or picked files (an example of what is wanted).
+export const roleOf = (att) => att.role || (/^(paste|drop|file)$/.test(att.source || '') ? 'reference' : 'capture');
+const ROLE_TEXT = { capture: 'capture: shows the annotated spot', reference: 'reference: example of the desired result' };
+const attRuns = (pathFor, names) => (att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)}) — ${ROLE_TEXT[roleOf(att)]}`];
 
 function attLabel(att) {
   const parts = [att.type || 'file'];
@@ -69,7 +80,14 @@ function title(a) {
     const what = e.attr === 'placeholder' ? 'Placeholder edit' : e.attr === 'value' ? 'Value edit' : 'Text edit';
     return `${what} on ${t ? t.tag : 'element'} ${quote(nrm(e.segment?.before ?? e.before), 48) || '""'}`;
   }
-  if (a.kind === 'area') return `Area covering ${a.targets.length} element${a.targets.length === 1 ? '' : 's'}${a.container ? ` inside ${a.container.selector}` : ''}`;
+  if (a.kind === 'area') {
+    const inside = a.container ? ` inside ${a.container.selector}` : '';
+    if (a.overlaps && a.overlaps.length) {
+      const n = a.overlaps.reduce((s, o) => s + o.count, 0);
+      return `Area over ${n} element${n === 1 ? '' : 's'} (partial overlap)${inside}`;
+    }
+    return `Area covering ${a.targets.length} element${a.targets.length === 1 ? '' : 's'}${inside}`;
+  }
   return `Element ${what}${a.targets.length > 1 ? ` (+${a.targets.length - 1} more)` : ''}`;
 }
 
@@ -83,6 +101,16 @@ export function styleRuns(s) {
     else runs.push(' (from ', { code: s.bgFrom }, ')');
   }
   runs.push(` · font ${s.fontFamily} ${s.fontSize}/${s.lineHeight} weight ${s.fontWeight} · letter-spacing ${s.letterSpacing}`);
+  return runs;
+}
+
+// One overlapped element or pattern: `sel` ×N (all matches): "a", "b", "c" · hint.
+function overlapRuns(o) {
+  const runs = [{ code: o.selector }];
+  if (o.count > 1) runs.push(` ×${o.count}${o.matches === o.count ? ' (every match on the page)' : ` (of ${o.matches} matches)`}`);
+  const texts = (o.samples || []).filter(Boolean);
+  if (texts.length) runs.push(o.count > 1 ? `: ${texts.map((t) => quote(t, 40)).join(', ')}${o.count > texts.length ? ', …' : ''}` : ` ${quote(texts[0], 48)}`);
+  if (o.hint) runs.push(` · ${o.hint}`);
   return runs;
 }
 
@@ -112,9 +140,9 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
     p: [
       'Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. ' +
         'Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not.' +
-        (nAtt ? ' Attachments show what each note points at; open them before editing.' : '') +
+        (nAtt ? ' Open the attachments before editing: "capture" attachments show the annotated spot as it is now; "reference" attachments are examples of the desired result (not the current page).' : '') +
         (batch.annotations.some((a) => a.kind === 'text')
-          ? ' Text edits were typed live on the page: search the source for the exact "before" string and replace it with the "after" string.'
+          ? ' Text edits were typed live on the page: for each one, find the element by its selector and HTML snippet, then replace the exact "before" string with the "after" string in that element only (the same string can appear elsewhere on the page).'
           : ''),
     ],
   });
@@ -150,7 +178,12 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
       const r = a.area;
       L.push([`Where: page x=${r.x} y=${r.y} w=${r.w} h=${r.h} · viewport x=${r.vx} y=${r.vy}`]);
       if (a.container) L.push(['Inside: ', { code: a.container.selector }, a.container.component?.name ? ` (${a.container.component.name})` : '']);
-      if (a.targets.length) {
+      if (a.overlaps && a.overlaps.length) {
+        const nc = a.contained || 0;
+        L.push([nc ? `Fully contains only ${nc} meaningful element${nc === 1 ? '' : 's'}; the box mostly overlaps parts of the elements below.` : 'Fully contains no meaningful element; the box only overlaps parts of the elements below.']);
+        L.push(['Overlaps (most specific elements under the box; repeated ones collapsed into one selector):', { sub: a.overlaps.map(overlapRuns) }]);
+        if (a.common) L.push(['Nearest common container: ', { code: a.common.selector }, a.common.text ? ` ${quote(a.common.text, 48)}` : '']);
+      } else if (a.targets.length) {
         L.push([
           `Covers ${a.targets.length} element${a.targets.length === 1 ? '' : 's'}:`,
           {
@@ -173,9 +206,11 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
     if (atts.length) {
       L.push([
         'Attachments:',
-        { sub: atts.map((att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)})`]) },
+        { sub: atts.map(attRuns(pathFor, names)) },
       ]);
     }
+    const cap = a.kind === 'area' && a.autoCapture && CAPTURE_MISSING[a.autoCapture.status];
+    if (cap) L.push([`Area capture: not attached (${cap}).`]);
     B.push({ ul: L });
     if (inlineImages) for (const att of atts) if ((att.type || '').startsWith('image/')) B.push({ img: names.get(att.id), alt: `Annotation ${a.number || i + 1} attachment` });
   });
@@ -188,10 +223,12 @@ function textEditBlocks(B, a, note, { pathFor, names, inlineImages, n }) {
   const t = a.targets[0];
   const L = [[`Type: ${KIND.text}`]];
   if (t) L.push(...targetBullets({ ...t, text: null }));
+  if (e.html) L.push(['HTML before the edit: ', { code: e.html }]);
+  if (e.parent) L.push(['Parent: ', { code: e.parent.selector }, ` (<${e.parent.tag}>)`]);
   if (e.attr) L.push([`Attribute: ${e.attr} (the change is to the element's ${e.attr}, not its text content)`]);
   if (e.landed) L.push(['Status: the page now shows the "after" text, so this is likely already fixed in source. Verify, then resolve.']);
   const atts = a.attachments || [];
-  if (atts.length) L.push(['Attachments:', { sub: atts.map((att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)})`]) }]);
+  if (atts.length) L.push(['Attachments:', { sub: atts.map(attRuns(pathFor, names)) }]);
   B.push({ ul: L });
   if (note) B.push({ note });
   // Whole element text when it is short enough to read; otherwise just the changed segment.
@@ -201,7 +238,10 @@ function textEditBlocks(B, a, note, { pathFor, names, inlineImages, n }) {
   const after = full ? e.after : nrm(seg.after);
   B.push({ pre: [...String(before).split('\n').map((l) => `- ${l}`), ...String(after).split('\n').map((l) => `+ ${l}`)].join('\n'), lang: 'diff' });
   B.push({ p: [`Changed segment: ${exact(seg.before)} → ${exact(seg.after)}`] });
-  B.push({ p: ['Search the source for the exact before string ', { code: seg.before }, ` and replace it with `, { code: seg.after }, '.'] });
+  B.push({ p: [t ? 'In the source of the element above, replace the exact before string ' : 'Replace the exact before string ', { code: seg.before }, ' with ', { code: seg.after }, '.'] });
+  const occ = e.occurrences;
+  if (occ && occ.visible > 1) B.push({ p: [`Note: ${exact(nrm(seg.before))} appears ${occ.visible} times on this page; change only the one matching the selector/snippet above.${occ.title ? ' It is also in the document <title>.' : ''}`] });
+  else if (occ && occ.title) B.push({ p: [`Note: ${exact(nrm(seg.before))} is also in the document <title>; change only the one matching the selector/snippet above.`] });
   if (inlineImages) for (const att of atts) if ((att.type || '').startsWith('image/')) B.push({ img: names.get(att.id), alt: `Annotation ${n} attachment` });
 }
 
@@ -280,7 +320,7 @@ export function toHTML(batch, { srcFor = () => null, pathFor } = {}) {
 
 export function toJSON(batch, { pathFor = (n) => `attachments/${n}` } = {}) {
   const names = assignNames(batch);
-  const att = (a) => ({ file: pathFor(names.get(a.id)), type: a.type, size: a.size, width: a.width, height: a.height, duration: a.duration, source: a.source });
+  const att = (a) => ({ file: pathFor(names.get(a.id)), type: a.type, size: a.size, width: a.width, height: a.height, duration: a.duration, source: a.source, role: roleOf(a) });
   return JSON.stringify(
     {
       tool: 'dial-notes',
@@ -297,6 +337,9 @@ export function toJSON(batch, { pathFor = (n) => `attachments/${n}` } = {}) {
         point: a.point,
         area: a.area,
         container: a.container,
+        overlaps: a.overlaps,
+        common: a.common,
+        autoCapture: a.autoCapture,
         targets: a.targets,
         nearest: a.nearest,
         edit: a.edit,

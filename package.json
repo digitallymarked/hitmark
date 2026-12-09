@@ -20,7 +20,9 @@
     "test:e2e": "node scripts/build.mjs && playwright test tests/e2e.spec.mjs",
     "test:leak": "node scripts/build.mjs && playwright test tests/leak.spec.mjs",
     "screenshots": "node scripts/build.mjs && playwright test tests/screenshots.spec.mjs",
-    "motion": "node scripts/build.mjs && node scripts/record-motion.mjs"
+    "motion": "node scripts/build.mjs && node scripts/record-motion.mjs",
+    "motion:clear-fixed": "node scripts/build.mjs && node scripts/record-clear-fixed.mjs",
+    "repro:mark-round": "node scripts/build.mjs && node scripts/repro-mark-round.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

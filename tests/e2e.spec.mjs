@@ -91,6 +91,11 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await save(page);
     await page.keyboard.press('Escape');
     await expect(ui(page, '.tb[data-action=point]')).toHaveAttribute('aria-pressed', 'false');
+    // Saving an area attaches an area capture on its own: pins + the area outline in frame, no chrome.
+    await expect.poll(() => page.evaluate(() => window.__dialNotes.batch().annotations[2].autoCapture?.status)).toBe('ok');
+    const snaps = await captureSnaps(page);
+    log('auto area capture frame:', JSON.stringify(snaps));
+    expect(snaps[0]).toMatchObject({ mode: 'capture', pins: 3, marks: 1, toolbar: false, pop: false, panel: false });
   });
 
   await test.step('record a clip on the area note (fake stream, cropped)', async () => {
@@ -103,7 +108,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     log('record frame:', JSON.stringify(snaps));
     expect(snaps[0]).toMatchObject({ mode: 'record', pins: 3, marks: 1, pop: false });
     await ui(page, '.recbar button').click();
-    await waitThumbs(page, 1);
+    await waitThumbs(page, 2);
     await save(page);
   });
 
@@ -138,9 +143,9 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     const idb = await idbSummary(page);
     log('IndexedDB:', JSON.stringify({ batches: idb.batches, blobs: idb.blobs }));
     const draft = idb.batches.find((b) => b.status === 'draft');
-    expect(draft).toMatchObject({ n: 4, atts: 4, screenshot: true });
-    expect(idb.blobs.length).toBe(5);
-    expect(idb.blobs.map((b) => b.type).sort()).toEqual(['image/jpeg', 'image/png', 'image/png', 'image/png', 'video/webm']);
+    expect(draft).toMatchObject({ n: 4, atts: 5, screenshot: true });
+    expect(idb.blobs.length).toBe(6);
+    expect(idb.blobs.map((b) => b.type).sort()).toEqual(['image/jpeg', 'image/png', 'image/png', 'image/png', 'image/png', 'video/webm']);
     await page.reload();
     await ready(page);
     await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(4);
@@ -159,7 +164,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     // Every attachment path in the plain text is absolute and exists in the test inbox.
     const abs = [...md.matchAll(/`([^`]+\/attachments\/[\w.-]+)`/g)].map((m) => m[1]);
     log('absolute paths in text/plain:', abs.length);
-    expect(abs.length).toBe(5);
+    expect(abs.length).toBe(6);
     for (const p of abs) {
       expect(p.startsWith(join(TEST_HOME, 'inbox')), p).toBe(true);
       expect(existsSync(p), p).toBe(true);
@@ -187,13 +192,14 @@ test('script tag: point, area and element notes with attachments; copy targets 1
       'attachments/01-a.png',
       'attachments/01-b.png',
       'attachments/02-a.jpg',
-      'attachments/03-a.webm',
+      'attachments/03-a.png',
+      'attachments/03-b.webm',
       'attachments/annotated-screenshot.png',
     ])
       expect(md, s).toContain(s);
     const imgs = (clip['text/html'].match(/<img src="data:image\/(png|jpeg);base64,/g) || []).length;
     log(`html flavour: ${clip['text/html'].length} chars, ${imgs} inline images`);
-    expect(imgs).toBe(4);
+    expect(imgs).toBe(5);
     // Copy never clears: all four pins stay, now in the quiet copied style.
     expect(await page.evaluate(() => window.__dialNotes.history().length)).toBe(0);
     expect(await page.evaluate(() => window.__dialNotes.batch().annotations.length)).toBe(4);
@@ -210,7 +216,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await download.saveAs(zipPath);
     const listing = execFileSync('unzip', ['-l', zipPath], { encoding: 'utf8' });
     log('unzip -l:\n' + listing.split('\n').map((l) => '      ' + l).join('\n'));
-    for (const n of ['notes.md', 'batch.json', 'attachments/01-a.png', 'attachments/01-b.png', 'attachments/02-a.jpg', 'attachments/03-a.webm', 'attachments/annotated-screenshot.png']) expect(listing).toContain(n);
+    for (const n of ['notes.md', 'batch.json', 'attachments/01-a.png', 'attachments/01-b.png', 'attachments/02-a.jpg', 'attachments/03-a.png', 'attachments/03-b.webm', 'attachments/annotated-screenshot.png']) expect(listing).toContain(n);
     execFileSync('unzip', ['-tq', zipPath]); // CRC check; throws on corruption
     const notes = execFileSync('unzip', ['-p', zipPath, 'notes.md'], { encoding: 'utf8' });
     expect(notes).toContain('These stats need more breathing room');
@@ -267,7 +273,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
       const files = JSON.parse(read);
       log('pasteboard file URLs:', files.map((f) => f.replace(TEST_HOME, '$TEST_HOME')).join(', '));
       expect(files[0].endsWith('/notes.md')).toBe(true);
-      expect(files.length).toBe(6);
+      expect(files.length).toBe(7); // notes.md + 6 attachments (incl. the automatic area capture)
       for (const f of files) expect(statSync(f).size).toBeGreaterThan(0);
     } finally {
       if (before != null) execFileSync('pbcopy', { input: before }); // restore the user's text clipboard

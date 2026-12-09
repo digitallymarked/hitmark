@@ -56,7 +56,7 @@ If you self-host the file (e.g. `public/dial-notes.js`), add `data-companion="ht
 | --- | --- |
 | Point | Press **C** (or the pin button). **Click** drops a numbered pin at that exact pixel. **Drag** draws a rectangle. |
 | Pick elements | Press **S**. Hover shows a box-model highlight and a selector chip. **Click** picks, **Shift/Alt-click** multi-selects, then click or **Enter** to write the note. **Arrow keys** walk the DOM (↑ parent, ↓ child, ←/→ siblings). |
-| Edit text | Press **T**. Hovering text shows a neutral outline and *Click to edit*. **Click** a word (it is selected), **drag** across text, or select text and press **Enter**; arrow keys + **Enter** work from the keyboard. The text becomes editable in place (`plaintext-only`, only that one text node, so child elements and markup are untouched; inputs edit their value or placeholder). **Enter** / **⌘↵** saves, **Esc** cancels, clicking outside saves; **⇧Enter** adds a line only where the element renders newlines. Links and buttons don't navigate or fire while you edit. A change becomes a **Text edit** note: red pin, the edited text keeps a dashed red underline, and the popover shows the before/after with **Revert** (undo available). Editing the same text again updates that note. Edits persist with the round and are re-applied on reload while the page still shows the *before* text; if it already shows the *after* text the note is flagged *Likely fixed, check it*; a framework re-render that resets it flags *Changed, check it*. The copy has a `diff` block, the exact changed segment and a hint to search the source for the *before* string. |
+| Edit text | Press **T**. Hovering text shows a neutral outline and *Click to edit*. **Click** a word (it is selected), **drag** across text, or select text and press **Enter**; arrow keys + **Enter** work from the keyboard. The text becomes editable in place (`plaintext-only`, only that one text node, so child elements and markup are untouched; inputs edit their value or placeholder). **Enter** / **⌘↵** saves, **Esc** cancels, clicking outside saves; **⇧Enter** adds a line only where the element renders newlines. Links and buttons don't navigate or fire while you edit. A change becomes a **Text edit** note: red pin, the edited text keeps a dashed red underline, and the popover shows the before/after with **Revert** (undo available). Editing the same text again updates that note. Edits persist with the round and are re-applied on reload while the page still shows the *before* text; if it already shows the *after* text the note is flagged *Likely fixed, check it*; a framework re-render that resets it flags *Changed, check it*. The copy has the element's HTML as it was before the edit (children collapsed, ~200 chars) and its parent, a `diff` block, the exact changed segment, and an instruction to replace the *before* string in that element only. When the *before* string appears more than once in the page's visible text (or in `<title>`), the copy says how many times and to change only the one matching the selector/snippet. |
 | Describe | Type in the note popover. **⌘V** pastes images or videos, or drag-drop them, or use **Attach**. |
 | Capture | **Capture** grabs a PNG of the spot (Chromium, `getDisplayMedia` with `preferCurrentTab`, cropped to the pin, area or element). **Record** records a webm clip (≤30s, cropped for areas and elements, full tab for points). Captures always include the numbered pins and area outlines; the toolbar and popovers are hidden from the frame. |
 | Annotated screenshot | List panel → **Screenshot** captures the whole viewport with every pin and area mark. |
@@ -64,12 +64,15 @@ If you self-host the file (e.g. `public/dial-notes.js`), add `data-companion="ht
 
 Pins re-anchor to the element under them, so they follow scroll, resize and layout changes. If that element is gone, the pin falls back to its recorded page coordinates. Notes, attachments and the draft batch persist in **IndexedDB** per URL (origin + path + query) across reloads. Toolbar position and the chosen target are kept in localStorage.
 
-**What the Markdown says about each element.** Every selector is anchored on a stable ancestor (id, `data-testid`-style attribute, or a landmark tag such as `footer`/`nav`/`main` when it is unique), siblings get parallel `:nth-of-type()` paths, and each one is checked with `querySelectorAll(...).length === 1`. Point and Element notes include a **Computed style** line (color, background resolved through transparent ancestors with the ancestor named, first font family, size/line-height, weight, letter-spacing); Area notes include it for the first 3 covered elements. A point on `body`/`html` or on a container larger than half the viewport is reported as a container (text cut to ~60 chars) plus the **Nearest element**: the closest text or leaf element, preferring anything within 24px and falling back to 160px with the distance stated. The page URL is in backticks so chat apps don't try to fetch it.
+**What the Markdown says about each element.** Every selector is anchored on a stable ancestor (id, `data-testid`-style attribute, or a landmark tag such as `footer`/`nav`/`main` when it is unique), siblings get parallel `:nth-of-type()` paths, and each one is checked with `querySelectorAll(...).length === 1`. Point and Element notes include a **Computed style** line (color, background resolved through transparent ancestors with the ancestor named, first font family, size/line-height, weight, letter-spacing); Area notes include it for the first 3 covered elements. An area that fully contains fewer than two meaningful elements (a narrow box over a table column, a strip over list bullets) is described by what it **overlaps**: the most specific elements it covers significantly (≥40% of the element, ≥50% of the box, or a run of same-shaped siblings/cousins covering ≥30% of the box), collapsed into one selector pattern (`#usage > table > tbody > tr > td:nth-child(3)` ×3 with sample texts), a hint when only an edge is covered (*leading edge only: the first 23px of each, where the ::before bullet / icon sits*), and the nearest common container. Every saved Area note also attaches an **area capture** (cropped PNG with its pin and outline) on its own; if the browser can't capture or permission is refused, the copy says *Area capture: not attached (…)* instead.
+
+**Attachment roles.** Each attachment is a **capture** (area capture, Capture, Record, screenshot: shows the annotated spot as it is now) or a **reference** (pasted, dropped or picked files: an example of the desired result). The chip on each thumbnail in the popover (*Capture* / *Example*) shows the role and toggles it. The copy labels every attachment with its role. A point on `body`/`html` or on a container larger than half the viewport is reported as a container (text cut to ~60 chars) plus the **Nearest element**: the closest text or leaf element, preferring anything within 24px and falling back to 160px with the distance stated. The page URL is in backticks so chat apps don't try to fetch it.
 
 **Rounds.** Everything you annotate goes into the current round (Round 1, 2, ...). The round, its notes and their states persist in IndexedDB across reloads.
 
 1. **Copy** (any target) leaves every pin and area in place and marks the round **copied**: pins switch to a quiet dimmed red with a small check, and the list shows *Round 1 · copied*. The toast just says *Copied · Round 1* (the target's summary goes underneath). You can keep adding notes; they are tagged **New since copy**, and the next copy asks **Copy only new** (default) or **Copy all**. Copies keep the pin numbers, so "note 5" means the same thing in chat and on the page.
-2. **Code changes come in.** On a page reload and on DOM mutations (HMR, re-renders; debounced 250ms), each note's anchor is compared with its fingerprint (selector + visible text + size; areas compare the text of the covered elements). Nothing is ever cleared automatically. A changed target gets a small amber **changed, check it** dot on its pin and a tag in the list; opening the note clears the flag. A target that can no longer be found moves to the list's **Detached** section with its note and attachments, and comes back if the element reappears.
+2. **Code changes come in.** On a page reload and on DOM mutations (HMR, re-renders; debounced 250ms), each note's anchor is compared with its fingerprint (selector + visible text + size; areas compare the text of the covered elements). Nothing is ever cleared automatically. A changed target gets a small amber **changed, check it** dot on its pin and a tag in the list; opening the note clears the dot. A target that can no longer be found moves to the list's **Detached** section with its note and attachments, and comes back if the element reappears.
+   **Clear fixed items.** When copied notes in the round are flagged, one calm prompt appears above the toolbar (neutral, non-modal, never takes focus): *3 notes look fixed · 2 fixed · 1 changed*. **Fixed** = a text edit whose *after* text the page now shows (high confidence); **changed** = any other copied note whose target changed. **Review** steps through them by number: each opens at its pin with **Resolve** / **Not fixed** (Not fixed clears the flag and keeps the note). **Resolve all** resolves only the fixed ones, with Undo. Once every flagged note is handled, the prompt offers **Complete round** (the usual flow, carry-over included); it also appears whenever every note in the round is resolved. **×** dismisses it until something else changes (the dismissal survives reloads). Archiving never undoes a real fix: only text Dial Notes wrote itself is put back.
 3. **Resolve** a note with the check button in its popover or list row, or **R** on a focused pin. The pin fades out (instantly under reduced motion) and the note moves under **Resolved**, with Undo in the toast and in the row.
 4. **Complete round** (list panel) archives the round to **History**, where it can be copied again with any target, and starts the next round with a short exit fade. If notes are still unresolved it asks: **Carry unresolved into next round** (default) or **Archive all**.
 
@@ -130,66 +133,129 @@ window.__dialNotes.registerTarget({
 
 ## Example: copied Markdown
 
-The exact `text/plain` from **Copy for chat** for a scripted replay of a real first round on `demo/index.html` (area over the `#usage` table, area over the footer Terms + Privacy links, a point on the page background at viewport (81, 100) with a pasted image), with the companion running on 4999. The attachment path is absolute because the companion saved the round to the inbox. The e2e suite writes its own copy to `$TMPDIR/dial-notes-test-home/test-output/copied-for-chat.md` on every run.
+The exact `text/plain` from **Copy for chat** for `node scripts/repro-mark-round.mjs`: a replay of a real round on `demo/index.html` at 1920×963 (four text edits; an area over the Amount column; an area over the feature bullets with a dropped example icon), with the companion running on 4999. Attachment paths are absolute because the companion saved the round to the inbox. Headless Chromium can't capture a tab, so the script feeds the area captures from `page.screenshot()` of the same page through `setStreamProvider`. The e2e suite writes its own copy to `$TMPDIR/dial-notes-test-home/test-output/copied-for-chat.md` on every run.
 
 ````markdown
 # UI feedback (Dial Notes)
 
-Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not. Attachments show what each note points at; open them before editing.
+Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not. Open the attachments before editing: "capture" attachments show the annotated spot as it is now; "reference" attachments are examples of the desired result (not the current page). Text edits were typed live on the page: for each one, find the element by its selector and HTML snippet, then replace the exact "before" string with the "after" string in that element only (the same string can appear elsewhere on the page).
 
 - Page: `http://127.0.0.1:4999/demo/`
 - Route: `/demo/`
 - Title: Acme · Billing
-- Viewport: 1280×800 @1x, light scheme, scrolled to y=0
+- Viewport: 1920×963 @1x, light scheme, scrolled to y=0
 - Round: 1
-- Annotations: 3 · Attachments: 1
+- Annotations: 6 · Attachments: 3
 
-## 1. Area covering 1 element inside #usage
+## 1. Text edit on h1 "Billing"
 
-**Note:** Invoice table: rows feel cramped and the amounts should right-align.
+- Type: Text edit
+- Selector: `main > h1`
+- Element: `<h1>`
+- Computed style: color #111111 · background #fafafa (from `body`) · font -apple-system 28px/42px weight 700 · letter-spacing -0.56px
+- Box: x=472 y=100 w=976 h=42 (CSS px, page coordinates)
+- HTML before the edit: `<h1>Billing</h1>`
+- Parent: `main` (<main>)
+
+```diff
+- Billing
++ My Billing
+```
+
+Changed segment: "Billing" → "My Billing"
+
+In the source of the element above, replace the exact before string `Billing` with `My Billing`.
+
+Note: "Billing" appears 2 times on this page; change only the one matching the selector/snippet above. It is also in the document <title>.
+
+## 2. Text edit on span "Seats used"
+
+- Type: Text edit
+- Selector: `#plan > div.stats > div.stat:nth-of-type(3) > span`
+- Element: `<span>`
+- Computed style: color #6b7280 · background #ffffff (from `#plan`) · font -apple-system 13px/19.5px weight 400 · letter-spacing normal
+- Box: x=845 y=625 w=67 h=16 (CSS px, page coordinates)
+- HTML before the edit: `<span>Seats used</span>`
+- Parent: `#plan > div.stats > div.stat:nth-of-type(3)` (<div>)
+
+```diff
+- Seats used
++ Seats taken
+```
+
+Changed segment: "Seats used" → "Seats taken"
+
+In the source of the element above, replace the exact before string `Seats used` with `Seats taken`.
+
+## 3. Text edit on b "182 GB"
+
+- Type: Text edit
+- Selector: `#plan > div.stats > div.stat:nth-of-type(2) > b`
+- Element: `<b>`
+- Computed style: color #111111 · background #ffffff (from `#plan`) · font -apple-system 20px/30px weight 700 · letter-spacing normal
+- Box: x=679 y=591 w=125 h=30 (CSS px, page coordinates)
+- HTML before the edit: `<b>182 GB</b>`
+- Parent: `#plan > div.stats > div.stat:nth-of-type(2)` (<div>)
+
+```diff
+- 182 GB
++ 182 gB
+```
+
+Changed segment: "182 GB" → "182 gB"
+
+In the source of the element above, replace the exact before string `182 GB` with `182 gB`.
+
+## 4. Text edit on p "Manage your plan, usage and invoices."
+
+- Type: Text edit
+- Selector: `main > p.lede`
+- Element: `<p class="lede">`
+- Computed style: color #6b7280 · background #fafafa (from `body`) · font -apple-system 15px/22.5px weight 400 · letter-spacing normal
+- Box: x=472 y=146 w=976 h=23 (CSS px, page coordinates)
+- HTML before the edit: `<p class="lede">Manage your plan, usage and invoices.</p>`
+- Parent: `main` (<main>)
+
+```diff
+- Manage your plan, usage and invoices.
++ Manage your plan, usage and invoices. asdasd
+```
+
+Changed segment: "Manage your plan, usage and invoices." → "Manage your plan, usage and invoices. asdasd"
+
+In the source of the element above, replace the exact before string `Manage your plan, usage and invoices.` with `Manage your plan, usage and invoices. asdasd`.
+
+## 5. Area over 4 elements (partial overlap) inside #usage
+
+**Note:** Make it so it shows amounts and show all the usage with an all
 
 - Type: Area
-- Where: page x=733 y=305 w=376 h=179 · viewport x=733 y=305
+- Where: page x=1286 y=318 w=78 h=165 · viewport x=1286 y=318
 - Inside: `#usage`
-- Covers 1 element:
-  - `#usage > table` "Invoice Date Amount #1042 Nov 30 $140.00 #1031 …"
-    - Computed style: color #111111 · background #ffffff (from `#usage`) · font -apple-system 14px/21px weight 400 · letter-spacing normal
+- Fully contains no meaningful element; the box only overlaps parts of the elements below.
+- Overlaps (most specific elements under the box; repeated ones collapsed into one selector):
+  - `#usage > table > thead > tr > th:nth-of-type(3)` "Amount" · covers 56% of the width
+  - `#usage > table > tbody > tr > td:nth-child(3)` ×3 (every match on the page): "$140.00", "$140.00", "$120.00" · covers 56% of the width of each
+- Nearest common container: `#usage > table` "Invoice Date Amount #1042 Nov 30 $140.00 #1031 …"
+- Attachments:
+  - `/Users/markmarkov/.dial-notes/inbox/20261209-171739-acme-billing/attachments/05-a.png` (image/png, 110×197, area capture) — capture: shows the annotated spot
 
-## 2. Area covering 2 elements inside main
+## 6. Area over 4 elements (partial overlap) inside #plan
 
-**Note:** Terms and Privacy links need more contrast and a visible hover state.
+**Note:** Add icon inside
 
 - Type: Area
-- Where: page x=269 y=729 w=100 h=24 · viewport x=269 y=729
-- Inside: `main`
-- Covers 2 elements:
-  - `footer > a:nth-of-type(1)` "Terms"
-    - Computed style: color #6b7280 · background #fafafa (from `body`) · font -apple-system 13px/19.5px weight 400 · letter-spacing normal
-  - `footer > a:nth-of-type(2)` "Privacy"
-    - Computed style: color #6b7280 · background #fafafa (from `body`) · font -apple-system 13px/19.5px weight 400 · letter-spacing normal
-
-## 3. Point on body (background), near a "Acme"
-
-**Note:** This color and these fonts
-
-- Type: Point
-- Where: page (81, 100) · viewport (81, 100)
-- Under the pointer:
-  - Selector: `body`
-  - Element: `<body>`
-  - Text (container, truncated): "Acme Overview Projects Billing Settings MM Billing Manage y…"
-  - Computed style: color #111111 · background #fafafa · font -apple-system 15px/22.5px weight 400 · letter-spacing normal
-  - Box: x=0 y=0 w=1280 h=871 (CSS px, page coordinates)
-- Nearest element (62px away, nothing within 24px):
-  - Selector: `nav[data-testid="top-nav"] > a.logo`
-  - Element: `<a class="logo" href="#">`
-  - Text: "Acme"
-  - Computed style: color #111111 · background #ffffff (from `nav[data-testid="top-nav"]`) · font -apple-system 15px/22.5px weight 700 · letter-spacing -0.3px
-  - Box: x=32 y=18 w=70 h=23 (CSS px, page coordinates)
+- Where: page x=489 y=368 w=31 h=127 · viewport x=489 y=368
+- Inside: `#plan`
+- Fully contains no meaningful element; the box only overlaps parts of the elements below.
+- Overlaps (most specific elements under the box; repeated ones collapsed into one selector):
+  - `#plan > ul.features > li` ×4 (every match on the page): "Unlimited projects", "10 team seats included", "Preview deployments", … · leading edge only: the first 23px of each (488px wide), where the ::before bullet / icon sits
+- Nearest common container: `#plan > ul.features` "Unlimited projects 10 team seats included Previ…"
 - Attachments:
-  - `/Users/markmarkov/.dial-notes/inbox/20261209-133922-acme-billing/attachments/03-a.png` (image/png, 320×200, pasted)
+  - `/Users/markmarkov/.dial-notes/inbox/20261209-171739-acme-billing/attachments/06-a.png` (image/png, 64×64, dropped) — reference: example of the desired result
+  - `/Users/markmarkov/.dial-notes/inbox/20261209-171739-acme-billing/attachments/06-b.png` (image/png, 63×159, area capture) — capture: shows the annotated spot
 
-Saved batch: `/Users/markmarkov/.dial-notes/inbox/20261209-133922-acme-billing/notes.md`
+Saved batch: `/Users/markmarkov/.dial-notes/inbox/20261209-171739-acme-billing/notes.md`
 ````
 
 ## Programmatic API
@@ -212,7 +278,7 @@ npm run screenshots    # light/dark screenshots -> screenshots/
   - two point pins and an area rectangle, with exact coordinates asserted in the output;
   - Shift multi-select element pick;
   - pasted and dropped images, a fake tab capture and a fake recording;
-  - IndexedDB contents (draft batch and 5 blobs) and restore after a reload;
+  - IndexedDB contents (draft batch and 6 blobs, including the automatic area capture) and restore after a reload;
   - targets 1, 2, 3 (macOS), 4 and 5, including `unzip -l` / `unzip -t` on the zip, path resolution in the inbox, and an independent JXA read-back of the pasteboard;
   - Copy for chat with the companion (absolute paths that exist) and offline (relative paths, the not-included line and toast hint);
   - Mark's first round: area over `#usage`, area over the footer links (parallel `footer > a:nth-of-type(n)` selectors), a point on the page background (container text, nearest element, computed style), and `querySelectorAll(selector).length === 1` for every selector;
@@ -221,12 +287,15 @@ npm run screenshots    # light/dark screenshots -> screenshots/
   - bookmarklet injection into a different localhost origin (CORS);
   - 403 for non-localhost origins.
 - `tests/textedit.spec.mjs`: Edit text: hover hint, click-to-edit and commit, before/after + diff in chat / paths / zip / JSON, re-edit updates one note, Esc cancel, click-outside commit, links/buttons never fire, keyboard path, shortcuts inert while typing, revert + undo, reload re-apply, source-fixed and re-render flags, input placeholder/value, mixed children, raw whitespace, long-text segments.
+- `tests/copyfix.spec.mjs`: Mark's two boxes at 1920×963 (Amount column → `td:nth-child(3)` ×3 with sample texts; bullets → `ul.features > li` ×4 with a leading-edge / bullet hint; nearest common container), automatic area capture (pins + outline in frame, no chrome) and the recorded *not attached* path, text-edit HTML snippet / parent / occurrence warning, snippet truncation, attachment roles + chip toggle + persistence.
+- `tests/clearfixed.spec.mjs`: the fixed-items prompt after a source change (served as an edited copy of the demo): *2 fixed · 1 changed*, non-modal and neutral, Review with Resolve / Not fixed, Resolve all + Undo, Complete round with carry-over, the collapsed count, dismissal that holds across reloads until something new changes, archive never reverting a real fix, and the entry motion sampled per frame (no sideways travel, ≤6px rise, opacity only under reduced motion).
+- `scripts/record-clear-fixed.mjs`: records the end-to-end demo (real-time and frame-stepped 30 fps mp4, contact sheets) from a temporary copy of the demo whose source file is edited on disk between rounds.
 - `tests/float.spec.mjs`: popover, list and menu never travel: sampled every frame, the first painted frame is already at the final position (new pin, far pin, pin A→B, scroll, after snapping, after collapse/expand).
 - The **Copy files** test writes to the real macOS pasteboard; the test restores your previous text clipboard afterwards.
 
 ## Known limitations
 
-- **Capture/Record** need Chromium's `getDisplayMedia` and a secure context (localhost counts). Each new capture session shows Chrome's "Share this tab?" prompt; the stream stays alive for 90s so captures in a row don't prompt again. The headless tests use a fake canvas stream, so the real prompt path has not been exercised. During a recording the toolbar stays visible, so it appears in full-tab clips.
+- **Capture/Record** (and the automatic area capture) need Chromium's `getDisplayMedia` and a secure context (localhost counts). Each new capture session shows Chrome's "Share this tab?" prompt, so the first Area note you save may ask; if it is refused, later areas in that page session don't ask again and record *not attached*; the stream stays alive for 90s so captures in a row don't prompt again. The headless tests use a fake canvas stream, so the real prompt path has not been exercised. During a recording the toolbar stays visible, so it appears in full-tab clips.
 - **Copy for chat** HTML flavour: whether images show up depends on the paste target's rich-text support. Videos are referenced by name only, never inlined. Images over 8 MB are not inlined.
 - Change detection compares selector, visible text and size, not position (sticky and scroll-linked elements move without code changes). A style-only change that keeps the size (e.g. colour) is not flagged. HMR is detected through the DOM mutations it causes; there is no bundler hook.
 - **Copy files** is macOS-only and has only been verified headless through the companion. Pasting into specific chat apps was not tested.

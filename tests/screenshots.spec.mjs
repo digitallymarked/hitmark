@@ -168,4 +168,68 @@ for (const scheme of ['light', 'dark']) {
     await shot('edit-list');
     await context.close();
   });
+
+  test(`screenshots: clear fixed items (${scheme})`, async ({ browser }) => {
+    const context = await browser.newContext({ colorScheme: scheme, viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4997' });
+    const page = await context.newPage();
+    await page.goto('/demo/');
+    await ready(page);
+    const shot = (name, opts = {}) => page.screenshot({ path: `${SHOTS}${scheme}-${name}.png`, ...opts });
+    const settle = () => page.waitForTimeout(450);
+    const corner = { clip: { x: 1280 - 560, y: 800 - 150, width: 560, height: 150 } };
+    const word = async (sel, fx, keys) => {
+      const b = await page.locator(sel).first().boundingBox();
+      await page.mouse.click(b.x + Math.min(b.width * fx, 60), b.y + b.height / 2);
+      await keys();
+      await page.keyboard.press('Enter');
+    };
+    await page.keyboard.press('t');
+    await word('main > h1', 0.3, async () => (await page.keyboard.press('ArrowLeft'), await page.keyboard.type('My ')));
+    await word('.stat:nth-child(3) span', 0.8, () => page.keyboard.type('taken'));
+    await word('.stat:nth-child(2) b', 0.9, () => page.keyboard.type('gB'));
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('c');
+    const th = await page.locator('#usage th:nth-child(3)').boundingBox();
+    const last = await page.locator('#usage tbody tr:last-child td:nth-child(3)').boundingBox();
+    await page.mouse.move(th.x - 3, th.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(th.x - 3 + th.width * 0.6, last.y + last.height, { steps: 6 });
+    await page.mouse.up();
+    await writeNote(page, 'Show all usage, with an All row');
+    await save(page);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.__dialNotes.copy('chat'));
+    await page.route('**/demo/', async (route) => {
+      const res = await route.fetch();
+      const body = (await res.text()).replace('<h1>Billing</h1>', '<h1>My Billing</h1>').replace('<span>Seats used</span>', '<span>Seats taken</span>').replace('<th>Amount</th>', '<th>Amount (USD)</th>');
+      await route.fulfill({ response: res, body });
+    });
+    await page.reload();
+    await ready(page);
+    const prompt = ui(page, '.fixp');
+    await expect(prompt).toHaveAttribute('data-open', '');
+    await page.mouse.move(400, 760);
+    await settle();
+    await shot('fixed-prompt', corner);
+    await shot('fixed-page');
+    await prompt.locator('.btn').filter({ hasText: 'Review' }).click();
+    await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
+    await page.mouse.move(1000, 600);
+    await settle();
+    await shot('fixed-review');
+    await prompt.locator('.btn').filter({ hasText: 'Resolve all' }).click();
+    await expect(ui(page, '.pop .num')).toHaveText('4');
+    await page.evaluate(() => window.__dialNotes.instance.hideToast());
+    await page.mouse.move(400, 760);
+    await settle();
+    await shot('fixed-review-changed');
+    await ui(page, '.pop .rev .btn').filter({ hasText: 'Resolve' }).click();
+    await expect(prompt.locator('.btn').filter({ hasText: 'Complete round' })).toBeVisible();
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.__dialNotes.instance.hideToast());
+    await settle();
+    await shot('fixed-complete', corner);
+    await context.close();
+  });
 }
