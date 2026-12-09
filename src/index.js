@@ -1,0 +1,72 @@
+// Dial Notes: point at UI, describe it, attach images, copy one batch for an LLM.
+// Single-file IIFE build; mounts once per page and exposes window.__dialNotes.
+import { DialNotes } from './app.js';
+import { registerTarget, getTargets } from './targets/index.js';
+import { setStreamProvider } from './capture.js';
+import { getBlob } from './store.js';
+import { toMarkdown, toJSON } from './format.js';
+
+const VERSION = '0.2.0';
+const DEFAULT_COMPANION = 'http://127.0.0.1:4999';
+
+// Companion origin: explicit config > the origin this script was served from (bookmarklet) > default.
+function companionUrl() {
+  const script = document.currentScript;
+  const cfg = window.DIAL_NOTES_COMPANION || (script && script.dataset.companion);
+  if (cfg) return String(cfg).replace(/\/$/, '');
+  try {
+    // Loaded from the companion (bookmarklet / script tag pointing at it): talk back to that origin.
+    if (script && script.src) {
+      const u = new URL(script.src);
+      if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname)) return u.origin;
+    }
+  } catch {}
+  return DEFAULT_COMPANION;
+}
+
+// document.currentScript is only set while this file first executes, so resolve it now.
+const COMPANION = typeof document !== 'undefined' ? companionUrl() : DEFAULT_COMPANION;
+
+function mount() {
+  if (window.__dialNotes && window.__dialNotes.instance && window.__dialNotes.instance.host.isConnected) return window.__dialNotes;
+  const instance = new DialNotes({ companion: COMPANION });
+  const api = {
+    version: VERSION,
+    instance,
+    ready: instance.ready,
+    open: () => instance.setCollapsed(false),
+    close: () => instance.setCollapsed(true),
+    toggle: () => instance.setCollapsed(!instance.ui.collapsed),
+    destroy: () => {
+      instance.destroy();
+      delete window.__dialNotes;
+    },
+    batch: () => instance.batch,
+    history: () => instance.history,
+    getMarkdown: () => toMarkdown({ ...instance.batch, page: instance.batch.page || pageMetaSafe() }),
+    getJSON: () => toJSON(instance.batch),
+    copy: (targetId) => instance.runTarget(getTargets().find((t) => t.id === (targetId || instance.ui.target))),
+    targets: getTargets,
+    registerTarget: (t) => {
+      const off = registerTarget(t);
+      instance.renderGo();
+      return off;
+    },
+    setStreamProvider,
+    getBlob,
+    get lastResult() {
+      return instance.lastResult;
+    },
+  };
+  window.__dialNotes = api;
+  return api;
+}
+
+function pageMetaSafe() {
+  return { url: location.href, route: location.pathname, title: document.title, viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio || 1 }, scroll: { x: scrollX, y: scrollY } };
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, { once: true });
+  else mount();
+}

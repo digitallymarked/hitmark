@@ -1,0 +1,2938 @@
+/*! Dial Notes v0.2.0 | MIT | https://github.com/ (local) */
+(() => {
+  // src/css.js
+  var SPRING = "linear(0, 0.067, 0.215, 0.393, 0.565, 0.714, 0.832, 0.918, 0.976, 1.012, 1.031, 1.038, 1.037, 1.032, 1.026, 1.019, 1.013, 1.008, 1.004, 1.002, 1)";
+  var css = (
+    /* css */
+    `
+:host {
+  all: initial !important;
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147483646 !important;
+  display: block !important;
+  pointer-events: none !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  transform: none !important;
+  filter: none !important;
+  contain: layout style !important;
+
+  --font: Geist, "Geist Sans", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "Geist Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --spring: ${SPRING};
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --bg: rgba(255, 255, 255, 0.86);
+  --bg-solid: #ffffff;
+  --bg-raised: #ffffff;
+  --fg: #171717;
+  --fg2: #5c5c5c;
+  --fg3: #8f8f8f;
+  --line: rgba(0, 0, 0, 0.08);
+  --line2: rgba(0, 0, 0, 0.14);
+  --row: rgba(0, 0, 0, 0.04);
+  --row-hover: rgba(0, 0, 0, 0.065);
+  --row-on: rgba(0, 0, 0, 0.1);
+  --accent: #006bff;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(0, 107, 255, 0.09);
+  --accent-text: #005be0;
+  --danger: #d93036;
+  --danger-soft: rgba(217, 48, 54, 0.08);
+  --rec: #e5484d;
+  --chip-bg: #171717;
+  --chip-fg: #ffffff;
+  --chip-fg2: #a1a1a1;
+  --shadow: 0 1px 1px rgba(0, 0, 0, 0.02), 0 4px 8px -4px rgba(0, 0, 0, 0.06), 0 16px 32px -8px rgba(0, 0, 0, 0.1);
+  --ring: 0 0 0 1px var(--bg-solid), 0 0 0 3px rgba(0, 107, 255, 0.55);
+  --hl-margin: rgba(246, 166, 35, 0.22);
+  --hl-border: rgba(255, 214, 102, 0.4);
+  --hl-padding: rgba(80, 180, 110, 0.22);
+  --hl-content: rgba(0, 107, 255, 0.16);
+  --hl-line: rgba(0, 107, 255, 0.9);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :host {
+    --bg: rgba(24, 24, 24, 0.84);
+    --bg-solid: #0a0a0a;
+    --bg-raised: #1f1f1f;
+    --fg: #ededed;
+    --fg2: #a1a1a1;
+    --fg3: #707070;
+    --line: rgba(255, 255, 255, 0.1);
+    --line2: rgba(255, 255, 255, 0.16);
+    --row: rgba(255, 255, 255, 0.06);
+    --row-hover: rgba(255, 255, 255, 0.09);
+    --row-on: rgba(255, 255, 255, 0.14);
+    --accent: #0a72ef;
+    --accent-soft: rgba(50, 145, 255, 0.16);
+    --accent-text: #52a8ff;
+    --danger: #ff6166;
+    --danger-soft: rgba(255, 97, 102, 0.12);
+    --chip-bg: #ededed;
+    --chip-fg: #0a0a0a;
+    --chip-fg2: #5c5c5c;
+    --shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 4px 8px -4px rgba(0, 0, 0, 0.4), 0 16px 32px -8px rgba(0, 0, 0, 0.55);
+    --ring: 0 0 0 1px var(--bg-solid), 0 0 0 3px rgba(50, 145, 255, 0.6);
+    color-scheme: dark;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+.root {
+  font-family: var(--font); font-size: 13px; line-height: 18px; font-weight: 400; letter-spacing: 0;
+  color: var(--fg); text-align: left;
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility;
+  -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent;
+}
+.ic { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; }
+.ic svg { display: block; }
+button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+button { background: none; border: 0; cursor: pointer; user-select: none; -webkit-user-select: none; }
+button[disabled] { cursor: default; opacity: 0.45; }
+:focus { outline: none; }
+kbd {
+  font-family: var(--font); font-size: 11px; line-height: 16px; min-width: 16px; padding: 0 4px;
+  display: inline-grid; place-items: center; border-radius: 4px;
+  background: var(--row-hover); color: var(--fg2); box-shadow: inset 0 0 0 1px var(--line);
+}
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* ---------- Surfaces ---------- */
+.surface {
+  background: var(--bg);
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  backdrop-filter: blur(14px) saturate(1.6);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .surface { background: var(--bg-raised); }
+}
+/* Floating surfaces stay mounted; data-open toggles them so motion is interruptible. */
+.float {
+  position: fixed; left: 0; top: 0;
+  opacity: 0; visibility: hidden;
+  transform: translate(var(--x, 0px), var(--y, 0px)) scale(0.97);
+  transform-origin: var(--origin, bottom right);
+  transition: opacity 120ms ease, transform 160ms var(--ease-out), visibility 0s linear 160ms;
+}
+.float[data-open] {
+  opacity: 1; visibility: visible;
+  transform: translate(var(--x, 0px), var(--y, 0px)) scale(1);
+  transition: opacity 150ms ease, transform 300ms var(--spring), visibility 0s;
+}
+
+/* Capture: hide our chrome from the frame; optionally keep pins + marks. */
+.root[data-capturing] .toolbar, .root[data-capturing] .float, .root[data-capturing] .tip,
+.root[data-capturing] .chip, .root[data-capturing] .hl, .root[data-capturing] .drawing,
+.root[data-capturing] .outline:not([data-mark]) { visibility: hidden !important; transition: none !important; }
+.root[data-capturing]:not([data-capture-pins]) .pins,
+.root[data-capturing]:not([data-capture-pins]) .marks { visibility: hidden !important; }
+.root[data-capturing][data-capture-pins] .outline[data-mark] { visibility: visible !important; }
+.root[data-capturing] .pin > span { animation: none !important; }
+.root[data-recording][data-hide-pins] .pins, .root[data-recording][data-hide-pins] .marks { visibility: hidden !important; }
+.root[data-recording] .chip, .root[data-recording] .hl, .root[data-recording] .pop, .root[data-recording] .tip { visibility: hidden !important; }
+
+/* ---------- Toolbar ---------- */
+.toolbar {
+  position: fixed; left: 0; top: 0;
+  display: flex; align-items: center; gap: 2px;
+  height: 44px; padding: 5px; border-radius: 14px;
+  transform: translate(var(--x, 0px), var(--y, 0px));
+  touch-action: none;
+}
+.toolbar[data-snapping] { transition: transform 300ms var(--spring); }
+.toolbar[data-dragging] { box-shadow: var(--shadow), 0 24px 48px -12px rgba(0,0,0,0.18); }
+.toolbar[data-collapsed] { border-radius: 999px; padding: 5px; }
+.toolbar[data-collapsed] > :not(.dot) { display: none; }
+.toolbar:not([data-collapsed]) > .dot { display: none; }
+.sep { width: 1px; height: 18px; background: var(--line2); margin: 0 3px; flex: none; }
+.grip { width: 18px; height: 32px; display: grid; place-items: center; color: var(--fg3); cursor: grab; border-radius: 8px; }
+.grip:active { cursor: grabbing; }
+.tb {
+  position: relative; width: 32px; height: 32px; border-radius: 9px;
+  display: grid; place-items: center; color: var(--fg2);
+  transition: background-color 120ms ease, color 120ms ease, transform 160ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) { .tb:hover { background: var(--row-hover); color: var(--fg); } }
+.tb:active { transform: scale(0.94); }
+.tb:focus-visible, .grip:focus-visible, .dot:focus-visible, .send > button:focus-visible { box-shadow: var(--ring); }
+.tb[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
+.badge {
+  position: absolute; top: 1px; right: 1px; min-width: 15px; height: 15px; padding: 0 4px;
+  border-radius: 999px; background: var(--accent); color: var(--accent-fg);
+  font-size: 10px; line-height: 15px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 1.5px var(--bg-solid); pointer-events: none;
+}
+.badge:empty { display: none; }
+.dot { width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; color: var(--fg); position: relative; }
+.swap { position: relative; width: 16px; height: 16px; }
+.swap > .ic { position: absolute; inset: 0; transition: opacity 150ms ease, transform 200ms var(--ease-out); }
+.swap > .ic:last-child { opacity: 0; transform: scale(0.6); }
+.swap[data-done] > .ic:first-child { opacity: 0; transform: scale(0.6); }
+.swap[data-done] > .ic:last-child { opacity: 1; transform: scale(1); color: var(--accent-text); }
+
+/* Send split button: primary action of the whole tool. */
+.send { display: flex; align-items: center; height: 32px; border-radius: 9px; background: var(--fg); color: var(--bg-solid); margin-left: 2px; }
+.send > button { height: 32px; display: flex; align-items: center; gap: 6px; color: inherit; border-radius: 9px; transition: opacity 120ms ease, transform 160ms var(--ease-out); }
+.send .go { padding: 0 8px 0 10px; font-size: 12px; font-weight: 500; white-space: nowrap; border-radius: 9px 0 0 9px; }
+.send .go .tname { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+.send .more { width: 24px; justify-content: center; border-radius: 0 9px 9px 0; box-shadow: inset 1px 0 0 rgba(127,127,127,0.35); }
+@media (hover: hover) and (pointer: fine) { .send > button:hover { opacity: 0.86; } }
+.send > button:active { transform: scale(0.97); }
+.send[data-busy] .go { opacity: 0.6; pointer-events: none; }
+.rec-dot { width: 8px; height: 8px; border-radius: 99px; background: var(--rec); flex: none; animation: rec 1s ease-in-out infinite alternate; }
+@keyframes rec { from { opacity: 1; } to { opacity: 0.35; } }
+.recbar { display: none; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; border-radius: 9px; background: var(--danger-soft); color: var(--danger); font: 500 12px/1 var(--font); font-variant-numeric: tabular-nums; }
+.toolbar[data-recording] .recbar { display: flex; }
+.recbar button { height: 24px; padding: 0 8px; border-radius: 6px; display: flex; align-items: center; gap: 4px; color: var(--danger); background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line2); font-size: 12px; }
+
+/* Tooltip */
+.tip {
+  position: fixed; left: 0; top: 0; display: flex; align-items: center; gap: 6px;
+  height: 26px; padding: 0 4px 0 8px; border-radius: 8px;
+  background: var(--bg-raised); color: var(--fg); font-size: 12px; white-space: nowrap;
+  border: 1px solid var(--line); box-shadow: var(--shadow); pointer-events: none;
+  opacity: 0; transform: translate(var(--x), var(--y)); transition: opacity 100ms ease;
+}
+.tip:not(:has(kbd)) { padding-right: 8px; }
+.tip[data-open] { opacity: 1; }
+
+/* ---------- Pick overlay, highlight, drawing ---------- */
+.catcher { position: fixed; inset: 0; pointer-events: auto; cursor: crosshair; display: none; }
+.catcher[data-on] { display: block; }
+.catcher[data-mode="element"] { cursor: default; }
+.hl { position: fixed; left: 0; top: 0; pointer-events: none; display: none; }
+.hl[data-on] { display: block; }
+.hl .m, .hl .b, .hl .p, .hl .c { position: absolute; box-sizing: border-box; border-style: solid; }
+.hl .m { border-color: var(--hl-margin); }
+.hl .b { border-color: var(--hl-border); outline: 1px solid var(--hl-line); }
+.hl .p { border-color: var(--hl-padding); }
+.hl .c { background: var(--hl-content); border-width: 0; }
+.chip {
+  position: fixed; left: 0; top: 0; display: none; align-items: center; gap: 6px;
+  max-width: min(440px, calc(100vw - 16px)); height: 22px; padding: 0 7px; border-radius: 6px;
+  background: var(--chip-bg); color: var(--chip-fg); font: 500 11px/22px var(--mono);
+  white-space: nowrap; pointer-events: none; box-shadow: 0 4px 12px rgba(0,0,0,0.16);
+}
+.chip[data-on] { display: flex; }
+.chip .sel { overflow: hidden; text-overflow: ellipsis; }
+.chip .dim { color: var(--chip-fg2); flex: none; font-variant-numeric: tabular-nums; }
+.drawing, .outline { position: fixed; left: 0; top: 0; pointer-events: none; }
+.drawing { display: none; border-radius: 4px; border: 1.5px dashed var(--accent); background: var(--accent-soft); }
+.drawing[data-on] { display: block; }
+.outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 4px var(--accent-soft); }
+.outline[data-soft] { box-shadow: 0 0 0 1.5px var(--accent); background: var(--accent-soft); }
+.outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--accent); background: rgba(0, 107, 255, 0.05); }
+.outline[data-mark][data-active] { border-style: solid; background: var(--accent-soft); }
+
+/* ---------- Pins ---------- */
+.pin {
+  position: fixed; left: 0; top: 0; min-width: 22px; height: 22px; padding: 0 6px;
+  display: grid; place-items: center; pointer-events: auto;
+  background: var(--accent); color: var(--accent-fg);
+  font: 600 11px/1 var(--font); font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 1.5px var(--bg-solid), 0 2px 6px rgba(0, 0, 0, 0.22);
+  transform: translate(var(--x), var(--y));
+  border-radius: 999px;
+  transition: box-shadow 120ms ease;
+}
+/* Point pins: the sharp bottom-left corner sits exactly on the recorded point. */
+.pin[data-kind="point"] { border-radius: 999px 999px 999px 3px; }
+.pin > span { animation: pin-in 250ms var(--spring); display: block; }
+.pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 1.5px var(--bg-solid), 0 0 0 4px rgba(0,107,255,0.45), 0 2px 6px rgba(0,0,0,0.22); }
+.pin[data-hidden] { display: none; }
+@keyframes pin-in { from { opacity: 0; scale: 0.6; } to { opacity: 1; scale: 1; } }
+
+/* ---------- Panels ---------- */
+.panel { width: 328px; border-radius: 14px; display: flex; flex-direction: column; max-height: min(640px, calc(100vh - 88px)); }
+.panel-head { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 6px 0 12px; flex: none; }
+.panel-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.panel-title b { font-weight: 600; font-size: 13px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.panel-title span { font-size: 11px; line-height: 14px; color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.panel-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px; scrollbar-width: thin; display: flex; flex-direction: column; gap: 4px; }
+.panel-foot { display: flex; align-items: center; gap: 4px; padding: 8px; flex: none; border-top: 1px solid var(--line); }
+.panel-foot .grow { flex: 1; }
+.ib {
+  width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--fg2); flex: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+@media (hover: hover) and (pointer: fine) { .ib:hover { background: var(--row-hover); color: var(--fg); } }
+.ib:focus-visible { box-shadow: var(--ring); }
+.ib.sm { width: 22px; height: 22px; border-radius: 6px; }
+.btn {
+  height: 30px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 500; color: var(--fg); background: var(--row); white-space: nowrap;
+  transition: background-color 120ms ease, transform 160ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) { .btn:hover { background: var(--row-hover); } }
+.btn:active { transform: scale(0.97); }
+.btn:focus-visible { box-shadow: var(--ring); }
+.btn.primary { background: var(--fg); color: var(--bg-solid); }
+@media (hover: hover) and (pointer: fine) { .btn.primary:hover { background: var(--fg); opacity: 0.88; } }
+.btn.primary kbd { background: transparent; color: inherit; opacity: 0.7; box-shadow: inset 0 0 0 1px currentColor; }
+.btn.ghost { background: transparent; color: var(--fg2); }
+@media (hover: hover) and (pointer: fine) { .btn.ghost:hover { background: var(--row-hover); color: var(--fg); } }
+.btn.danger { color: var(--danger); background: transparent; padding: 0 8px; }
+@media (hover: hover) and (pointer: fine) { .btn.danger:hover { background: var(--danger-soft); } }
+
+/* DialKit-style rows: a label on the left, a value or control on the right, on a quiet surface. */
+.row {
+  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px 0 10px; border-radius: 8px;
+  background: var(--row); font-size: 12px; color: var(--fg2);
+}
+.row > .l { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row > .v { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
+.seg { display: flex; gap: 2px; padding: 2px; margin: 0 -2px 0 0; }
+.seg button { height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12px; color: var(--fg2); transition: background-color 120ms ease, color 120ms ease; }
+.seg button[aria-checked="true"] { background: var(--row-on); color: var(--fg); }
+.seg button:focus-visible { box-shadow: var(--ring); }
+.actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.act {
+  height: 32px; border-radius: 8px; background: var(--row); color: var(--fg); font-size: 12px; font-weight: 500;
+  display: flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+  transition: background-color 120ms ease, transform 160ms var(--ease-out);
+}
+.act .ic { color: var(--fg2); }
+@media (hover: hover) and (pointer: fine) { .act:hover { background: var(--row-hover); } }
+.act:active { transform: scale(0.97); }
+.act:focus-visible { box-shadow: var(--ring); }
+.act[data-recording] { background: var(--danger-soft); color: var(--danger); }
+.act[data-recording] .ic { color: var(--danger); }
+
+.note {
+  display: block; width: 100%; min-height: 64px; max-height: 180px; resize: none;
+  padding: 8px 10px; border-radius: 8px; border: 0;
+  background: var(--row); color: var(--fg); font-size: 13px; line-height: 18px;
+  transition: box-shadow 120ms ease;
+}
+.note::placeholder { color: var(--fg3); }
+.note:focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+
+/* Attachments */
+.thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
+.thumbs:empty { display: none; }
+.thumb {
+  position: relative; width: 64px; height: 48px; border-radius: 7px; overflow: hidden; flex: none;
+  background: var(--row); box-shadow: inset 0 0 0 1px var(--line);
+}
+.thumb img, .thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb .kind { position: absolute; left: 3px; bottom: 3px; height: 14px; padding: 0 4px; border-radius: 4px; font: 600 9px/14px var(--mono); background: rgba(0,0,0,0.6); color: #fff; }
+.thumb .tools { position: absolute; top: 2px; right: 2px; display: flex; gap: 2px; opacity: 0; transition: opacity 120ms ease; }
+.thumb:hover .tools, .thumb:focus-within .tools { opacity: 1; }
+.thumb .tools button { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; background: rgba(0,0,0,0.62); color: #fff; }
+.thumb .tools .ic, .thumb .tools svg { width: 12px; height: 12px; }
+.thumb .tools button:focus-visible { box-shadow: var(--ring); }
+.thumbs.sm .thumb { width: 36px; height: 26px; border-radius: 5px; }
+.thumbs.sm .thumb .kind, .thumbs.sm .thumb .tools { display: none; }
+.drop { position: relative; }
+.drop[data-over]::after {
+  content: "Drop images or videos"; position: absolute; inset: 0; border-radius: 8px; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-weight: 500;
+  box-shadow: inset 0 0 0 1.5px var(--accent); pointer-events: none;
+}
+
+/* ---------- Popover ---------- */
+.pop { width: 340px; border-radius: 14px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.pop-head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-left: 2px; }
+.num {
+  min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--accent-fg);
+  font-size: 11px; font-weight: 600; line-height: 20px; text-align: center; flex: none; font-variant-numeric: tabular-nums;
+}
+.target { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.target b { font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.target span { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pop-foot { display: flex; align-items: center; gap: 4px; padding-top: 2px; }
+.pop-foot .grow { flex: 1; }
+.hint { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 0 2px; }
+
+/* ---------- List / history ---------- */
+.tabs { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--row); margin: 0 0 4px; }
+.tabs button { flex: 1; height: 26px; border-radius: 7px; font-size: 12px; color: var(--fg2); display: flex; align-items: center; justify-content: center; gap: 6px; }
+.tabs button[aria-selected="true"] { background: var(--bg-raised); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,0.08), inset 0 0 0 1px var(--line); }
+.tabs button:focus-visible { box-shadow: var(--ring); }
+.empty { padding: 20px 12px; text-align: center; color: var(--fg2); font-size: 12px; line-height: 18px; }
+.empty b { display: block; color: var(--fg); font-weight: 600; margin-bottom: 6px; font-size: 13px; }
+.steps { display: grid; gap: 4px; margin-top: 10px; text-align: left; }
+.steps .row { color: var(--fg); }
+.steps .row kbd { margin-left: auto; }
+.steps .n { width: 18px; height: 18px; border-radius: 99px; display: grid; place-items: center; background: var(--row-on); color: var(--fg2); font-size: 11px; font-weight: 600; flex: none; }
+.item {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px; border-radius: 8px; text-align: left;
+  background: var(--row); transition: background-color 100ms ease;
+}
+@media (hover: hover) and (pointer: fine) { .item:hover { background: var(--row-hover); } }
+.item:focus-visible { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+.item .num { margin-top: 1px; }
+.item .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.item .meta .s { font: 11px/15px var(--mono); color: var(--fg3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .meta .n { font-size: 12px; line-height: 17px; color: var(--fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.item .meta .n.muted { color: var(--fg3); }
+.item[data-detached] .num { background: var(--fg3); }
+.item .when { font-size: 11px; color: var(--fg3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.item .status { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--fg2); }
+.item .status i { width: 6px; height: 6px; border-radius: 9px; background: #3fb950; }
+.item .status.err i { background: var(--danger); }
+.shot { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 8px; border-radius: 8px; background: var(--row); }
+.shot .thumb { width: 48px; height: 32px; }
+.shot .l { flex: 1; font-size: 12px; color: var(--fg); }
+.shot .l span { display: block; font-size: 11px; color: var(--fg3); }
+
+/* Menu (send targets) */
+.menu { width: 288px; border-radius: 14px; padding: 4px; }
+.menu-label { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 6px 8px 4px; }
+.mi { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 9px; color: var(--fg); text-align: left; }
+.mi > .ic { color: var(--fg2); align-self: flex-start; margin-top: 1px; }
+.mi .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mi .t { font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.mi .d { color: var(--fg3); font-size: 11px; line-height: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mi .ck { width: 16px; height: 16px; flex: none; color: var(--accent-text); }
+.mi:focus-visible, .mi:hover { background: var(--row-hover); }
+.mi[disabled] { opacity: 0.45; }
+.msep { height: 1px; background: var(--line); margin: 4px 0; }
+
+/* ---------- Toast ---------- */
+.toast { display: flex; align-items: center; gap: 8px; min-height: 38px; max-width: min(460px, calc(100vw - 16px)); padding: 6px 6px 6px 12px; border-radius: 12px; font-size: 12px; line-height: 16px; }
+.toast:not(:has(.btn)) { padding-right: 12px; }
+.toast .msg { flex: 1; min-width: 0; }
+.toast .msg small { display: block; color: var(--fg3); font: 11px/15px var(--mono); overflow-wrap: anywhere; }
+.toast .ic { color: var(--accent-text); }
+.toast[data-tone="error"] .ic { color: var(--danger); }
+.toast .btn { height: 26px; padding: 0 8px; }
+
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .float, .float[data-open] { transform: translate(var(--x, 0px), var(--y, 0px)); }
+  .float { transition: opacity 120ms ease, visibility 0s linear 120ms; }
+  .float[data-open] { transition: opacity 120ms ease, visibility 0s; }
+  .toolbar[data-snapping] { transition: none; }
+  .pin > span { animation: none; }
+  .rec-dot { animation: none; }
+  .tb, .btn, .act, .send > button, .swap > .ic { transition: none; }
+  .tb:active, .btn:active, .act:active, .send > button:active { transform: none; }
+}
+`
+  );
+
+  // src/icons.js
+  var P = {
+    point: '<path d="M8 14s4.25-3.9 4.25-7.25a4.25 4.25 0 0 0-8.5 0C3.75 10.1 8 14 8 14Z"/><circle cx="8" cy="6.75" r="1.5"/>',
+    element: '<path d="M3.5 2.75 12.5 7l-4 1.25L7 12.5Z"/><path d="m8.75 8.5 3.5 3.75"/>',
+    area: '<path d="M2.75 5V3.75a1 1 0 0 1 1-1H5M11 2.75h1.25a1 1 0 0 1 1 1V5M13.25 11v1.25a1 1 0 0 1-1 1H11M5 13.25H3.75a1 1 0 0 1-1-1V11"/><path d="M7.25 2.75h1.5M7.25 13.25h1.5M2.75 7.25v1.5M13.25 7.25v1.5"/>',
+    list: '<path d="M6 4.25h7.5M6 8h7.5M6 11.75h7.5"/><path d="M2.75 4.25h.5M2.75 8h.5M2.75 11.75h.5"/>',
+    copy: '<rect x="5.25" y="5.25" width="8" height="8" rx="1.75"/><path d="M10.75 5.25V4.5a1.75 1.75 0 0 0-1.75-1.75H4.5A1.75 1.75 0 0 0 2.75 4.5V9a1.75 1.75 0 0 0 1.75 1.75h.75"/>',
+    check: '<path d="m3.25 8.5 3 3 6.5-7"/>',
+    trash: '<path d="M2.75 4.5h10.5M6.25 4.5V3.25h3.5V4.5M4.25 4.5l.6 8.25a1 1 0 0 0 1 .95h4.3a1 1 0 0 0 1-.95l.6-8.25"/>',
+    close: '<path d="m4.25 4.25 7.5 7.5M11.75 4.25l-7.5 7.5"/>',
+    grip: '<circle cx="6" cy="4" r=".6"/><circle cx="10" cy="4" r=".6"/><circle cx="6" cy="8" r=".6"/><circle cx="10" cy="8" r=".6"/><circle cx="6" cy="12" r=".6"/><circle cx="10" cy="12" r=".6"/>',
+    chevron: '<path d="m4.5 6.25 3.5 3.5 3.5-3.5"/>',
+    minimize: '<path d="M4 8h8"/>',
+    logo: '<circle cx="8" cy="8" r="5.25"/><path d="M8 8 10.75 5.25"/><path d="M8 2.75v1M13.25 8h-1M8 13.25v-1M2.75 8h1"/>',
+    json: '<path d="M5.5 2.75H5A1.5 1.5 0 0 0 3.5 4.25V6.5L2.5 8l1 1.5v2.25A1.5 1.5 0 0 0 5 13.25h.5M10.5 2.75h.5a1.5 1.5 0 0 1 1.5 1.5V6.5l1 1.5-1 1.5v2.25a1.5 1.5 0 0 1-1.5 1.5h-.5"/>',
+    undo: '<path d="M5.5 6.75H10a2.75 2.75 0 0 1 0 5.5H7.25"/><path d="m7.75 4.25-2.5 2.5 2.5 2.5"/>',
+    camera: '<path d="M2.75 5.75a1.5 1.5 0 0 1 1.5-1.5h1.25L6.5 2.75h3l1 1.5h1.25a1.5 1.5 0 0 1 1.5 1.5v5.5a1.5 1.5 0 0 1-1.5 1.5h-7.5a1.5 1.5 0 0 1-1.5-1.5Z"/><circle cx="8" cy="8.25" r="2.25"/>',
+    video: '<rect x="2.25" y="4.25" width="8.5" height="7.5" rx="1.5"/><path d="m10.75 7 3-1.75v5.5l-3-1.75"/>',
+    clip: '<path d="m13 7.25-5.1 5.1a3 3 0 0 1-4.25-4.25l5.3-5.3a2 2 0 0 1 2.83 2.83l-5.3 5.3a1 1 0 0 1-1.42-1.41L10 4.6"/>',
+    download: '<path d="M8 2.75v7.5M5 7.5l3 3 3-3"/><path d="M2.75 10.75v1a1.5 1.5 0 0 0 1.5 1.5h7.5a1.5 1.5 0 0 0 1.5-1.5v-1"/>',
+    image: '<rect x="2.75" y="2.75" width="10.5" height="10.5" rx="2"/><circle cx="6" cy="6" r="1"/><path d="m13.25 10.25-3-3-6.5 6"/>',
+    send: '<path d="M13.25 2.75 6.75 9.25"/><path d="M13.25 2.75 9.25 13.25l-2.5-4-4-2.5Z"/>',
+    history: '<path d="M2.75 8a5.25 5.25 0 1 0 1.54-3.71"/><path d="M2.75 2.75v2.5h2.5"/><path d="M8 5.25V8l1.75 1.25"/>',
+    stop: '<rect x="4.25" y="4.25" width="7.5" height="7.5" rx="1.5"/>',
+    plus: '<path d="M8 3.25v9.5M3.25 8h9.5"/>',
+    folder: '<path d="M2.75 4.5a1.25 1.25 0 0 1 1.25-1.25h2.5l1.5 1.5H12a1.25 1.25 0 0 1 1.25 1.25v5.5A1.25 1.25 0 0 1 12 12.75H4a1.25 1.25 0 0 1-1.25-1.25Z"/>',
+    resend: '<path d="M13.25 8a5.25 5.25 0 1 1-1.54-3.71"/><path d="M13.25 2.75v2.5h-2.5"/>'
+  };
+  function icon(name, size = 16) {
+    const span = document.createElement("span");
+    span.className = "ic";
+    span.setAttribute("aria-hidden", "true");
+    const filled = name === "grip";
+    span.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="${filled ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${P[name] || ""}</svg>`;
+    return span;
+  }
+
+  // src/dom.js
+  function h(tag, attrs, ...children) {
+    const el = document.createElement(tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v == null || v === false) continue;
+        if (k === "class") el.className = v;
+        else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+        else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2).toLowerCase(), v);
+        else if (k === "html") el.innerHTML = v;
+        else if (k in el && typeof v !== "string") el[k] = v;
+        else el.setAttribute(k, v === true ? "" : String(v));
+      }
+    }
+    append(el, children);
+    return el;
+  }
+  function append(el, children) {
+    for (const c of children) {
+      if (c == null || c === false) continue;
+      if (Array.isArray(c)) append(el, c);
+      else el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    }
+  }
+  var clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  var isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  var modKey = isMac ? "\u2318" : "Ctrl";
+  function prefersReducedMotion() {
+    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  function isEditableEvent(e) {
+    const t = e.composedPath && e.composedPath()[0] || e.target;
+    if (!t || t.nodeType !== 1) return false;
+    if (t.isContentEditable) return true;
+    const tag = t.tagName;
+    if (tag === "TEXTAREA" || tag === "SELECT") return true;
+    if (tag === "INPUT") return !/^(checkbox|radio|button|submit|reset|range|color|file)$/i.test(t.type);
+    return false;
+  }
+
+  // src/inspect.js
+  var esc = (s) => typeof CSS !== "undefined" && CSS.escape ? CSS.escape(s) : String(s).replace(/[^\w-]/g, "\\$&");
+  var attrStr = (s) => String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  var GENERATED_ID = /^(:r[\w:]*:?|«r\w+»|radix-|headlessui-|react-aria|mui-|rc-|ember\d)|\d{4,}|[a-f0-9]{8,}|[A-Za-z0-9]{6,}_\d/;
+  var GENERATED_CLASS = /^(css|sc|jsx|emotion|styled|svelte|astro|tw)-[\w-]*\d|^[A-Za-z0-9]+_[\w-]+__(?=[\w-]*[A-Z0-9])[\w-]{5}$|^_[\w-]{5,}$|(?=[a-f]*\d)[a-f0-9]{6,}/;
+  var SIMPLE_CLASS = /^-?[a-zA-Z_][\w-]*$/;
+  var TEST_ATTRS = ["data-testid", "data-test-id", "data-test", "data-cy", "data-qa", "data-component", "data-slot", "aria-label", "name", "role"];
+  function isUnique(doc, sel, el) {
+    try {
+      const all = doc.querySelectorAll(sel);
+      return all.length === 1 && all[0] === el;
+    } catch {
+      return false;
+    }
+  }
+  function stableClasses(el) {
+    return [...el.classList].filter((c) => SIMPLE_CLASS.test(c) && c.length <= 32 && !GENERATED_CLASS.test(c));
+  }
+  function segment(el) {
+    const tag = el.localName;
+    let seg = tag;
+    const cls = stableClasses(el).slice(0, 2);
+    if (cls.length) seg += cls.map((c) => "." + esc(c)).join("");
+    const parent = el.parentElement;
+    if (parent) {
+      const same = [...parent.children].filter((s) => s.localName === tag);
+      if (same.length > 1) {
+        const matching = cls.length ? same.filter((s) => cls.every((c) => s.classList.contains(c))) : same;
+        if (matching.length > 1) seg += `:nth-of-type(${same.indexOf(el) + 1})`;
+      }
+    }
+    return seg;
+  }
+  function anchorFor(el, doc) {
+    if (el.id && !GENERATED_ID.test(el.id) && isUnique(doc, "#" + esc(el.id), el)) return "#" + esc(el.id);
+    for (const a of ["data-testid", "data-test-id", "data-test", "data-cy", "data-qa", "data-component"]) {
+      const v = el.getAttribute(a);
+      if (v && v.length <= 60) {
+        const s = `${el.localName}[${a}="${attrStr(v)}"]`;
+        if (isUnique(doc, s, el)) return s;
+      }
+    }
+    return null;
+  }
+  function robustSelector(el) {
+    if (!el || el.nodeType !== 1) return "";
+    const doc = el.ownerDocument;
+    if (el === doc.documentElement) return "html";
+    if (el === doc.body) return "body";
+    if (el.id && !GENERATED_ID.test(el.id) && isUnique(doc, "#" + esc(el.id), el)) return "#" + esc(el.id);
+    for (const a of TEST_ATTRS) {
+      const v = el.getAttribute(a);
+      if (v && v.length <= 60) {
+        const s = `${el.localName}[${a}="${attrStr(v)}"]`;
+        if (isUnique(doc, s, el)) return s;
+      }
+    }
+    const meaningful = (s) => /[#.[]/.test(s);
+    const parts = [];
+    let cur = el;
+    let firstUnique = null;
+    for (let depth = 0; cur && cur.nodeType === 1 && cur !== doc.documentElement; depth++) {
+      if (cur !== el) {
+        const anchor = anchorFor(cur, doc);
+        if (anchor) {
+          const s2 = [anchor, ...parts].join(" > ");
+          if (isUnique(doc, s2, el)) return s2;
+        }
+      }
+      parts.unshift(cur === doc.body ? "body" : segment(cur));
+      const s = parts.join(" > ");
+      if (isUnique(doc, s, el)) {
+        firstUnique ||= s;
+        if (meaningful(s) || depth >= 4) return s;
+      }
+      cur = cur.parentElement;
+    }
+    return firstUnique || parts.join(" > ");
+  }
+  function visibleText(el, max = 80) {
+    let t = "";
+    if (el.localName === "input" || el.localName === "textarea") t = el.value || el.placeholder || "";
+    else if (el.localName === "img") t = el.alt || "";
+    else t = el.innerText || el.textContent || "";
+    t = t.replace(/\s+/g, " ").trim();
+    if (!t) t = el.getAttribute("aria-label") || el.getAttribute("title") || "";
+    return t.length > max ? t.slice(0, max - 1).trimEnd() + "\u2026" : t;
+  }
+  function shortPath(file) {
+    if (!file) return file;
+    const f = String(file).replace(/^webpack-internal:\/\/\/(\(\w+\)\/)?/, "").replace(/^file:\/\//, "").replace(/\?.*$/, "");
+    const i = f.search(/\/(src|app|pages|components|lib)\//);
+    return i >= 0 ? f.slice(i + 1) : f.split("/").slice(-3).join("/");
+  }
+  var SKIP_NAMES = /^(Fragment|Suspense|StrictMode|Profiler|Provider|Consumer|Context|ForwardRef|Memo|Anonymous|InnerLayoutRouter|OuterLayoutRouter|RenderFromTemplateContext|ScrollAndFocusHandler|RedirectBoundary|NotFoundBoundary|ErrorBoundary|LoadingBoundary|HotReload|Router|AppRouter|ServerRoot)$/;
+  function fiberName(t) {
+    if (!t || typeof t === "string") return null;
+    return t.displayName || t.name || t.render && (t.render.displayName || t.render.name) || t.type && (t.type.displayName || t.type.name) || null;
+  }
+  function componentInfo(el) {
+    const out = {};
+    const sentry = el.closest && el.closest("[data-sentry-component]");
+    if (sentry) {
+      out.name = sentry.getAttribute("data-sentry-component");
+      const f = sentry.getAttribute("data-sentry-source-file");
+      if (f) out.source = f;
+    }
+    const dc = el.closest && el.closest("[data-component]");
+    if (dc && !out.name) out.name = dc.getAttribute("data-component");
+    let node = el;
+    let key = null;
+    for (let i = 0; node && i < 6 && !key; i++) {
+      key = Object.keys(node).find((k) => k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$"));
+      if (!key) node = node.parentElement;
+    }
+    if (key) {
+      let f = node[key];
+      const names = [];
+      let source = null;
+      for (let guard = 0; f && guard < 400 && names.length < 4; guard++) {
+        const n = fiberName(f.type);
+        if (n && !SKIP_NAMES.test(n) && names[names.length - 1] !== n) names.push(n);
+        if (!source && f._debugSource && f._debugSource.fileName) source = `${shortPath(f._debugSource.fileName)}:${f._debugSource.lineNumber}`;
+        f = f.return;
+      }
+      if (names.length) {
+        out.framework = "React";
+        if (!out.name) out.name = names[0];
+        out.stack = names.slice().reverse().join(" \u203A ");
+      }
+      if (source && !out.source) out.source = source;
+    }
+    if (!out.framework) {
+      let n = el;
+      for (let i = 0; n && i < 6; i++, n = n.parentElement) {
+        const inst = n.__vueParentComponent;
+        if (inst && inst.type) {
+          out.framework = "Vue";
+          const name = inst.type.__name || inst.type.name;
+          if (name && !out.name) out.name = name;
+          if (inst.type.__file && !out.source) out.source = shortPath(inst.type.__file);
+          break;
+        }
+      }
+    }
+    if (!out.framework && el.__svelte_meta && el.__svelte_meta.loc) {
+      const loc = el.__svelte_meta.loc;
+      out.framework = "Svelte";
+      if (!out.source) out.source = `${shortPath(loc.file)}:${loc.line}`;
+    }
+    return Object.keys(out).length ? out : null;
+  }
+  function boxOf(el) {
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.x), y: Math.round(r.y + window.scrollY), w: Math.round(r.width), h: Math.round(r.height) };
+  }
+  function describe(el) {
+    const attrs = {};
+    for (const a of ["data-testid", "data-test", "data-cy", "role", "aria-label", "href", "type", "name"]) {
+      const v = el.getAttribute(a);
+      if (v) attrs[a] = v.length > 80 ? v.slice(0, 79) + "\u2026" : v;
+    }
+    return {
+      selector: robustSelector(el),
+      tag: el.localName,
+      id: el.id || "",
+      classes: [...el.classList],
+      attrs,
+      text: visibleText(el),
+      component: componentInfo(el),
+      box: boxOf(el)
+    };
+  }
+  function resolve(selector) {
+    if (!selector) return null;
+    try {
+      return document.querySelector(selector);
+    } catch {
+      return null;
+    }
+  }
+  function shortLabel(el) {
+    let s = el.localName;
+    if (el.id && !GENERATED_ID.test(el.id)) s += "#" + el.id;
+    const cls = stableClasses(el).slice(0, 2);
+    if (cls.length) s += "." + cls.join(".");
+    return s;
+  }
+
+  // src/format.js
+  var pad = (n) => String(n).padStart(2, "0");
+  var EXT = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/gif": "gif",
+    "image/webp": "webp",
+    "image/svg+xml": "svg",
+    "video/webm": "webm",
+    "video/mp4": "mp4",
+    "video/quicktime": "mov"
+  };
+  var extFor = (type, name) => EXT[(type || "").split(";")[0]] || (name && name.includes(".") ? name.split(".").pop().toLowerCase() : "bin");
+  var SCREENSHOT_NAME = "annotated-screenshot.png";
+  function assignNames(batch) {
+    const names = /* @__PURE__ */ new Map();
+    batch.annotations.forEach((a, i) => {
+      (a.attachments || []).forEach((att, j) => names.set(att.id, `${pad(i + 1)}-${String.fromCharCode(97 + j % 26)}${j >= 26 ? Math.floor(j / 26) : ""}.${extFor(att.type, att.name)}`));
+    });
+    if (batch.screenshot) names.set(batch.screenshot.id, SCREENSHOT_NAME);
+    return names;
+  }
+  var KIND = { point: "Point", area: "Area", element: "Element" };
+  var SOURCE = { capture: "area capture", clip: "screen recording", paste: "pasted", drop: "dropped", file: "file", screenshot: "annotated screenshot" };
+  function attLabel(att) {
+    const parts = [att.type || "file"];
+    if (att.width && att.height) parts.push(`${att.width}\xD7${att.height}`);
+    if (att.duration) parts.push(`${att.duration.toFixed(1)}s`);
+    if (att.source && SOURCE[att.source]) parts.push(SOURCE[att.source]);
+    return parts.join(", ");
+  }
+  function quote(t, max = 60) {
+    if (!t) return "";
+    return `"${t.length > max ? t.slice(0, max - 1) + "\u2026" : t}"`;
+  }
+  function elementTag(t) {
+    let s = `<${t.tag}`;
+    if (t.id) s += ` id="${t.id}"`;
+    if (t.classes && t.classes.length) s += ` class="${t.classes.join(" ")}"`;
+    for (const [k, v] of Object.entries(t.attrs || {})) if (k !== "aria-label" || !t.text) s += ` ${k}="${v}"`;
+    return s + ">";
+  }
+  function componentLine(c) {
+    if (!c) return null;
+    let s = [{ code: c.stack || c.name || "?" }];
+    if (c.framework) s.push(` (${c.framework})`);
+    if (c.source) s.push(" at ", { code: c.source });
+    return s;
+  }
+  function title(a) {
+    const t = a.targets[0];
+    const what = t ? `${t.component?.name ? t.component.name + " \xB7 " : ""}${t.tag}${t.text ? " " + quote(t.text, 48) : ""}` : "page";
+    if (a.kind === "point") return `Point on ${what}`;
+    if (a.kind === "area") return `Area covering ${a.targets.length} element${a.targets.length === 1 ? "" : "s"}${a.container ? ` inside ${a.container.selector}` : ""}`;
+    return `Element ${what}${a.targets.length > 1 ? ` (+${a.targets.length - 1} more)` : ""}`;
+  }
+  function targetBullets(t, opts = {}) {
+    const out = [];
+    out.push(["Selector: ", { code: t.selector }]);
+    out.push(["Element: ", { code: elementTag(t) }]);
+    if (t.text) out.push([`Text: ${quote(t.text, 80)}`]);
+    const c = componentLine(t.component);
+    if (c) out.push(["Component: ", ...c]);
+    if (t.box && !opts.noBox) out.push([`Box: x=${t.box.x} y=${t.box.y} w=${t.box.w} h=${t.box.h} (CSS px, page coordinates)`]);
+    return out;
+  }
+  function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inlineImages = false } = {}) {
+    const names = assignNames(batch);
+    const meta = batch.page || {};
+    const B = [];
+    const nAtt = batch.annotations.reduce((s, a) => s + (a.attachments || []).length, 0) + (batch.screenshot ? 1 : 0);
+    B.push({ h: 1, text: "UI feedback (Dial Notes)" });
+    B.push({
+      p: [
+        'Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not.' + (nAtt ? " Attachments show what each note points at; open them before editing." : "")
+      ]
+    });
+    const head = [];
+    if (meta.url) head.push([`Page: ${meta.url}`]);
+    if (meta.route) head.push(["Route: ", { code: meta.route }]);
+    if (meta.title) head.push([`Title: ${meta.title}`]);
+    if (meta.viewport) head.push([`Viewport: ${meta.viewport.width}\xD7${meta.viewport.height} @${meta.viewport.dpr}x, ${meta.colorScheme || "light"} scheme, scrolled to y=${meta.scroll ? meta.scroll.y : 0}`]);
+    head.push([`Annotations: ${batch.annotations.length} \xB7 Attachments: ${nAtt}`]);
+    if (batch.screenshot) head.push(["Annotated screenshot (numbered pins match the list below): ", { code: pathFor(names.get(batch.screenshot.id)) }]);
+    B.push({ ul: head });
+    if (batch.screenshot && inlineImages) B.push({ img: names.get(batch.screenshot.id), alt: "Annotated screenshot" });
+    batch.annotations.forEach((a, i) => {
+      B.push({ h: 2, text: `${i + 1}. ${title(a)}` });
+      const note = (a.note || "").trim();
+      B.push({ note: note || null });
+      const L = [];
+      L.push([`Type: ${KIND[a.kind] || a.kind}`]);
+      if (a.kind === "point" && a.point) {
+        L.push([`Where: page (${a.point.x}, ${a.point.y}) \xB7 viewport (${a.point.vx}, ${a.point.vy})`]);
+        const t = a.targets[0];
+        if (t) {
+          L.push(["Under the pointer:", { sub: targetBullets(t) }]);
+        }
+      } else if (a.kind === "area" && a.area) {
+        const r = a.area;
+        L.push([`Where: page x=${r.x} y=${r.y} w=${r.w} h=${r.h} \xB7 viewport x=${r.vx} y=${r.vy}`]);
+        if (a.container) L.push(["Inside: ", { code: a.container.selector }, a.container.component?.name ? ` (${a.container.component.name})` : ""]);
+        if (a.targets.length) {
+          L.push([
+            `Covers ${a.targets.length} element${a.targets.length === 1 ? "" : "s"}:`,
+            { sub: a.targets.map((t) => [{ code: t.selector }, t.text ? ` ${quote(t.text, 48)}` : "", t.component?.name ? ` \xB7 ${t.component.name}` : ""]) }
+          ]);
+        }
+      } else {
+        a.targets.forEach((t, j) => {
+          if (a.targets.length > 1) L.push([`Element ${j + 1}:`, { sub: targetBullets(t) }]);
+          else L.push(...targetBullets(t));
+        });
+      }
+      const atts = a.attachments || [];
+      if (atts.length) {
+        L.push([
+          "Attachments:",
+          { sub: atts.map((att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)})`]) }
+        ]);
+      }
+      B.push({ ul: L });
+      if (inlineImages) {
+        for (const att of atts) if ((att.type || "").startsWith("image/")) B.push({ img: names.get(att.id), alt: `Annotation ${i + 1} attachment` });
+      }
+    });
+    return { blocks: B, names };
+  }
+  var isSub = (r) => r !== null && typeof r === "object" && Array.isArray(r.sub);
+  function mdInline(runs) {
+    return runs.map((r) => typeof r === "string" ? r : r.code != null ? "`" + String(r.code).replace(/`/g, "\u02CB") + "`" : r.b ? `**${r.b}**` : "").join("");
+  }
+  function mdList(items, depth = 0) {
+    const ind = "  ".repeat(depth);
+    const out = [];
+    for (const runs of items) {
+      const sub = runs.find(isSub);
+      out.push(`${ind}- ${mdInline(runs.filter((r) => !isSub(r)))}`);
+      if (sub) out.push(...mdList(sub.sub, depth + 1));
+    }
+    return out;
+  }
+  function toMarkdown(batch, opts) {
+    const { blocks } = buildBlocks(batch, opts);
+    const L = [];
+    for (const b of blocks) {
+      if (b.h) L.push(`${"#".repeat(b.h)} ${b.text}`, "");
+      else if (b.p) L.push(mdInline(b.p), "");
+      else if (b.ul) L.push(...mdList(b.ul), "");
+      else if ("note" in b) {
+        if (!b.note) L.push("**Note:** _(none)_", "");
+        else if (!b.note.includes("\n")) L.push(`**Note:** ${b.note}`, "");
+        else L.push("**Note:**", ...b.note.split("\n").map((l) => `> ${l}`), "");
+      } else if (b.img) L.push(`![${b.alt}](${(opts && opts.pathFor ? opts.pathFor : (n) => `attachments/${n}`)(b.img)})`, "");
+    }
+    return L.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+  }
+  var esc2 = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  function htmlInline(runs) {
+    return runs.map((r) => typeof r === "string" ? esc2(r) : r.code != null ? `<code>${esc2(r.code)}</code>` : r.b ? `<strong>${esc2(r.b)}</strong>` : "").join("");
+  }
+  function htmlList(items) {
+    return "<ul>" + items.map((runs) => {
+      const sub = runs.find(isSub);
+      return `<li>${htmlInline(runs.filter((r) => !isSub(r)))}${sub ? htmlList(sub.sub) : ""}</li>`;
+    }).join("") + "</ul>";
+  }
+  function toHTML(batch, { srcFor = () => null, pathFor } = {}) {
+    const { blocks } = buildBlocks(batch, { pathFor, inlineImages: true });
+    const out = [];
+    for (const b of blocks) {
+      if (b.h) out.push(`<h${b.h}>${esc2(b.text)}</h${b.h}>`);
+      else if (b.p) out.push(`<p>${htmlInline(b.p)}</p>`);
+      else if (b.ul) out.push(htmlList(b.ul));
+      else if ("note" in b) out.push(`<p><strong>Note:</strong> ${b.note ? esc2(b.note).replace(/\n/g, "<br>") : "<em>(none)</em>"}</p>`);
+      else if (b.img) {
+        const src = srcFor(b.img);
+        if (src) out.push(`<p><img src="${src}" alt="${esc2(b.alt)} (${esc2(b.img)})" style="max-width:100%"></p>`);
+      }
+    }
+    return `<meta charset="utf-8"><div>${out.join("\n")}</div>`;
+  }
+  function toJSON(batch, { pathFor = (n) => `attachments/${n}` } = {}) {
+    const names = assignNames(batch);
+    const att = (a) => ({ file: pathFor(names.get(a.id)), type: a.type, size: a.size, width: a.width, height: a.height, duration: a.duration, source: a.source });
+    return JSON.stringify(
+      {
+        tool: "dial-notes",
+        version: 2,
+        batch: { id: batch.id, created: batch.created && new Date(batch.created).toISOString() },
+        page: batch.page,
+        screenshot: batch.screenshot ? att(batch.screenshot) : null,
+        annotations: batch.annotations.map((a, i) => ({
+          number: i + 1,
+          kind: a.kind,
+          note: a.note || "",
+          point: a.point,
+          area: a.area,
+          container: a.container,
+          targets: a.targets,
+          attachments: (a.attachments || []).map(att),
+          createdAt: a.created && new Date(a.created).toISOString()
+        }))
+      },
+      null,
+      2
+    );
+  }
+  function slugFor(batch) {
+    const m = batch.page || {};
+    let s = (m.title || m.route || "page").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    return s.slice(0, 40) || "page";
+  }
+
+  // src/store.js
+  var DB_NAME = "dial-notes";
+  var DB_VERSION = 1;
+  var NS = "dial-notes:v2";
+  var pageKey = () => `${location.origin}${location.pathname}${location.search}`;
+  var draftId = () => `draft:${pageKey()}`;
+  var dbp = null;
+  function db() {
+    if (!dbp) {
+      dbp = new Promise((resolve2, reject) => {
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = () => {
+          const d = req.result;
+          if (!d.objectStoreNames.contains("batches")) d.createObjectStore("batches", { keyPath: "id" }).createIndex("pageKey", "pageKey");
+          if (!d.objectStoreNames.contains("blobs")) d.createObjectStore("blobs");
+        };
+        req.onsuccess = () => resolve2(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    return dbp;
+  }
+  async function run(store, mode, fn) {
+    const d = await db();
+    return new Promise((resolve2, reject) => {
+      const tx = d.transaction(store, mode);
+      const s = tx.objectStore(store);
+      let result;
+      const req = fn(s);
+      if (req) req.onsuccess = () => result = req.result;
+      tx.oncomplete = () => resolve2(result);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+  var strip = (batch) => JSON.parse(
+    JSON.stringify(batch, (k, v) => k.startsWith("_") ? void 0 : v)
+  );
+  var putBatch = (batch) => run("batches", "readwrite", (s) => s.put(strip(batch)));
+  var getBatch = (id) => run("batches", "readonly", (s) => s.get(id));
+  var deleteBatch = (id) => run("batches", "readwrite", (s) => s.delete(id));
+  async function listHistory() {
+    const all = await run("batches", "readonly", (s) => s.index("pageKey").getAll(pageKey())) || [];
+    return all.filter((b) => b.status !== "draft").sort((a, b) => (b.copiedAt || 0) - (a.copiedAt || 0));
+  }
+  var putBlob = (id, blob) => run("blobs", "readwrite", (s) => s.put(blob, id));
+  var getBlob = (id) => run("blobs", "readonly", (s) => s.get(id));
+  var deleteBlobs = (ids) => run("blobs", "readwrite", (s) => {
+    for (const id of ids) s.delete(id);
+  });
+  function loadUI() {
+    const base = { corner: "br", collapsed: false, target: "chat", capturePins: true };
+    try {
+      return { ...base, ...JSON.parse(localStorage.getItem(`${NS}:ui`) || "{}") };
+    } catch {
+      return base;
+    }
+  }
+  function saveUI(ui) {
+    try {
+      localStorage.setItem(`${NS}:ui`, JSON.stringify(ui));
+    } catch {
+    }
+  }
+
+  // src/capture.js
+  var provider = () => navigator.mediaDevices.getDisplayMedia({
+    video: { displaySurface: "browser", frameRate: 30 },
+    audio: false,
+    preferCurrentTab: true,
+    selfBrowserSurface: "include",
+    surfaceSwitching: "exclude"
+  });
+  function setStreamProvider(fn) {
+    provider = fn;
+    stopStream();
+  }
+  var cached = null;
+  var idleT = 0;
+  async function getStream() {
+    if (cached && cached.getVideoTracks().some((t) => t.readyState === "live")) return cached;
+    cached = await provider();
+    const track = cached.getVideoTracks()[0];
+    if (track) track.addEventListener("ended", () => cached = null);
+    return cached;
+  }
+  function keepAlive() {
+    clearTimeout(idleT);
+    idleT = setTimeout(stopStream, 9e4);
+  }
+  function stopStream() {
+    if (cached) cached.getTracks().forEach((t) => t.stop());
+    cached = null;
+  }
+  async function videoFor(stream) {
+    const v = document.createElement("video");
+    v.muted = true;
+    v.playsInline = true;
+    v.srcObject = stream;
+    await v.play().catch(() => {
+    });
+    if (!v.videoWidth) await new Promise((r) => v.addEventListener("loadedmetadata", r, { once: true }));
+    return v;
+  }
+  function freshFrame(v) {
+    return new Promise((resolve2) => {
+      let done = false;
+      const fin = () => !done && (done = true, resolve2());
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => v.requestVideoFrameCallback(fin));
+      setTimeout(fin, 500);
+    });
+  }
+  var raf2 = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  function cropRect(v, region) {
+    const sx = v.videoWidth / innerWidth;
+    const sy = v.videoHeight / innerHeight;
+    const r = region || { x: 0, y: 0, w: innerWidth, h: innerHeight };
+    const x = Math.max(0, r.x);
+    const y = Math.max(0, r.y);
+    const w = Math.min(innerWidth - x, r.w);
+    const h2 = Math.min(innerHeight - y, r.h);
+    return { sx: x * sx, sy: y * sy, sw: w * sx, sh: h2 * sy, w: Math.round(w * sx), h: Math.round(h2 * sy) };
+  }
+  async function grabFrame({ region, hide, show }) {
+    const stream = await getStream();
+    keepAlive();
+    const v = await videoFor(stream);
+    try {
+      hide();
+      await raf2();
+      await freshFrame(v);
+      const c = cropRect(v, region);
+      const canvas = document.createElement("canvas");
+      canvas.width = c.w;
+      canvas.height = c.h;
+      canvas.getContext("2d").drawImage(v, c.sx, c.sy, c.sw, c.sh, 0, 0, c.w, c.h);
+      show();
+      const blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
+      return { blob, width: c.w, height: c.h };
+    } finally {
+      show();
+      v.srcObject = null;
+    }
+  }
+  async function startRecording({ region, maxMs = 3e4, onTick }) {
+    const stream = await getStream();
+    clearTimeout(idleT);
+    const v = await videoFor(stream);
+    const c = cropRect(v, region);
+    const canvas = document.createElement("canvas");
+    canvas.width = c.w;
+    canvas.height = c.h;
+    const ctx = canvas.getContext("2d");
+    let raf = 0;
+    const draw = () => {
+      ctx.drawImage(v, c.sx, c.sy, c.sw, c.sh, 0, 0, c.w, c.h);
+      raf = requestAnimationFrame(draw);
+    };
+    draw();
+    const out = canvas.captureStream(30);
+    const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || "";
+    const rec = new MediaRecorder(out, mime ? { mimeType: mime } : void 0);
+    const chunks = [];
+    rec.ondataavailable = (e) => e.data && e.data.size && chunks.push(e.data);
+    const started = performance.now();
+    rec.start(250);
+    const tick = setInterval(() => onTick && onTick((performance.now() - started) / 1e3), 250);
+    let stopping = null;
+    const stop = () => {
+      if (stopping) return stopping;
+      stopping = new Promise((resolve2) => {
+        rec.onstop = () => {
+          cancelAnimationFrame(raf);
+          clearInterval(tick);
+          clearTimeout(limit);
+          out.getTracks().forEach((t) => t.stop());
+          v.srcObject = null;
+          keepAlive();
+          const type = (rec.mimeType || "video/webm").split(";")[0];
+          resolve2({ blob: new Blob(chunks, { type }), width: c.w, height: c.h, duration: (performance.now() - started) / 1e3 });
+        };
+        rec.stop();
+      });
+      return stopping;
+    };
+    const limit = setTimeout(stop, maxMs);
+    return { stop };
+  }
+
+  // src/targets/registry.js
+  var targets = /* @__PURE__ */ new Map();
+  function registerTarget(t) {
+    if (!t || !t.id || typeof t.run !== "function") throw new Error("dial-notes: a target needs an id and a run(ctx) function");
+    targets.set(t.id, { finishes: true, requires: null, icon: "copy", description: "", ...t });
+    return () => targets.delete(t.id);
+  }
+  var getTargets = () => [...targets.values()];
+  var getTarget = (id) => targets.get(id);
+
+  // src/targets/chat.js
+  var MAX_INLINE = 8 * 1024 * 1024;
+  var toDataURI = (blob) => new Promise((resolve2, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve2(r.result);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+  var chat_default = {
+    id: "chat",
+    label: "Copy for chat",
+    description: "Markdown + inline images (rich paste)",
+    icon: "copy",
+    finishes: true,
+    async run(ctx) {
+      const md = ctx.markdown();
+      let inlined = 0;
+      const html = (async () => {
+        const uris = /* @__PURE__ */ new Map();
+        for (const f of await ctx.files()) {
+          if (f.type.startsWith("image/") && f.blob.size <= MAX_INLINE) {
+            uris.set(f.name, await toDataURI(f.blob));
+            inlined++;
+          }
+        }
+        return new Blob([ctx.html({ srcFor: (name) => uris.get(name) })], { type: "text/html" });
+      })();
+      await ctx.clipboard.write({ "text/plain": new Blob([md], { type: "text/plain" }), "text/html": html });
+      const n = ctx.batch.annotations.length;
+      return { message: `Copied ${n} annotation${n === 1 ? "" : "s"} for chat`, detail: inlined ? `${inlined} image${inlined === 1 ? "" : "s"} inline in the rich-text copy` : "Text only (no images attached)" };
+    }
+  };
+
+  // src/targets/paths.js
+  var paths_default = {
+    id: "paths",
+    label: "Copy with file paths",
+    description: "Saves to ~/.dial-notes/inbox, absolute paths",
+    icon: "folder",
+    finishes: true,
+    requires: "companion",
+    async run(ctx) {
+      const saved = ctx.companion.save();
+      const text = saved.then((r2) => new Blob([r2.markdownAbs], { type: "text/plain" }));
+      try {
+        await ctx.clipboard.write({ "text/plain": text });
+      } catch (e) {
+        await saved;
+        throw e;
+      }
+      const r = await saved;
+      return { message: `Saved ${r.files.length} file${r.files.length === 1 ? "" : "s"} and copied paths`, detail: r.dir };
+    }
+  };
+
+  // src/targets/files.js
+  var files_default = {
+    id: "files",
+    label: "Copy files",
+    description: "notes.md + attachments as files (macOS)",
+    icon: "clip",
+    finishes: true,
+    requires: "companion-mac",
+    async run(ctx) {
+      const r = await ctx.companion.save({ pasteboard: true });
+      const pb = r.pasteboard || {};
+      if (!pb.ok) throw new Error(pb.error || "The companion could not write to the pasteboard");
+      return { message: `Copied ${pb.readBack.length} file${pb.readBack.length === 1 ? "" : "s"} to the pasteboard`, detail: r.dir };
+    }
+  };
+
+  // src/targets/image.js
+  var image_default = {
+    id: "image",
+    label: "Copy image",
+    description: "Annotated screenshot or first image, as PNG",
+    icon: "image",
+    finishes: false,
+    async run(ctx) {
+      const pick = ctx.pickImage();
+      if (!pick) throw new Error("No image yet. Capture an annotated screenshot or attach an image first.");
+      await ctx.clipboard.write({ "image/png": ctx.toPNG(pick.blobPromise) });
+      return { message: "Copied image", detail: pick.name };
+    }
+  };
+
+  // src/zip.js
+  var CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(u8) {
+    let c = 4294967295;
+    for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 255] ^ c >>> 8;
+    return (c ^ 4294967295) >>> 0;
+  }
+  function dosTime(d) {
+    const time = d.getHours() << 11 | d.getMinutes() << 5 | Math.floor(d.getSeconds() / 2);
+    const date = d.getFullYear() - 1980 << 9 | d.getMonth() + 1 << 5 | d.getDate();
+    return { time, date };
+  }
+  async function toBytes(data) {
+    if (typeof data === "string") return new TextEncoder().encode(data);
+    if (data instanceof Uint8Array) return data;
+    if (data instanceof ArrayBuffer) return new Uint8Array(data);
+    return new Uint8Array(await data.arrayBuffer());
+  }
+  async function makeZip(files, date = /* @__PURE__ */ new Date()) {
+    const enc = new TextEncoder();
+    const { time, date: dd } = dosTime(date);
+    const parts = [];
+    const central = [];
+    let offset = 0;
+    for (const f of files) {
+      const name = enc.encode(f.name);
+      const bytes = await toBytes(f.data);
+      const crc = crc32(bytes);
+      const local = new DataView(new ArrayBuffer(30));
+      local.setUint32(0, 67324752, true);
+      local.setUint16(4, 20, true);
+      local.setUint16(6, 2048, true);
+      local.setUint16(8, 0, true);
+      local.setUint16(10, time, true);
+      local.setUint16(12, dd, true);
+      local.setUint32(14, crc, true);
+      local.setUint32(18, bytes.length, true);
+      local.setUint32(22, bytes.length, true);
+      local.setUint16(26, name.length, true);
+      local.setUint16(28, 0, true);
+      parts.push(new Uint8Array(local.buffer), name, bytes);
+      const cd = new DataView(new ArrayBuffer(46));
+      cd.setUint32(0, 33639248, true);
+      cd.setUint16(4, 20, true);
+      cd.setUint16(6, 20, true);
+      cd.setUint16(8, 2048, true);
+      cd.setUint16(10, 0, true);
+      cd.setUint16(12, time, true);
+      cd.setUint16(14, dd, true);
+      cd.setUint32(16, crc, true);
+      cd.setUint32(20, bytes.length, true);
+      cd.setUint32(24, bytes.length, true);
+      cd.setUint16(28, name.length, true);
+      cd.setUint16(30, 0, true);
+      cd.setUint16(32, 0, true);
+      cd.setUint16(34, 0, true);
+      cd.setUint16(36, 0, true);
+      cd.setUint32(38, 0, true);
+      cd.setUint32(42, offset, true);
+      central.push(new Uint8Array(cd.buffer), name);
+      offset += 30 + name.length + bytes.length;
+    }
+    const cdSize = central.reduce((s, p) => s + p.length, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 101010256, true);
+    end.setUint16(8, files.length, true);
+    end.setUint16(10, files.length, true);
+    end.setUint32(12, cdSize, true);
+    end.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
+  }
+
+  // src/targets/zip.js
+  var zip_default = {
+    id: "zip",
+    label: "Export .zip",
+    description: "notes.md + batch.json + attachments/",
+    icon: "download",
+    finishes: true,
+    async run(ctx) {
+      const files = await ctx.files();
+      const zip = await makeZip([
+        { name: "notes.md", data: ctx.markdown() },
+        { name: "batch.json", data: ctx.json() },
+        ...files.map((f) => ({ name: `attachments/${f.name}`, data: f.blob }))
+      ]);
+      const name = `dial-notes-${ctx.slug}-${ctx.stamp}.zip`;
+      ctx.download(zip, name);
+      return { message: `Exported ${name}`, detail: `${files.length + 2} files, ${(zip.size / 1024).toFixed(0)} KB` };
+    }
+  };
+
+  // src/targets/index.js
+  [chat_default, paths_default, files_default, image_default, zip_default].forEach(registerTarget);
+
+  // src/app.js
+  var MARGIN = 16;
+  var uid = () => Math.random().toString(36).slice(2, 10);
+  var MODES = { point: "Point", element: "Element" };
+  var KIND_LABEL = { point: "Point", area: "Area", element: "Element" };
+  function pageMeta() {
+    const dark = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+    return {
+      url: location.href,
+      route: location.pathname + location.search + location.hash,
+      title: document.title || "",
+      viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio || 1 },
+      scroll: { x: Math.round(scrollX), y: Math.round(scrollY) },
+      colorScheme: dark ? "dark" : "light",
+      capturedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+  }
+  var newDraft = () => ({ id: draftId(), pageKey: pageKey(), status: "draft", created: Date.now(), annotations: [], screenshot: null });
+  var allAtts = (batch) => [...batch.annotations.flatMap((a) => a.attachments || []), ...batch.screenshot ? [batch.screenshot] : []];
+  var stamp = (d = /* @__PURE__ */ new Date()) => {
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  };
+  var fmtTime = (t) => new Date(t).toLocaleString(void 0, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  var plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  var DialNotes = class {
+    constructor({ companion } = {}) {
+      this.companionUrl = companion;
+      this.ui = loadUI();
+      if (!getTarget(this.ui.target)) this.ui.target = "chat";
+      this.batch = newDraft();
+      this.history = [];
+      this.mode = null;
+      this.selection = [];
+      this.hoverEl = null;
+      this.active = null;
+      this.panel = null;
+      this.tab = "batch";
+      this.urls = /* @__PURE__ */ new Map();
+      this.raf = 0;
+      this.lastTipAt = 0;
+      this.build();
+      this.bind();
+      this.placeToolbar();
+      this.ready = this.load();
+    }
+    async load() {
+      try {
+        const saved = await getBatch(draftId());
+        if (saved) this.batch = saved;
+        this.history = await listHistory();
+      } catch (e) {
+        console.warn("[dial-notes] IndexedDB unavailable; notes will not persist.", e);
+      }
+      this.persist(false);
+      this.schedule();
+    }
+    // ================================================================ DOM
+    build() {
+      const host = this.host = document.createElement("dial-notes");
+      host.setAttribute("data-dial-notes", "");
+      const shadow = this.shadow = host.attachShadow({ mode: "open" });
+      shadow.append(h("style", null, css));
+      this.catcher = h("div", { class: "catcher", "aria-hidden": "true" });
+      this.hl = h("div", { class: "hl" }, h("div", { class: "m" }, h("div", { class: "b" }, h("div", { class: "p" }, h("div", { class: "c" })))));
+      this.drawing = h("div", { class: "drawing" });
+      this.marks = h("div", { class: "marks" });
+      this.outlines = h("div");
+      this.chip = h("div", { class: "chip" }, h("span", { class: "sel" }), h("span", { class: "dim" }));
+      this.pins = h("div", { class: "pins", role: "list", "aria-label": "Annotation pins" });
+      this.fileInput = h("input", { type: "file", accept: "image/*,video/*", multiple: true, hidden: true, tabindex: "-1" });
+      this.popNum = h("span", { class: "num" });
+      this.popTitle = h("b");
+      this.popSub = h("span");
+      this.popNote = h("textarea", { class: "note", rows: "3", placeholder: "What should change? Paste or drop images and videos here.", spellcheck: "true", "aria-label": "Note" });
+      this.popDrop = h("div", { class: "drop" }, this.popNote);
+      this.popThumbs = h("div", { class: "thumbs", "aria-label": "Attachments" });
+      this.actCapture = h("button", { class: "act", type: "button", title: "Grab a PNG of this spot from the tab" }, icon("camera"), "Capture");
+      this.actRecord = h("button", { class: "act", type: "button", title: "Record a short clip (max 30s)" }, icon("video"), h("span", null, "Record"));
+      this.actAttach = h("button", { class: "act", type: "button", title: "Attach images or videos" }, icon("clip"), "Attach");
+      this.pinsSeg = this.segmented("Pins in capture", ["Off", "On"], this.ui.capturePins ? 1 : 0, (i) => {
+        this.ui.capturePins = i === 1;
+        saveUI(this.ui);
+      });
+      this.popDelete = h("button", { class: "btn danger", type: "button" }, icon("trash"), "Delete");
+      this.popSave = h("button", { class: "btn primary", type: "button" }, "Save", h("kbd", null, `${modKey}\u21B5`));
+      this.pop = h(
+        "div",
+        { class: "surface float pop", role: "dialog", "aria-label": "Note" },
+        h(
+          "div",
+          { class: "pop-head" },
+          this.popNum,
+          h("div", { class: "target" }, this.popTitle, this.popSub),
+          h("button", { class: "ib sm", type: "button", "aria-label": "Close", "data-close": "" }, icon("close"))
+        ),
+        this.popDrop,
+        this.popThumbs,
+        h("div", { class: "actions" }, this.actCapture, this.actRecord, this.actAttach),
+        this.pinsSeg.el,
+        h("div", { class: "pop-foot" }, this.popDelete, h("span", { class: "grow" }), this.popSave)
+      );
+      this.lCount = h("span");
+      this.tabBatch = h("button", { type: "button", role: "tab", "aria-selected": "true" }, "Batch");
+      this.tabHist = h("button", { type: "button", role: "tab", "aria-selected": "false" }, icon("history"), "History");
+      this.lBody = h("div", { class: "panel-body" });
+      this.lFootInfo = h("span", { class: "grow", style: { fontSize: "12px", color: "var(--fg3)", paddingLeft: "4px" } });
+      this.lClear = h("button", { class: "btn danger", type: "button" }, icon("trash"), "Clear");
+      this.lShot = h("button", { class: "btn", type: "button", title: "Capture the viewport with numbered pins" }, icon("camera"), "Screenshot");
+      this.list = h(
+        "div",
+        { class: "surface float panel", role: "dialog", "aria-label": "Annotations" },
+        h(
+          "div",
+          { class: "panel-head" },
+          h("div", { class: "panel-title" }, h("b", null, "Dial Notes"), this.lCount),
+          h("button", { class: "ib", type: "button", "aria-label": "Close", "data-close": "" }, icon("close"))
+        ),
+        h("div", { style: { padding: "0 8px" } }, h("div", { class: "tabs", role: "tablist" }, this.tabBatch, this.tabHist)),
+        this.lBody,
+        h("div", { class: "panel-foot" }, this.lClear, this.lFootInfo, this.lShot)
+      );
+      this.menuList = h("div", { role: "menu", "aria-label": "Copy targets" });
+      this.menu = h("div", { class: "surface float menu" }, h("div", { class: "menu-label" }, "Finish with"), this.menuList);
+      const tb = (name, ic, label, keys) => h("button", { class: "tb", type: "button", "aria-label": label, "data-tip": label, "data-keys": keys || "", "data-action": name }, ic);
+      this.listBadge = h("span", { class: "badge" });
+      this.dotBadge = h("span", { class: "badge" });
+      this.btn = {
+        point: tb("point", icon("point"), "Point or drag an area", "C"),
+        element: tb("element", icon("element"), "Pick elements", "S"),
+        list: tb("list", [icon("list"), this.listBadge], "Notes & history", "L"),
+        clear: tb("clear", icon("trash"), "Clear batch", ""),
+        collapse: tb("collapse", icon("minimize"), "Collapse", "\u2325 D")
+      };
+      for (const k of ["point", "element", "list"]) this.btn[k].setAttribute("aria-pressed", "false");
+      this.goIcon = h("span", { class: "swap" }, icon("copy"), icon("check"));
+      this.goLabel = h("span", { class: "tname" });
+      this.go = h("button", { class: "go", type: "button", "data-tip": "Copy", "data-keys": `${modKey} \u21E7 C` }, this.goIcon, this.goLabel);
+      this.more = h("button", { class: "more", type: "button", "aria-label": "Choose copy target", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("chevron"));
+      this.send = h("div", { class: "send" }, this.go, this.more);
+      this.recTime = h("span", null, "0:00");
+      this.recStop = h("button", { type: "button" }, icon("stop"), "Stop");
+      this.recbar = h("div", { class: "recbar", role: "status" }, h("span", { class: "rec-dot" }), this.recTime, this.recStop);
+      this.grip = h("button", { class: "grip", type: "button", "aria-label": "Move toolbar (drag, or arrow keys)", "data-tip": "Drag to move" }, icon("grip"));
+      this.dot = h("button", { class: "dot", type: "button", "aria-label": "Open Dial Notes", "data-tip": "Dial Notes", "data-keys": "\u2325 D" }, icon("logo"), this.dotBadge);
+      this.toolbar = h(
+        "div",
+        { class: "surface toolbar", role: "toolbar", "aria-label": "Dial Notes" },
+        this.dot,
+        this.grip,
+        this.btn.point,
+        this.btn.element,
+        h("span", { class: "sep", role: "separator" }),
+        this.btn.list,
+        this.btn.clear,
+        this.recbar,
+        this.send,
+        this.btn.collapse
+      );
+      this.tip = h("div", { class: "tip", role: "tooltip" });
+      this.toast = h("div", { class: "surface float toast", role: "status", "aria-live": "polite" });
+      this.live = h("div", { class: "sr", "aria-live": "polite" });
+      this.root = h(
+        "div",
+        { class: "root" },
+        this.catcher,
+        this.hl,
+        this.marks,
+        this.outlines,
+        this.drawing,
+        this.chip,
+        this.pins,
+        this.pop,
+        this.list,
+        this.menu,
+        this.toolbar,
+        this.toast,
+        this.tip,
+        this.live,
+        this.fileInput
+      );
+      shadow.append(this.root);
+      if (this.ui.collapsed) this.toolbar.setAttribute("data-collapsed", "");
+      this.renderGo();
+      (document.documentElement || document.body).appendChild(host);
+    }
+    segmented(label, options, index, onChange) {
+      const buttons = options.map(
+        (o, i) => h("button", { type: "button", role: "radio", "aria-checked": String(i === index), tabindex: i === index ? "0" : "-1" }, o)
+      );
+      const seg = h("div", { class: "seg", role: "radiogroup", "aria-label": label }, buttons);
+      const set = (i, focus) => {
+        buttons.forEach((b, j) => {
+          b.setAttribute("aria-checked", String(i === j));
+          b.tabIndex = i === j ? 0 : -1;
+        });
+        if (focus) buttons[i].focus();
+        onChange(i);
+      };
+      buttons.forEach((b, i) => b.addEventListener("click", () => set(i)));
+      seg.addEventListener("keydown", (e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        const i = buttons.findIndex((b) => b.getAttribute("aria-checked") === "true");
+        set((i + (e.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length, true);
+      });
+      return { el: h("div", { class: "row" }, h("span", { class: "l" }, label), seg), set };
+    }
+    // ================================================================ Events
+    bind() {
+      const on = (t, ev, fn, opt) => {
+        t.addEventListener(ev, fn, opt);
+        (this.offs ||= []).push(() => t.removeEventListener(ev, fn, opt));
+      };
+      on(window, "keydown", (e) => this.onKey(e), true);
+      on(window, "scroll", () => this.schedule(), { capture: true, passive: true });
+      on(window, "resize", () => (this.placeToolbar(), this.schedule()));
+      on(window, "pointerdown", (e) => this.onOutside(e), true);
+      this.mo = new MutationObserver(() => this.schedule());
+      this.mo.observe(document.body || document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+      this.toolbar.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-action]");
+        if (!b) return;
+        const a = b.dataset.action;
+        if (a === "point" || a === "element") this.toggleMode(a);
+        else if (a === "list") this.togglePanel("list");
+        else if (a === "clear") this.clearBatch();
+        else if (a === "collapse") this.setCollapsed(true);
+      });
+      this.go.addEventListener("click", () => this.runTarget(getTarget(this.ui.target)));
+      this.more.addEventListener("click", () => this.togglePanel("menu"));
+      this.recStop.addEventListener("click", () => this.toggleRecord());
+      this.dot.addEventListener("click", () => !this.dragMoved && this.setCollapsed(false));
+      this.toolbar.addEventListener("keydown", (e) => {
+        if (e.target === this.grip || e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        const items = [...this.toolbar.querySelectorAll("button")].filter((b) => b.offsetParent !== null);
+        const i = items.indexOf(this.shadow.activeElement);
+        if (i < 0) return;
+        e.preventDefault();
+        items[(i + (e.key === "ArrowRight" ? 1 : -1) + items.length) % items.length].focus();
+      });
+      this.grip.addEventListener("keydown", (e) => {
+        const m = { ArrowLeft: [null, "l"], ArrowRight: [null, "r"], ArrowUp: ["t", null], ArrowDown: ["b", null] }[e.key];
+        if (!m) return;
+        e.preventDefault();
+        const c = this.ui.corner;
+        this.setCorner((m[0] || c[0]) + (m[1] || c[1]));
+      });
+      this.bindDrag(this.grip);
+      this.bindDrag(this.dot);
+      const tipFor = (e) => {
+        if (this.tipMuted) return;
+        const b = e.target.closest && e.target.closest("[data-tip]");
+        if (b && this.toolbar.contains(b)) this.showTip(b, e.type === "focusin");
+      };
+      this.toolbar.addEventListener("pointerover", tipFor);
+      this.toolbar.addEventListener("focusin", (e) => e.target.matches(":focus-visible") && tipFor(e));
+      for (const ev of ["pointerleave", "focusout", "pointerdown"]) this.toolbar.addEventListener(ev, () => this.hideTip());
+      this.toolbar.addEventListener("pointerdown", () => this.tipMuted = true);
+      this.toolbar.addEventListener("pointerleave", () => this.tipMuted = false);
+      this.catcher.addEventListener("pointermove", (e) => this.onCatcherMove(e));
+      this.catcher.addEventListener("pointerdown", (e) => this.onCatcherDown(e));
+      this.catcher.addEventListener("pointerup", (e) => this.onCatcherUp(e));
+      this.catcher.addEventListener("pointerleave", () => {
+        if (this.drag) return;
+        this.hoverEl = null;
+        this.schedule();
+      });
+      this.catcher.addEventListener("pointercancel", () => {
+        this.drag = null;
+        this.drawing.removeAttribute("data-on");
+      });
+      this.catcher.addEventListener("wheel", (e) => this.onCatcherWheel(e), { passive: false });
+      this.pop.querySelector("[data-close]").addEventListener("click", () => this.closeActive(true));
+      this.popSave.addEventListener("click", () => this.closeActive(true));
+      this.popDelete.addEventListener("click", () => this.active && this.deleteAnn(this.active.ann));
+      this.popNote.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+          this.closeActive(true);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          this.closeActive(false);
+        }
+      });
+      this.popNote.addEventListener("input", () => {
+        this.autosize();
+        if (this.active) {
+          this.active.ann.note = this.popNote.value;
+          this.changed(this.active.ann);
+        }
+      });
+      this.pop.addEventListener("paste", (e) => {
+        const files = [...e.clipboardData?.files || []].filter((f) => /^(image|video)\//.test(f.type));
+        if (!files.length || !this.active) return;
+        e.preventDefault();
+        this.addFiles(this.active.ann, files, "paste");
+      });
+      this.pop.addEventListener("dragover", (e) => {
+        if (![...e.dataTransfer?.types || []].includes("Files")) return;
+        e.preventDefault();
+        this.popDrop.setAttribute("data-over", "");
+      });
+      this.pop.addEventListener("dragleave", (e) => {
+        if (!this.pop.contains(e.relatedTarget)) this.popDrop.removeAttribute("data-over");
+      });
+      this.pop.addEventListener("drop", (e) => {
+        this.popDrop.removeAttribute("data-over");
+        const files = [...e.dataTransfer?.files || []].filter((f) => /^(image|video)\//.test(f.type));
+        if (!files.length || !this.active) return;
+        e.preventDefault();
+        this.addFiles(this.active.ann, files, "drop");
+      });
+      this.actAttach.addEventListener("click", () => this.fileInput.click());
+      this.fileInput.addEventListener("change", () => {
+        if (this.active && this.fileInput.files.length) this.addFiles(this.active.ann, [...this.fileInput.files], "file");
+        this.fileInput.value = "";
+      });
+      this.actCapture.addEventListener("click", () => this.active && this.captureFor(this.active.ann));
+      this.actRecord.addEventListener("click", () => this.toggleRecord(this.active?.ann));
+      this.list.querySelector("[data-close]").addEventListener("click", () => this.togglePanel(null));
+      this.tabBatch.addEventListener("click", () => this.setTab("batch"));
+      this.tabHist.addEventListener("click", () => this.setTab("history"));
+      this.lClear.addEventListener("click", () => this.clearBatch());
+      this.lShot.addEventListener("click", () => this.captureScreenshot());
+      this.lBody.addEventListener("keydown", (e) => {
+        const items = [...this.lBody.querySelectorAll(".item")];
+        const i = items.indexOf(this.shadow.activeElement);
+        if (i < 0) return;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          items[clamp(i + (e.key === "ArrowDown" ? 1 : -1), 0, items.length - 1)].focus();
+        } else if (this.tab === "batch" && (e.key === "Backspace" && (e.metaKey || e.ctrlKey) || e.key === "Delete")) {
+          e.preventDefault();
+          const ann = this.batch.annotations.find((a) => a.id === items[i].dataset.id);
+          if (ann) this.deleteAnn(ann);
+          const next = this.lBody.querySelectorAll(".item")[Math.min(i, this.batch.annotations.length - 1)];
+          if (next) next.focus();
+        }
+      });
+      this.menu.addEventListener("keydown", (e) => {
+        const items = [...this.menuList.querySelectorAll(".mi:not([disabled])")];
+        const i = items.indexOf(this.shadow.activeElement);
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+        } else if (e.key === "Tab") this.togglePanel(null);
+      });
+    }
+    bindDrag(handle) {
+      handle.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        const r = this.toolbar.getBoundingClientRect();
+        const start = { x: e.clientX, y: e.clientY, ox: r.left, oy: r.top };
+        this.dragMoved = false;
+        handle.setPointerCapture(e.pointerId);
+        const move = (ev) => {
+          const dx = ev.clientX - start.x;
+          const dy = ev.clientY - start.y;
+          if (!this.dragMoved && Math.hypot(dx, dy) < 4) return;
+          if (!this.dragMoved) {
+            this.dragMoved = true;
+            this.hideTip();
+            this.toolbar.removeAttribute("data-snapping");
+            this.toolbar.setAttribute("data-dragging", "");
+            this.togglePanel(null);
+          }
+          this.setXY(this.toolbar, clamp(start.ox + dx, 4, innerWidth - r.width - 4), clamp(start.oy + dy, 4, innerHeight - r.height - 4));
+        };
+        const up = () => {
+          handle.removeEventListener("pointermove", move);
+          handle.removeEventListener("pointerup", up);
+          handle.removeEventListener("pointercancel", up);
+          if (!this.dragMoved) return;
+          this.toolbar.removeAttribute("data-dragging");
+          const tr = this.toolbar.getBoundingClientRect();
+          this.setCorner((tr.top + tr.height / 2 < innerHeight / 2 ? "t" : "b") + (tr.left + tr.width / 2 < innerWidth / 2 ? "l" : "r"));
+          setTimeout(() => this.dragMoved = false, 0);
+        };
+        handle.addEventListener("pointermove", move);
+        handle.addEventListener("pointerup", up);
+        handle.addEventListener("pointercancel", up);
+      });
+    }
+    setXY(el, x, y) {
+      el.style.setProperty("--x", `${Math.round(x)}px`);
+      el.style.setProperty("--y", `${Math.round(y)}px`);
+    }
+    setCorner(corner) {
+      this.ui.corner = corner;
+      saveUI(this.ui);
+      if (!prefersReducedMotion()) {
+        this.toolbar.setAttribute("data-snapping", "");
+        clearTimeout(this.snapT);
+        this.snapT = setTimeout(() => this.toolbar.removeAttribute("data-snapping"), 320);
+      }
+      this.placeToolbar();
+    }
+    placeToolbar() {
+      const w = this.toolbar.offsetWidth;
+      const th = this.toolbar.offsetHeight;
+      const c = this.ui.corner || "br";
+      const x = c[1] === "l" ? MARGIN : innerWidth - w - MARGIN;
+      const y = c[0] === "t" ? MARGIN : innerHeight - th - MARGIN;
+      this.setXY(this.toolbar, x, y);
+      this.tb = { x, y, w, h: th, corner: c };
+      if (this.panel === "list") this.placeNear(this.list);
+      if (this.panel === "menu") this.placeNear(this.menu, this.send);
+    }
+    // Panels open from the toolbar edge that faces the viewport centre.
+    placeNear(panel, anchorEl) {
+      const { corner } = this.tb;
+      const ar = (anchorEl || this.toolbar).getBoundingClientRect();
+      const pw = panel.offsetWidth;
+      const ph = panel.offsetHeight;
+      const px = corner[1] === "r" ? ar.right - pw : ar.left;
+      const py = corner[0] === "b" ? this.tb.y - ph - 8 : this.tb.y + this.tb.h + 8;
+      this.setXY(panel, clamp(px, 8, innerWidth - pw - 8), clamp(py, 8, innerHeight - ph - 8));
+      panel.style.setProperty("--origin", `${corner[0] === "b" ? "bottom" : "top"} ${corner[1] === "r" ? "right" : "left"}`);
+    }
+    showTip(b, immediate) {
+      clearTimeout(this.tipT);
+      const show = () => {
+        this.tip.replaceChildren(b.dataset.tip, ...b.dataset.keys ? [h("kbd", null, b.dataset.keys)] : []);
+        const r = b.getBoundingClientRect();
+        const tw = this.tip.offsetWidth;
+        const above = this.tb.corner[0] === "b";
+        this.setXY(this.tip, clamp(r.left + r.width / 2 - tw / 2, 8, innerWidth - tw - 8), above ? r.top - 36 : r.bottom + 10);
+        this.tip.setAttribute("data-open", "");
+        this.lastTipAt = Date.now();
+      };
+      if (immediate || Date.now() - this.lastTipAt < 400) show();
+      else this.tipT = setTimeout(show, 450);
+    }
+    hideTip() {
+      clearTimeout(this.tipT);
+      if (this.tip.hasAttribute("data-open")) this.lastTipAt = Date.now();
+      this.tip.removeAttribute("data-open");
+    }
+    // ================================================================ Modes & picking
+    toggleMode(mode) {
+      this.togglePanel(null);
+      if (mode === "element" && this.mode === "element" && this.selection.length) {
+        return this.openPop(this.draft("element", { elements: this.selection.slice() }));
+      }
+      this.setMode(this.mode === mode ? null : mode);
+    }
+    setMode(mode) {
+      if (this.mode !== mode) this.selection = [];
+      this.mode = mode;
+      for (const k of Object.keys(MODES)) this.btn[k].setAttribute("aria-pressed", String(k === mode));
+      this.catcher.toggleAttribute("data-on", !!mode);
+      if (mode) this.catcher.setAttribute("data-mode", mode);
+      this.hoverEl = null;
+      if (mode === "point") this.announce("Point mode. Click to drop a pin, drag to mark an area. Esc to stop.");
+      if (mode === "element") this.announce("Element mode. Click an element, Shift-click to select several, Esc to stop.");
+      this.schedule();
+    }
+    elementAt(x, y) {
+      for (const el of document.elementsFromPoint(x, y)) {
+        if (el === this.host || el === document.documentElement) continue;
+        return el;
+      }
+      return null;
+    }
+    onCatcherMove(e) {
+      const x = e.clientX;
+      const y = e.clientY;
+      if (this.drag) {
+        const dx = x - this.drag.x;
+        const dy = y - this.drag.y;
+        if (!this.drag.area && Math.hypot(dx, dy) > 5) this.drag.area = true;
+        if (this.drag.area) {
+          const r = { left: Math.min(x, this.drag.x), top: Math.min(y, this.drag.y), w: Math.abs(dx), h: Math.abs(dy) };
+          Object.assign(this.drawing.style, { width: `${r.w}px`, height: `${r.h}px`, transform: `translate(${r.left}px, ${r.top}px)` });
+          this.drawing.setAttribute("data-on", "");
+          this.setChip(`${Math.round(r.w)} \xD7 ${Math.round(r.h)}`, "", r.left, r.top, r.top + r.h);
+        }
+        return;
+      }
+      const el = this.elementAt(x, y);
+      this.pointer = { x, y };
+      if (el !== this.hoverEl || this.mode === "point") {
+        this.hoverEl = el;
+        this.schedule();
+      }
+    }
+    onCatcherDown(e) {
+      e.preventDefault();
+      if (e.button !== 0) return;
+      if (this.active) this.closeActive(true, true);
+      if (this.mode === "point") {
+        this.catcher.setPointerCapture(e.pointerId);
+        this.drag = { x: e.clientX, y: e.clientY, area: false };
+      }
+    }
+    onCatcherUp(e) {
+      if (this.mode === "point" && this.drag) {
+        const d = this.drag;
+        this.drag = null;
+        this.drawing.removeAttribute("data-on");
+        if (d.area) {
+          const r = { left: Math.min(e.clientX, d.x), top: Math.min(e.clientY, d.y), w: Math.abs(e.clientX - d.x), h: Math.abs(e.clientY - d.y) };
+          this.openPop(this.draft("area", { rect: r }));
+        } else this.openPop(this.draft("point", { x: d.x, y: d.y }));
+        return;
+      }
+      if (this.mode === "element") {
+        const el = this.elementAt(e.clientX, e.clientY);
+        if (el) this.pickElement(el, e.shiftKey || e.altKey || e.metaKey);
+      }
+    }
+    onCatcherWheel(e) {
+      let el = this.elementAt(e.clientX, e.clientY);
+      while (el && el !== document.body && el !== document.documentElement) {
+        const cs = getComputedStyle(el);
+        if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX) && (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth)) {
+          el.scrollBy(e.deltaX, e.deltaY);
+          e.preventDefault();
+          return;
+        }
+        el = el.parentElement;
+      }
+    }
+    pickElement(el, additive) {
+      if (additive) {
+        const i = this.selection.indexOf(el);
+        i >= 0 ? this.selection.splice(i, 1) : this.selection.push(el);
+        this.announce(`${this.selection.length} selected. Click without Shift, or press Enter, to write the note.`);
+        this.schedule();
+        return;
+      }
+      const elements = this.selection.includes(el) ? this.selection.slice() : [...this.selection, el];
+      this.selection = [];
+      const existing = elements.length === 1 && this.batch.annotations.find((a) => a.kind === "element" && a.targets.length === 1 && this.elementsOf(a)[0] === el);
+      this.openPop(existing || this.draft("element", { elements }));
+    }
+    // Build a draft annotation. Coordinates are viewport (clientX/Y) on input.
+    draft(kind, o) {
+      const ann = { id: uid(), kind, draft: true, note: "", created: Date.now(), attachments: [], targets: [] };
+      if (kind === "point") {
+        const el = this.elementAt(o.x, o.y);
+        ann.point = { x: Math.round(o.x + scrollX), y: Math.round(o.y + scrollY), vx: Math.round(o.x), vy: Math.round(o.y) };
+        if (el) {
+          ann.targets = [describe(el)];
+          const r = el.getBoundingClientRect();
+          ann.anchor = { selector: ann.targets[0].selector, dx: Math.round(o.x - r.left), dy: Math.round(o.y - r.top) };
+          ann._anchor = el;
+        }
+      } else if (kind === "area") {
+        const r = o.rect;
+        ann.area = { x: Math.round(r.left + scrollX), y: Math.round(r.top + scrollY), w: Math.round(r.w), h: Math.round(r.h), vx: Math.round(r.left), vy: Math.round(r.top) };
+        const { container, covered } = this.coveredBy(r);
+        if (container) {
+          ann.container = describe(container);
+          const cr = container.getBoundingClientRect();
+          ann.anchor = { selector: ann.container.selector, dx: Math.round(r.left - cr.left), dy: Math.round(r.top - cr.top) };
+          ann._anchor = container;
+        }
+        ann.targets = covered.map((el) => describe(el));
+      } else {
+        ann.targets = o.elements.map((el) => describe(el));
+        ann._els = o.elements;
+      }
+      return ann;
+    }
+    // The smallest element containing the rectangle, plus the top-most elements fully inside it.
+    coveredBy(r) {
+      const inside = (b) => b.left >= r.left - 1 && b.top >= r.top - 1 && b.right <= r.left + r.w + 1 && b.bottom <= r.top + r.h + 1;
+      let container = this.elementAt(r.left + r.w / 2, r.top + r.h / 2);
+      while (container && container !== document.body) {
+        const b = container.getBoundingClientRect();
+        if (b.left <= r.left && b.top <= r.top && b.right >= r.left + r.w && b.bottom >= r.top + r.h) break;
+        container = container.parentElement;
+      }
+      container ||= document.body;
+      const kept = /* @__PURE__ */ new Set();
+      const all = container.querySelectorAll("*");
+      for (let i = 0; i < all.length && i < 4e3; i++) {
+        const el = all[i];
+        if (el === this.host || el.closest("dial-notes")) continue;
+        const b = el.getBoundingClientRect();
+        if (!b.width || !b.height || !inside(b)) continue;
+        let p = el.parentElement;
+        let nested = false;
+        while (p && p !== container) {
+          if (kept.has(p)) {
+            nested = true;
+            break;
+          }
+          p = p.parentElement;
+        }
+        if (!nested) kept.add(el);
+        if (kept.size >= 8) break;
+      }
+      return { container: container === document.body ? null : container, covered: [...kept] };
+    }
+    elementsOf(ann) {
+      if (ann.kind !== "element") return ann.targets.length ? [this.anchorOf(ann)].filter(Boolean) : [];
+      if (!ann._els || ann._els.some((e) => !e.isConnected)) ann._els = ann.targets.map((t) => resolve(t.selector)).filter(Boolean);
+      return ann._els;
+    }
+    anchorOf(ann) {
+      if (!ann.anchor) return null;
+      if (!ann._anchor || !ann._anchor.isConnected) ann._anchor = resolve(ann.anchor.selector);
+      return ann._anchor;
+    }
+    // Current viewport geometry of an annotation: {x, y, w, h}.
+    geom(ann) {
+      if (ann.kind === "element") {
+        const el = this.elementsOf(ann)[0];
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        if (!r.width && !r.height) return null;
+        return { x: r.left, y: r.top, w: r.width, h: r.height };
+      }
+      const a = this.anchorOf(ann);
+      let x;
+      let y;
+      if (a) {
+        const r = a.getBoundingClientRect();
+        x = r.left + ann.anchor.dx;
+        y = r.top + ann.anchor.dy;
+      } else {
+        const p = ann.point || ann.area;
+        x = p.x - scrollX;
+        y = p.y - scrollY;
+      }
+      return ann.kind === "area" ? { x, y, w: ann.area.w, h: ann.area.h } : { x, y, w: 0, h: 0 };
+    }
+    // ================================================================ Keyboard
+    onKey(e) {
+      if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyD") {
+        e.preventDefault();
+        this.setCollapsed(!this.ui.collapsed);
+        return;
+      }
+      if (this.ui.collapsed) return;
+      if (isEditableEvent(e)) return;
+      const stop = () => (e.preventDefault(), e.stopPropagation());
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === "KeyC") {
+        stop();
+        this.runTarget(getTarget(this.ui.target));
+        return;
+      }
+      if (e.key === "Escape") {
+        if (this.escape()) stop();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (this.mode === "element" && this.navigatePick(e)) return;
+      const path = e.composedPath();
+      if (path.includes(this.menu) || path.includes(this.pop)) return;
+      const k = e.code;
+      if (k === "KeyC" && e.shiftKey) stop(), this.runTarget(getTarget(this.ui.target));
+      else if (e.shiftKey) return;
+      else if (k === "KeyC" || k === "KeyP") stop(), this.toggleMode("point");
+      else if (k === "KeyS" || k === "KeyV") stop(), this.toggleMode("element");
+      else if (k === "KeyL") stop(), this.togglePanel("list");
+      else if (k === "KeyE") stop(), this.runTarget(getTarget("zip"));
+    }
+    navigatePick(e) {
+      const k = e.key;
+      if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter"].includes(k)) return false;
+      let el = this.hoverEl;
+      if (k === "Enter") {
+        if (el) this.pickElement(el, e.shiftKey);
+        else if (this.selection.length) this.openPop(this.draft("element", { elements: this.selection.slice() }));
+        else return false;
+      } else if (!el) el = document.querySelector("main") || document.body.firstElementChild;
+      else if (k === "ArrowUp") el = el.parentElement && el.parentElement !== document.documentElement ? el.parentElement : el;
+      else if (k === "ArrowDown") el = el.firstElementChild || el;
+      else if (k === "ArrowLeft") el = el.previousElementSibling || el;
+      else if (k === "ArrowRight") el = el.nextElementSibling || el;
+      if (k !== "Enter" && el) {
+        this.hoverEl = el;
+        el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        this.announce(shortLabel(el));
+        this.schedule();
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      return true;
+    }
+    escape() {
+      if (this.panel) return this.togglePanel(null), true;
+      if (this.active) return this.closeActive(false), true;
+      if (this.selection.length) return this.selection = [], this.schedule(), true;
+      if (this.mode) return this.setMode(null), true;
+      return false;
+    }
+    onOutside(e) {
+      const path = e.composedPath();
+      if (path.includes(this.host)) {
+        if (this.panel === "menu" && !path.includes(this.menu) && !path.includes(this.more)) this.togglePanel(null);
+        return;
+      }
+      if (this.panel) this.togglePanel(null);
+      if (this.active && !this.mode) this.closeActive(true);
+    }
+    setCollapsed(c) {
+      this.ui.collapsed = c;
+      saveUI(this.ui);
+      if (c) {
+        this.closeActive(true, true);
+        this.togglePanel(null);
+        this.setMode(null);
+        this.hideTip();
+      }
+      this.toolbar.toggleAttribute("data-collapsed", c);
+      this.placeToolbar();
+      this.schedule();
+      (c ? this.dot : this.btn.point).focus({ preventScroll: true });
+    }
+    // ================================================================ Batch & annotations
+    changed(ann) {
+      if (ann.draft && (ann.note.trim() || ann.attachments.length)) {
+        delete ann.draft;
+        this.batch.annotations.push(ann);
+      }
+      this.persist();
+      this.schedule();
+    }
+    persist(save = true) {
+      if (save) {
+        clearTimeout(this.saveT);
+        this.saveT = setTimeout(() => this.flush(), 150);
+      }
+      const n = this.batch.annotations.length;
+      this.listBadge.textContent = n ? String(n) : "";
+      this.dotBadge.textContent = n ? String(n) : "";
+      if (this.panel === "list") this.renderList();
+    }
+    flush() {
+      clearTimeout(this.saveT);
+      const b = this.batch;
+      const p = b.annotations.length || b.screenshot ? putBatch(b) : deleteBatch(b.id);
+      this.lastSave = p.catch((e) => console.warn("[dial-notes] save failed", e));
+      return this.lastSave;
+    }
+    deleteAnn(ann) {
+      const snapshot = this.snapshot();
+      if (this.active?.ann === ann) this.closeActive(false, true);
+      const wasDraft = ann.draft;
+      this.batch.annotations = this.batch.annotations.filter((a) => a !== ann);
+      this.persist();
+      this.schedule();
+      const ids = (ann.attachments || []).map((a) => a.id);
+      if (wasDraft) return void deleteBlobs(ids);
+      this.showToast({ msg: "Note deleted", undo: () => this.restore(snapshot), onExpire: () => deleteBlobs(ids) });
+    }
+    clearBatch() {
+      const b = this.batch;
+      if (!b.annotations.length && !b.screenshot) return this.showToast({ msg: "Nothing to clear" });
+      const snapshot = this.snapshot();
+      const ids = allAtts(b).map((a) => a.id);
+      const n = b.annotations.length;
+      this.closeActive(true, true);
+      this.togglePanel(null);
+      this.batch = newDraft();
+      this.persist();
+      this.flush();
+      this.schedule();
+      this.showToast({ msg: `Cleared ${plural(n, "note")}`, undo: () => this.restore(snapshot), onExpire: () => deleteBlobs(ids) });
+    }
+    snapshot() {
+      return JSON.parse(JSON.stringify(this.batch, (k, v) => k.startsWith("_") || k === "draft" ? void 0 : v));
+    }
+    restore(snapshot) {
+      this.batch = snapshot;
+      this.persist();
+      this.flush();
+      this.schedule();
+    }
+    // ================================================================ Attachments
+    async addFiles(ann, files, source) {
+      for (const f of files) {
+        const att = { id: uid(), type: f.type || "application/octet-stream", size: f.size, name: f.name || "", source };
+        await this.measure(att, f);
+        await putBlob(att.id, f);
+        this.urls.set(att.id, URL.createObjectURL(f));
+        ann.attachments.push(att);
+      }
+      this.changed(ann);
+      if (this.active?.ann === ann) this.renderThumbs(ann);
+      this.announce(`${plural(files.length, "attachment")} added`);
+    }
+    async measure(att, blob) {
+      try {
+        if (att.type.startsWith("image/")) {
+          const bmp = await createImageBitmap(blob);
+          att.width = bmp.width;
+          att.height = bmp.height;
+          bmp.close?.();
+        } else if (att.type.startsWith("video/")) {
+          const v = document.createElement("video");
+          v.preload = "metadata";
+          v.muted = true;
+          const url = URL.createObjectURL(blob);
+          v.src = url;
+          await new Promise((r) => {
+            v.onloadedmetadata = r;
+            v.onerror = r;
+            setTimeout(r, 1500);
+          });
+          if (v.videoWidth) {
+            att.width = v.videoWidth;
+            att.height = v.videoHeight;
+          }
+          if (Number.isFinite(v.duration) && !att.duration) att.duration = Math.round(v.duration * 10) / 10;
+          URL.revokeObjectURL(url);
+        }
+      } catch {
+      }
+    }
+    async urlFor(att) {
+      if (this.urls.has(att.id)) return this.urls.get(att.id);
+      const blob = await getBlob(att.id);
+      if (!blob) return null;
+      const u = URL.createObjectURL(blob);
+      this.urls.set(att.id, u);
+      return u;
+    }
+    thumb(att, { onRemove, onCopy, small } = {}) {
+      const isVideo = att.type.startsWith("video/");
+      const media = isVideo ? h("video", { muted: true, preload: "metadata", playsinline: true }) : h("img", { alt: "" });
+      this.urlFor(att).then((u) => u && (media.src = u));
+      const tools = h("span", { class: "tools" });
+      if (onCopy && !isVideo) {
+        const b = h("button", { type: "button", "aria-label": "Copy image", title: "Copy image" }, icon("copy", 12));
+        b.addEventListener("click", onCopy);
+        tools.append(b);
+      }
+      if (onRemove) {
+        const b = h("button", { type: "button", "aria-label": "Remove attachment", title: "Remove" }, icon("close", 12));
+        b.addEventListener("click", onRemove);
+        tools.append(b);
+      }
+      const label = isVideo ? att.duration ? `${att.duration.toFixed(0)}s` : "VID" : (att.type.split("/")[1] || "IMG").toUpperCase().slice(0, 4);
+      return h("span", { class: "thumb", title: `${att.type} ${att.width ? `${att.width}\xD7${att.height}` : ""}`.trim() }, media, small ? null : h("span", { class: "kind" }, label), tools);
+    }
+    renderThumbs(ann) {
+      this.popThumbs.replaceChildren(
+        ...ann.attachments.map(
+          (att) => this.thumb(att, {
+            onCopy: () => this.copyAttachment(att),
+            onRemove: () => {
+              ann.attachments = ann.attachments.filter((a) => a !== att);
+              deleteBlobs([att.id]);
+              this.renderThumbs(ann);
+              this.changed(ann);
+              this.placePop();
+            }
+          })
+        )
+      );
+      this.placePop();
+    }
+    copyAttachment(att) {
+      const p = this.clipboardWrite({ "image/png": toPNG(getBlob(att.id)) });
+      p.then(() => this.showToast({ msg: "Copied image", ok: true })).catch((e) => this.showToast({ msg: `Could not copy image: ${e.message}`, error: true }));
+    }
+    // ================================================================ Capture
+    regionFor(ann) {
+      const g = this.geom(ann);
+      if (!g) return null;
+      const pad2 = 16;
+      let r = ann.kind === "point" ? { x: g.x - 240, y: g.y - 150, w: 480, h: 300 } : { x: g.x - pad2, y: g.y - pad2, w: g.w + pad2 * 2, h: g.h + pad2 * 2 };
+      const x = clamp(r.x, 0, innerWidth - 1);
+      const y = clamp(r.y, 0, innerHeight - 1);
+      return { x, y, w: Math.min(r.w - (x - r.x), innerWidth - x), h: Math.min(r.h - (y - r.y), innerHeight - y) };
+    }
+    captureAttrs(on, forcePins) {
+      this.root.toggleAttribute("data-capturing", on);
+      this.root.toggleAttribute("data-capture-pins", on && (forcePins || this.ui.capturePins));
+      this.forceMarks = on && (forcePins || this.ui.capturePins);
+      this.layout();
+    }
+    async captureFor(ann) {
+      try {
+        const region = this.regionFor(ann);
+        const res = await grabFrame({ region, hide: () => this.captureAttrs(true), show: () => this.captureAttrs(false) });
+        await this.addBlob(ann, res.blob, { source: "capture", width: res.width, height: res.height });
+      } catch (e) {
+        this.showToast({ msg: captureError(e), error: true });
+      }
+    }
+    async addBlob(ann, blob, meta) {
+      const att = { id: uid(), type: blob.type || "image/png", size: blob.size, ...meta };
+      await putBlob(att.id, blob);
+      this.urls.set(att.id, URL.createObjectURL(blob));
+      ann.attachments.push(att);
+      this.changed(ann);
+      if (this.active?.ann === ann) this.renderThumbs(ann);
+      return att;
+    }
+    async captureScreenshot() {
+      this.togglePanel(null);
+      try {
+        const res = await grabFrame({ region: null, hide: () => this.captureAttrs(true, true), show: () => this.captureAttrs(false) });
+        const old = this.batch.screenshot;
+        const att = { id: uid(), type: "image/png", size: res.blob.size, width: res.width, height: res.height, source: "screenshot" };
+        await putBlob(att.id, res.blob);
+        this.urls.set(att.id, URL.createObjectURL(res.blob));
+        this.batch.screenshot = att;
+        if (old) deleteBlobs([old.id]);
+        this.persist();
+        this.showToast({ msg: "Annotated screenshot added to the batch", ok: true });
+      } catch (e) {
+        this.showToast({ msg: captureError(e), error: true });
+      }
+    }
+    async toggleRecord(ann) {
+      if (this.recorder) {
+        const { rec, ann: target } = this.recorder;
+        this.recorder = null;
+        const res = await rec.stop();
+        this.toolbar.removeAttribute("data-recording");
+        this.root.removeAttribute("data-recording");
+        this.root.removeAttribute("data-hide-pins");
+        this.placeToolbar();
+        this.actRecord.removeAttribute("data-recording");
+        this.actRecord.lastChild.textContent = "Record";
+        if (res.blob.size) {
+          await this.addBlob(target, res.blob, { source: "clip", width: res.width, height: res.height, duration: Math.round(res.duration * 10) / 10 });
+        }
+        this.openPop(target);
+        return;
+      }
+      if (!ann) return;
+      try {
+        const region = ann.kind === "point" ? null : this.regionFor(ann);
+        this.pop.removeAttribute("data-open");
+        this.root.setAttribute("data-recording", "");
+        this.root.toggleAttribute("data-hide-pins", !this.ui.capturePins);
+        this.toolbar.setAttribute("data-recording", "");
+        this.placeToolbar();
+        const rec = await startRecording({
+          region,
+          onTick: (s) => this.recTime.textContent = `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`
+        });
+        this.recorder = { rec, ann };
+        this.announce("Recording. Press Stop in the toolbar to finish.");
+      } catch (e) {
+        this.root.removeAttribute("data-recording");
+        this.toolbar.removeAttribute("data-recording");
+        this.placeToolbar();
+        this.pop.setAttribute("data-open", "");
+        this.showToast({ msg: captureError(e), error: true });
+      }
+    }
+    // ================================================================ Popover
+    openPop(ann) {
+      if (this.active && this.active.ann !== ann) this.closeActive(true, true);
+      this.togglePanel(null);
+      this.active = { ann };
+      const idx = this.batch.annotations.indexOf(ann);
+      this.popNum.textContent = String(idx >= 0 ? idx + 1 : this.batch.annotations.length + 1);
+      const t = ann.targets[0];
+      let titleText = KIND_LABEL[ann.kind];
+      let sub = "";
+      if (ann.kind === "point") {
+        titleText += t ? ` on ${t.component?.name || t.tag}${t.text ? ` \u201C${t.text.slice(0, 28)}\u201D` : ""}` : "";
+        sub = `${ann.point.x}, ${ann.point.y}${t ? ` \xB7 ${t.selector}` : ""}`;
+      } else if (ann.kind === "area") {
+        titleText += ` \xB7 ${plural(ann.targets.length, "element")}`;
+        sub = `${ann.area.w} \xD7 ${ann.area.h} at ${ann.area.x}, ${ann.area.y}${ann.container ? ` \xB7 ${ann.container.selector}` : ""}`;
+      } else {
+        titleText = `${t.component?.name ? t.component.name + " \xB7 " : ""}${shortLabel(this.elementsOf(ann)[0] || { localName: t.tag, id: "", classList: t.classes })}`;
+        sub = t.selector + (ann.targets.length > 1 ? `  +${ann.targets.length - 1}` : "");
+      }
+      this.popTitle.textContent = titleText;
+      this.popSub.textContent = sub;
+      this.popSub.title = sub;
+      this.popNote.value = ann.note || "";
+      this.popDelete.style.visibility = ann.draft ? "hidden" : "visible";
+      this.renderThumbs(ann);
+      this.autosize();
+      this.pop.setAttribute("data-open", "");
+      this.placePop();
+      this.schedule();
+      this.popNote.focus({ preventScroll: true });
+    }
+    placePop() {
+      const ann = this.active?.ann;
+      if (!ann) return;
+      const g = this.geom(ann);
+      const pw = this.pop.offsetWidth;
+      const ph = this.pop.offsetHeight;
+      let x = innerWidth / 2 - pw / 2;
+      let y = innerHeight / 2 - ph / 2;
+      let origin = "top left";
+      if (g) {
+        const bottom = g.y + g.h;
+        x = ann.kind === "point" ? g.x - 12 : g.x;
+        if (innerHeight - bottom >= ph + 20) y = bottom + (ann.kind === "point" ? 14 : 8);
+        else if (g.y >= ph + 32) {
+          y = g.y - ph - (ann.kind === "point" ? 32 : 8);
+          origin = "bottom left";
+        } else {
+          y = clamp(g.y, 8, innerHeight - ph - 8);
+          x = g.x + g.w + 16 + pw < innerWidth ? g.x + g.w + 16 : g.x - pw - 16;
+        }
+      }
+      this.setXY(this.pop, clamp(x, 8, innerWidth - pw - 8), clamp(y, 8, innerHeight - ph - 8));
+      this.pop.style.setProperty("--origin", origin);
+    }
+    autosize() {
+      const ta = this.popNote;
+      ta.style.height = "auto";
+      ta.style.height = `${Math.min(180, Math.max(64, ta.scrollHeight))}px`;
+    }
+    // save=true keeps edits; drafts with nothing in them vanish either way.
+    closeActive(save, silent) {
+      const a = this.active;
+      if (!a) return;
+      const ann = a.ann;
+      if (save) ann.note = this.popNote.value;
+      this.pop.removeAttribute("data-open");
+      if (this.pop.contains(this.shadow.activeElement)) this.shadow.activeElement.blur();
+      this.active = null;
+      const empty = !ann.note.trim() && !ann.attachments.length;
+      if (ann.draft && !empty && save) this.changed(ann);
+      else if (!ann.draft && empty && save) this.batch.annotations = this.batch.annotations.filter((x) => x !== ann);
+      this.selection = [];
+      this.persist();
+      this.flush();
+      this.schedule();
+      if (!silent && this.mode) this.announce("Saved. Keep pointing, or Esc to stop.");
+    }
+    // ================================================================ Panels: list + menu
+    togglePanel(name) {
+      const next = name && this.panel === name ? null : name;
+      if (this.panel === next) return;
+      const focus = this.shadow.activeElement;
+      if (focus && this.panel === "menu" && this.menu.contains(focus)) this.more.focus({ preventScroll: true });
+      if (focus && this.panel === "list" && this.list.contains(focus)) this.btn.list.focus({ preventScroll: true });
+      this.list.removeAttribute("data-open");
+      this.menu.removeAttribute("data-open");
+      this.btn.list.setAttribute("aria-pressed", "false");
+      this.more.setAttribute("aria-expanded", "false");
+      this.panel = next;
+      if (next === "list") {
+        this.closeActive(true, true);
+        this.setMode(null);
+        this.btn.list.setAttribute("aria-pressed", "true");
+        this.renderList();
+        this.list.setAttribute("data-open", "");
+        this.placeNear(this.list);
+        (this.lBody.querySelector(".item, .btn") || this.tabBatch).focus({ preventScroll: true });
+      } else if (next === "menu") {
+        this.renderMenu();
+        this.more.setAttribute("aria-expanded", "true");
+        this.menu.setAttribute("data-open", "");
+        this.placeNear(this.menu, this.send);
+        this.menuList.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+        this.checkCompanion().then(() => this.panel === "menu" && this.renderMenu(true));
+      }
+    }
+    setTab(tab) {
+      this.tab = tab;
+      this.tabBatch.setAttribute("aria-selected", String(tab === "batch"));
+      this.tabHist.setAttribute("aria-selected", String(tab === "history"));
+      this.renderList();
+      this.placeNear(this.list);
+    }
+    renderList() {
+      const b = this.batch;
+      const n = b.annotations.length;
+      const nAtt = allAtts(b).length;
+      this.lCount.textContent = `${plural(n, "note")} \xB7 ${plural(nAtt, "file")} in this batch`;
+      this.lFootInfo.textContent = "";
+      this.lClear.style.display = this.tab === "batch" ? "" : "none";
+      this.lShot.style.display = this.tab === "batch" ? "" : "none";
+      this.lClear.disabled = !n && !b.screenshot;
+      if (this.tab === "history") return this.renderHistory();
+      const nodes = [];
+      if (b.screenshot) {
+        const s = b.screenshot;
+        const copy = h("button", { class: "ib sm", type: "button", "aria-label": "Copy screenshot image", title: "Copy image" }, icon("copy"));
+        copy.addEventListener("click", () => this.copyAttachment(s));
+        const rm = h("button", { class: "ib sm", type: "button", "aria-label": "Remove screenshot", title: "Remove" }, icon("close"));
+        rm.addEventListener("click", () => {
+          deleteBlobs([s.id]);
+          this.batch.screenshot = null;
+          this.persist();
+        });
+        nodes.push(h("div", { class: "shot" }, this.thumb(s, {}), h("span", { class: "l" }, "Annotated screenshot", h("span", null, `${s.width}\xD7${s.height} \xB7 pins included`)), copy, rm));
+      }
+      if (!n) {
+        nodes.push(
+          h(
+            "div",
+            { class: "empty" },
+            h("b", null, "Point, describe, copy"),
+            "Notes collect here until you copy the batch.",
+            h(
+              "div",
+              { class: "steps" },
+              h("div", { class: "row" }, h("span", { class: "n" }, "1"), "Point at a spot or drag an area", h("kbd", null, "C")),
+              h("div", { class: "row" }, h("span", { class: "n" }, "2"), "Describe it, paste or capture images", h("kbd", null, `${modKey}V`)),
+              h("div", { class: "row" }, h("span", { class: "n" }, "3"), "Copy the batch for chat", h("kbd", null, `${modKey}\u21E7C`))
+            )
+          )
+        );
+      } else {
+        b.annotations.forEach((a, i) => {
+          const found = a.kind === "element" ? this.elementsOf(a).length > 0 : true;
+          const t = a.targets[0];
+          const where = a.kind === "point" ? `Point ${a.point.x},${a.point.y}${t ? " \xB7 " + t.selector : ""}` : a.kind === "area" ? `Area ${a.area.w}\xD7${a.area.h} \xB7 ${plural(a.targets.length, "element")}` : (t.component?.name ? t.component.name + " \xB7 " : "") + t.selector;
+          const item = h(
+            "button",
+            { class: "item", type: "button", "data-id": a.id, "data-detached": found ? null : "" },
+            h("span", { class: "num" }, String(i + 1)),
+            h(
+              "span",
+              { class: "meta" },
+              h("span", { class: a.note ? "n" : "n muted" }, a.note || "No note"),
+              h("span", { class: "s" }, where),
+              a.attachments.length ? h("span", { class: "thumbs sm" }, a.attachments.slice(0, 6).map((att) => this.thumb(att, { small: true }))) : null
+            )
+          );
+          item.addEventListener("click", () => this.focusAnn(a));
+          nodes.push(item);
+        });
+      }
+      this.lBody.replaceChildren(...nodes);
+    }
+    renderHistory() {
+      if (!this.history.length) {
+        this.lBody.replaceChildren(h("div", { class: "empty" }, h("b", null, "No copied batches yet"), "Each copy archives the batch here so you can copy it again later."));
+        return;
+      }
+      const target = getTarget(this.ui.target);
+      this.lBody.replaceChildren(
+        ...this.history.map((hb) => {
+          const last = (hb.copies || [])[hb.copies.length - 1];
+          const again = h("button", { class: "btn", type: "button", title: `Run \u201C${target.label}\u201D on this batch` }, icon("resend"), "Copy");
+          again.addEventListener("click", (e) => {
+            e.stopPropagation();
+            this.runTarget(getTarget(this.ui.target), hb);
+          });
+          const del = h("button", { class: "ib sm", type: "button", "aria-label": "Delete from history" }, icon("trash"));
+          del.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            this.history = this.history.filter((x) => x !== hb);
+            await deleteBatch(hb.id);
+            deleteBlobs(allAtts(hb).map((a) => a.id));
+            this.renderList();
+          });
+          return h(
+            "div",
+            { class: "item", tabindex: "0", "data-id": hb.id },
+            h(
+              "span",
+              { class: "meta" },
+              h("span", { class: "n" }, `${plural(hb.annotations.length, "note")} \xB7 ${plural(allAtts(hb).length, "file")}`),
+              h("span", { class: "s" }, hb.page?.route || ""),
+              h("span", { class: "status" }, h("i"), `Copied ${last ? `\xB7 ${last.label}` : ""} \xB7 ${fmtTime(hb.copiedAt)}${hb.copies.length > 1 ? ` \xB7 ${hb.copies.length}\xD7` : ""}`)
+            ),
+            again,
+            del
+          );
+        })
+      );
+    }
+    focusAnn(ann) {
+      this.togglePanel(null);
+      const g = this.geom(ann);
+      const pageY = ann.kind === "point" ? ann.point.y : ann.kind === "area" ? ann.area.y : null;
+      const el = ann.kind === "element" ? this.elementsOf(ann)[0] : null;
+      const smooth = !prefersReducedMotion();
+      if (el) el.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" });
+      else if (pageY != null && (!g || g.y < 0 || g.y > innerHeight)) scrollTo({ top: pageY - innerHeight / 3, behavior: smooth ? "smooth" : "auto" });
+      setTimeout(() => this.openPop(ann), smooth ? 300 : 0);
+    }
+    async checkCompanion() {
+      if (this.companion && Date.now() - this.companion.at < 5e3) return this.companion;
+      let info = { ok: false, at: Date.now() };
+      try {
+        const ac = new AbortController();
+        const t = setTimeout(() => ac.abort(), 1500);
+        const r = await fetch(`${this.companionUrl}/api/health`, { signal: ac.signal });
+        clearTimeout(t);
+        info = { ...await r.json(), ok: r.ok, at: Date.now() };
+      } catch {
+      }
+      return this.companion = info;
+    }
+    renderMenu(checked) {
+      const comp = this.companion;
+      const items = getTargets().map((t) => {
+        let note = t.description;
+        let disabled = false;
+        if (checked && t.requires) {
+          if (!comp?.ok) note = "Companion offline \xB7 npm run serve", disabled = true;
+          else if (t.requires === "companion-mac" && comp.platform !== "darwin") note = "macOS companion only", disabled = true;
+        }
+        const sel = t.id === this.ui.target;
+        const b = h(
+          "button",
+          { class: "mi", type: "button", role: "menuitemradio", "aria-checked": String(sel), disabled, "data-target": t.id, title: note },
+          icon(t.icon),
+          h("span", { class: "tx" }, h("span", { class: "t" }, t.label), h("span", { class: "d" }, note)),
+          h("span", { class: "ck" }, sel ? icon("check") : null)
+        );
+        b.addEventListener("click", () => {
+          if (t.finishes) {
+            this.ui.target = t.id;
+            saveUI(this.ui);
+            this.renderGo();
+          }
+          this.togglePanel(null);
+          this.runTarget(t);
+        });
+        return b;
+      });
+      const focused = this.shadow.activeElement?.dataset?.target;
+      this.menuList.replaceChildren(...items);
+      if (focused) this.menuList.querySelector(`[data-target="${focused}"]`)?.focus({ preventScroll: true });
+    }
+    renderGo() {
+      const t = getTarget(this.ui.target) || getTarget("chat");
+      this.goLabel.textContent = t.label;
+      this.go.setAttribute("aria-label", `${t.label} (${modKey} Shift C)`);
+      this.go.dataset.tip = t.description;
+      this.goIcon.firstChild.replaceWith(icon(t.icon));
+      this.placeToolbar();
+    }
+    // ================================================================ Targets
+    makeContext(batch) {
+      const names = assignNames(batch);
+      const atts = allAtts(batch);
+      let filesP = null;
+      const ctx = {
+        batch,
+        names,
+        slug: slugFor(batch),
+        stamp: stamp(),
+        markdown: (o) => toMarkdown(batch, o),
+        html: (o) => toHTML(batch, o),
+        json: (o) => toJSON(batch, o),
+        files: () => filesP ||= Promise.all(atts.map(async (att) => ({ name: names.get(att.id), type: att.type, att, blob: await getBlob(att.id) }))).then((fs) => fs.filter((f) => f.blob)),
+        getBlob: (att) => getBlob(att.id),
+        clipboard: { write: (map) => this.clipboardWrite(map) },
+        companion: { url: this.companionUrl, save: (o) => this.companionSave(batch, ctx, o) },
+        download,
+        toPNG,
+        pickImage: () => {
+          const imgs = atts.filter((a) => a.type.startsWith("image/"));
+          const att = batch.screenshot || this.active && this.active.ann.attachments.find((a) => a.type.startsWith("image/")) || imgs[0];
+          return att ? { att, name: names.get(att.id), blobPromise: getBlob(att.id) } : null;
+        }
+      };
+      return ctx;
+    }
+    // Must be called synchronously inside the user gesture; values may be promises.
+    clipboardWrite(map) {
+      const entries = Object.entries(map).map(([type, v]) => [type, Promise.resolve(v).then((x) => x instanceof Blob ? x : new Blob([String(x)], { type }))]);
+      const text = entries.find(([t]) => t === "text/plain");
+      const fallback = async (err) => {
+        if (!text) throw err;
+        const s = await (await text[1]).text();
+        if (navigator.clipboard?.writeText) {
+          try {
+            await navigator.clipboard.writeText(s);
+            return;
+          } catch {
+          }
+        }
+        if (!execCopy(s, this.shadow)) throw err || new Error("Clipboard unavailable");
+      };
+      if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") return fallback(new Error("Clipboard API unavailable"));
+      try {
+        const write = navigator.clipboard.write([new ClipboardItem(Object.fromEntries(entries))]);
+        return write.catch(async (e) => {
+          for (const [, p] of entries) await p;
+          if (map["image/png"]) throw e;
+          return fallback(e);
+        });
+      } catch (e) {
+        return fallback(e);
+      }
+    }
+    async companionSave(batch, ctx, { pasteboard = false } = {}) {
+      const files = await ctx.files();
+      const fd = new FormData();
+      fd.append("batch", JSON.stringify(batch, (k, v) => k.startsWith("_") ? void 0 : v));
+      if (pasteboard) fd.append("pasteboard", "1");
+      for (const f of files) fd.append("file", f.blob, f.name);
+      let res;
+      try {
+        res = await fetch(`${this.companionUrl}/api/save`, { method: "POST", body: fd });
+      } catch {
+        throw new Error(`Companion not running at ${this.companionUrl}. Start it with: npm run serve`);
+      }
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) throw new Error(j.error || `Companion error (HTTP ${res.status})`);
+      return j;
+    }
+    async runTarget(target, batch = this.batch, opts = {}) {
+      if (!target || this.busy) return;
+      const isDraft = batch === this.batch;
+      if (isDraft && this.active) this.closeActive(true, true);
+      if (target.finishes && !batch.annotations.length && !batch.screenshot && !opts.force) {
+        this.showToast({ msg: "This batch is empty.", action: { label: "Copy anyway", fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
+        return;
+      }
+      if (isDraft) batch.page = pageMeta();
+      this.busy = true;
+      this.send.setAttribute("data-busy", "");
+      let res;
+      try {
+        res = await target.run(this.makeContext(batch));
+      } catch (e) {
+        this.showToast({ msg: `${target.label} failed`, detail: e.message || String(e), error: true });
+        return;
+      } finally {
+        this.busy = false;
+        this.send.removeAttribute("data-busy");
+      }
+      const entry = { target: target.id, label: target.label, at: Date.now(), detail: res?.detail || "" };
+      let undo = null;
+      if (target.finishes) {
+        if (isDraft) undo = await this.archive(entry);
+        else {
+          batch.copies = [...batch.copies || [], entry];
+          batch.copiedAt = entry.at;
+          await putBatch(batch);
+          if (this.panel === "list") this.renderList();
+        }
+      }
+      this.goIcon.setAttribute("data-done", "");
+      clearTimeout(this.goT);
+      this.goT = setTimeout(() => this.goIcon.removeAttribute("data-done"), 1600);
+      this.lastResult = { target: target.id, ...res };
+      this.showToast({ msg: res?.message || "Done", detail: res?.detail, ok: true, undo, undoLabel: "Keep editing" });
+      return res;
+    }
+    // Copied batches move to History; a fresh draft starts. Returns an undo that reopens it as the draft.
+    async archive(entry) {
+      const b = this.snapshot();
+      const archived = { ...b, id: `b_${Date.now()}_${uid()}`, status: "copied", copiedAt: entry.at, copies: [entry] };
+      await putBatch(archived);
+      this.history.unshift(archived);
+      this.batch = newDraft();
+      await deleteBatch(this.batch.id);
+      this.persist(false);
+      this.schedule();
+      return async () => {
+        this.history = this.history.filter((x) => x !== archived);
+        await deleteBatch(archived.id);
+        this.batch = { ...archived, id: draftId(), status: "draft" };
+        delete this.batch.copiedAt;
+        delete this.batch.copies;
+        this.persist();
+        await this.flush();
+        this.schedule();
+      };
+    }
+    // ================================================================ Layout loop
+    schedule() {
+      if (!this.raf) this.raf = requestAnimationFrame(() => (this.raf = 0, this.layout()));
+    }
+    layout() {
+      this.drawHighlight();
+      this.drawOutlines();
+      this.drawPins();
+      if (this.active) this.placePop();
+    }
+    setChip(label, dims, left, top, bottom) {
+      this.chip.firstChild.textContent = label;
+      this.chip.lastChild.textContent = dims;
+      this.chip.setAttribute("data-on", "");
+      const cw = this.chip.offsetWidth;
+      const y = top - 28 >= 4 ? top - 28 : Math.min(bottom + 6, innerHeight - 28);
+      this.chip.style.transform = `translate(${clamp(left, 4, innerWidth - cw - 4)}px, ${Math.max(4, y)}px)`;
+    }
+    drawHighlight() {
+      if (this.drag?.area) return;
+      const el = this.mode && !this.drag ? this.hoverEl : null;
+      if (!el || !el.isConnected || this.active) {
+        this.hl.removeAttribute("data-on");
+        this.chip.removeAttribute("data-on");
+        return;
+      }
+      const r = el.getBoundingClientRect();
+      if (this.mode === "point") {
+        this.hl.removeAttribute("data-on");
+        const p2 = this.pointer || { x: r.left, y: r.top };
+        this.setChip(shortLabel(el), `${Math.round(p2.x + scrollX)}, ${Math.round(p2.y + scrollY)}`, p2.x + 14, p2.y + 18, p2.y + 18);
+        this.chip.style.transform = `translate(${clamp(p2.x + 14, 4, innerWidth - this.chip.offsetWidth - 4)}px, ${clamp(p2.y + 18, 4, innerHeight - 28)}px)`;
+        return;
+      }
+      const cs = getComputedStyle(el);
+      const n = (p2) => Math.max(0, parseFloat(cs.getPropertyValue(p2)) || 0);
+      const m = [n("margin-top"), n("margin-right"), n("margin-bottom"), n("margin-left")];
+      const b = [n("border-top-width"), n("border-right-width"), n("border-bottom-width"), n("border-left-width")];
+      const p = [n("padding-top"), n("padding-right"), n("padding-bottom"), n("padding-left")];
+      const M = this.hl.firstChild;
+      const B = M.firstChild;
+      const P2 = B.firstChild;
+      const C = P2.firstChild;
+      const box = (node, w, hgt, widths) => {
+        Object.assign(node.style, { left: "0px", top: "0px", width: `${Math.max(0, w)}px`, height: `${Math.max(0, hgt)}px` });
+        if (widths) node.style.borderWidth = widths.map((x) => x + "px").join(" ");
+      };
+      box(M, r.width + m[1] + m[3], r.height + m[0] + m[2], m);
+      box(B, r.width, r.height, b);
+      box(P2, r.width - b[1] - b[3], r.height - b[0] - b[2], p);
+      box(C, r.width - b[1] - b[3] - p[1] - p[3], r.height - b[0] - b[2] - p[0] - p[2]);
+      this.hl.style.transform = `translate(${r.left - m[3]}px, ${r.top - m[0]}px)`;
+      this.hl.setAttribute("data-on", "");
+      this.setChip(shortLabel(el), `${Math.round(r.width)} \xD7 ${Math.round(r.height)}`, r.left, r.top - m[0], r.bottom + m[2]);
+    }
+    drawOutlines() {
+      const marks = [];
+      for (const a of this.batch.annotations.concat(this.active?.ann.draft ? [this.active.ann] : [])) {
+        if (a.kind === "area" || this.forceMarks && a.kind === "element") {
+          const g = this.geom(a);
+          if (g) marks.push([g, this.active?.ann === a]);
+        }
+      }
+      sync(this.marks, marks.length, () => h("div", { class: "outline", "data-mark": "" }));
+      marks.forEach(([g, on], i) => place(this.marks.children[i], g, on));
+      const els = [...this.selection];
+      if (this.active && this.active.ann.kind === "element") els.push(...this.elementsOf(this.active.ann));
+      if (this.hoverPin && this.hoverPin.kind !== "area") els.push(...this.elementsOf(this.hoverPin));
+      const uniq = [...new Set(els)].filter((e) => e.isConnected);
+      sync(this.outlines, uniq.length, () => h("div", { class: "outline" }));
+      uniq.forEach((el, i) => {
+        const r = el.getBoundingClientRect();
+        const o = this.outlines.children[i];
+        o.toggleAttribute("data-soft", !this.selection.includes(el));
+        place(o, { x: r.left, y: r.top, w: r.width, h: r.height });
+      });
+    }
+    drawPins() {
+      const anns = this.batch.annotations.slice();
+      if (this.active?.ann.draft) anns.push(this.active.ann);
+      const want = new Map(anns.map((a, i) => [a.id, [a, i]]));
+      for (const pin of [...this.pins.children]) if (!want.has(pin.dataset.id)) pin.remove();
+      for (const [id, [ann, i]] of want) {
+        let pin = this.pins.querySelector(`[data-id="${id}"]`);
+        if (!pin) {
+          pin = h("button", { class: "pin", type: "button", role: "listitem", "data-id": id, "data-kind": ann.kind }, h("span"));
+          pin.addEventListener("pointerdown", (e) => e.stopPropagation());
+          pin.addEventListener("click", () => {
+            const a = this.batch.annotations.find((x2) => x2.id === id);
+            if (a) this.active?.ann === a ? this.closeActive(true) : this.openPop(a);
+          });
+          pin.addEventListener("pointerenter", () => (this.hoverPin = this.batch.annotations.find((x2) => x2.id === id), this.schedule()));
+          pin.addEventListener("pointerleave", () => (this.hoverPin = null, this.schedule()));
+          this.pins.append(pin);
+        }
+        pin.firstChild.textContent = String(i + 1);
+        pin.setAttribute("aria-label", `Note ${i + 1}${ann.note ? ": " + ann.note.slice(0, 60) : ""}`);
+        pin.toggleAttribute("data-active", this.active?.ann === ann);
+        const g = this.geom(ann);
+        const visible = g && g.y + g.h > -24 && g.y < innerHeight + 24 && g.x + g.w > -24 && g.x < innerWidth + 24;
+        pin.toggleAttribute("data-hidden", !visible || !!this.ui.collapsed);
+        if (!visible) continue;
+        let x;
+        let y;
+        if (ann.kind === "point") {
+          x = g.x;
+          y = g.y - 22;
+        } else if (ann.kind === "area") {
+          x = g.x - 11;
+          y = g.y - 11;
+        } else {
+          x = g.x + g.w - 11;
+          y = g.y - 11;
+        }
+        pin.style.setProperty("--x", `${Math.round(clamp(x, 2, innerWidth - 26))}px`);
+        pin.style.setProperty("--y", `${Math.round(clamp(y, 2, innerHeight - 24))}px`);
+      }
+    }
+    // ================================================================ Toast
+    showToast({ msg, detail, ok, error, undo, undoLabel, action, onExpire }) {
+      clearTimeout(this.toastT);
+      this.hideTip();
+      if (this.pendingExpire) this.pendingExpire();
+      this.pendingExpire = onExpire || null;
+      const kids = [];
+      if (ok) kids.push(icon("check"));
+      if (error) kids.push(icon("close"));
+      kids.push(h("span", { class: "msg" }, msg, detail ? h("small", null, detail) : null));
+      const addBtn = (label, ic, fn) => {
+        const b = h("button", { class: "btn", type: "button" }, ic ? icon(ic) : null, label);
+        b.addEventListener("click", () => {
+          this.pendingExpire = null;
+          fn();
+          this.hideToast();
+        });
+        kids.push(b);
+      };
+      if (undo) addBtn(undoLabel || "Undo", "undo", undo);
+      if (action) addBtn(action.label, null, action.fn);
+      this.toast.replaceChildren(...kids);
+      this.toast.toggleAttribute("data-tone", false);
+      if (error) this.toast.setAttribute("data-tone", "error");
+      this.toast.setAttribute("data-open", "");
+      this.toast.setAttribute("role", error ? "alert" : "status");
+      const tw = this.toast.offsetWidth;
+      const th = this.toast.offsetHeight;
+      const { x, y, w, h: tbh, corner } = this.tb;
+      const tx = corner[1] === "r" ? x + w - tw : x;
+      const ty = corner[0] === "b" ? y - th - 8 : y + tbh + 8;
+      const covered = this.panel === "list";
+      this.setXY(this.toast, clamp(tx, 8, innerWidth - tw - 8), covered ? corner[0] === "b" ? 8 : innerHeight - th - 8 : ty);
+      this.toast.style.setProperty("--origin", corner[0] === "b" ? "bottom center" : "top center");
+      this.toastT = setTimeout(() => this.hideToast(), undo || action ? 6e3 : error ? 6e3 : 2600);
+    }
+    hideToast() {
+      clearTimeout(this.toastT);
+      this.toast.removeAttribute("data-open");
+      if (this.pendingExpire) {
+        const f = this.pendingExpire;
+        this.pendingExpire = null;
+        f();
+      }
+    }
+    announce(msg) {
+      this.live.textContent = "";
+      setTimeout(() => this.live.textContent = msg, 30);
+    }
+    destroy() {
+      this.flush();
+      this.recorder?.rec.stop();
+      stopStream();
+      (this.offs || []).forEach((f) => f());
+      this.mo.disconnect();
+      cancelAnimationFrame(this.raf);
+      for (const u of this.urls.values()) URL.revokeObjectURL(u);
+      this.host.remove();
+    }
+  };
+  function sync(container, n, make) {
+    while (container.children.length < n) container.append(make());
+    while (container.children.length > n) container.lastChild.remove();
+  }
+  function place(el, g, active) {
+    Object.assign(el.style, { width: `${g.w}px`, height: `${g.h}px`, transform: `translate(${g.x}px, ${g.y}px)` });
+    if (active !== void 0) el.toggleAttribute("data-active", !!active);
+  }
+  function captureError(e) {
+    const name = e && e.name;
+    if (name === "NotAllowedError") return "Capture cancelled or blocked. Allow \u201CShare this tab\u201D to capture.";
+    if (name === "NotSupportedError" || name === "TypeError") return "Screen capture is not available here (needs Chromium and a secure context such as localhost).";
+    return `Capture failed: ${e && e.message || e}`;
+  }
+  function download(blob, name) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
+  }
+  async function toPNG(blobOrPromise) {
+    const blob = await blobOrPromise;
+    if (!blob) throw new Error("Image not found");
+    if (blob.type === "image/png") return blob;
+    const bmp = await createImageBitmap(blob);
+    const c = document.createElement("canvas");
+    c.width = bmp.width;
+    c.height = bmp.height;
+    c.getContext("2d").drawImage(bmp, 0, 0);
+    return new Promise((r) => c.toBlob(r, "image/png"));
+  }
+  function execCopy(text, shadow) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+      shadow.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // src/index.js
+  var VERSION = "0.2.0";
+  var DEFAULT_COMPANION = "http://127.0.0.1:4999";
+  function companionUrl() {
+    const script = document.currentScript;
+    const cfg = window.DIAL_NOTES_COMPANION || script && script.dataset.companion;
+    if (cfg) return String(cfg).replace(/\/$/, "");
+    try {
+      if (script && script.src) {
+        const u = new URL(script.src);
+        if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname)) return u.origin;
+      }
+    } catch {
+    }
+    return DEFAULT_COMPANION;
+  }
+  var COMPANION = typeof document !== "undefined" ? companionUrl() : DEFAULT_COMPANION;
+  function mount() {
+    if (window.__dialNotes && window.__dialNotes.instance && window.__dialNotes.instance.host.isConnected) return window.__dialNotes;
+    const instance = new DialNotes({ companion: COMPANION });
+    const api = {
+      version: VERSION,
+      instance,
+      ready: instance.ready,
+      open: () => instance.setCollapsed(false),
+      close: () => instance.setCollapsed(true),
+      toggle: () => instance.setCollapsed(!instance.ui.collapsed),
+      destroy: () => {
+        instance.destroy();
+        delete window.__dialNotes;
+      },
+      batch: () => instance.batch,
+      history: () => instance.history,
+      getMarkdown: () => toMarkdown({ ...instance.batch, page: instance.batch.page || pageMetaSafe() }),
+      getJSON: () => toJSON(instance.batch),
+      copy: (targetId) => instance.runTarget(getTargets().find((t) => t.id === (targetId || instance.ui.target))),
+      targets: getTargets,
+      registerTarget: (t) => {
+        const off = registerTarget(t);
+        instance.renderGo();
+        return off;
+      },
+      setStreamProvider,
+      getBlob,
+      get lastResult() {
+        return instance.lastResult;
+      }
+    };
+    window.__dialNotes = api;
+    return api;
+  }
+  function pageMetaSafe() {
+    return { url: location.href, route: location.pathname, title: document.title, viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio || 1 }, scroll: { x: scrollX, y: scrollY } };
+  }
+  if (typeof window !== "undefined" && typeof document !== "undefined") {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount, { once: true });
+    else mount();
+  }
+})();

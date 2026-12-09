@@ -1,0 +1,241 @@
+// Pure batch -> Markdown / HTML / JSON renderers. No DOM access, so the Node companion
+// imports this same module to render notes.md with absolute paths.
+
+const pad = (n) => String(n).padStart(2, '0');
+const EXT = {
+  'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg',
+  'video/webm': 'webm', 'video/mp4': 'mp4', 'video/quicktime': 'mov',
+};
+export const extFor = (type, name) => EXT[(type || '').split(';')[0]] || (name && name.includes('.') ? name.split('.').pop().toLowerCase() : 'bin');
+export const SCREENSHOT_NAME = 'annotated-screenshot.png';
+
+// Deterministic file names: 01-a.png, 01-b.webm, 02-a.png ... plus the page-level screenshot.
+export function assignNames(batch) {
+  const names = new Map();
+  batch.annotations.forEach((a, i) => {
+    (a.attachments || []).forEach((att, j) => names.set(att.id, `${pad(i + 1)}-${String.fromCharCode(97 + (j % 26))}${j >= 26 ? Math.floor(j / 26) : ''}.${extFor(att.type, att.name)}`));
+  });
+  if (batch.screenshot) names.set(batch.screenshot.id, SCREENSHOT_NAME);
+  return names;
+}
+
+const KIND = { point: 'Point', area: 'Area', element: 'Element' };
+const SOURCE = { capture: 'area capture', clip: 'screen recording', paste: 'pasted', drop: 'dropped', file: 'file', screenshot: 'annotated screenshot' };
+
+function attLabel(att) {
+  const parts = [att.type || 'file'];
+  if (att.width && att.height) parts.push(`${att.width}×${att.height}`);
+  if (att.duration) parts.push(`${att.duration.toFixed(1)}s`);
+  if (att.source && SOURCE[att.source]) parts.push(SOURCE[att.source]);
+  return parts.join(', ');
+}
+
+function quote(t, max = 60) {
+  if (!t) return '';
+  return `"${t.length > max ? t.slice(0, max - 1) + '…' : t}"`;
+}
+
+function elementTag(t) {
+  let s = `<${t.tag}`;
+  if (t.id) s += ` id="${t.id}"`;
+  if (t.classes && t.classes.length) s += ` class="${t.classes.join(' ')}"`;
+  for (const [k, v] of Object.entries(t.attrs || {})) if (k !== 'aria-label' || !t.text) s += ` ${k}="${v}"`;
+  return s + '>';
+}
+
+function componentLine(c) {
+  if (!c) return null;
+  let s = [{ code: c.stack || c.name || '?' }];
+  if (c.framework) s.push(` (${c.framework})`);
+  if (c.source) s.push(' at ', { code: c.source });
+  return s;
+}
+
+function title(a) {
+  const t = a.targets[0];
+  const what = t ? `${t.component?.name ? t.component.name + ' · ' : ''}${t.tag}${t.text ? ' ' + quote(t.text, 48) : ''}` : 'page';
+  if (a.kind === 'point') return `Point on ${what}`;
+  if (a.kind === 'area') return `Area covering ${a.targets.length} element${a.targets.length === 1 ? '' : 's'}${a.container ? ` inside ${a.container.selector}` : ''}`;
+  return `Element ${what}${a.targets.length > 1 ? ` (+${a.targets.length - 1} more)` : ''}`;
+}
+
+// Inline runs: strings or { code } / { b }.
+function targetBullets(t, opts = {}) {
+  const out = [];
+  out.push(['Selector: ', { code: t.selector }]);
+  out.push(['Element: ', { code: elementTag(t) }]);
+  if (t.text) out.push([`Text: ${quote(t.text, 80)}`]);
+  const c = componentLine(t.component);
+  if (c) out.push(['Component: ', ...c]);
+  if (t.box && !opts.noBox) out.push([`Box: x=${t.box.x} y=${t.box.y} w=${t.box.w} h=${t.box.h} (CSS px, page coordinates)`]);
+  return out;
+}
+
+// Build a neutral block list, then render it to Markdown or HTML.
+export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inlineImages = false } = {}) {
+  const names = assignNames(batch);
+  const meta = batch.page || {};
+  const B = [];
+  const nAtt = batch.annotations.reduce((s, a) => s + (a.attachments || []).length, 0) + (batch.screenshot ? 1 : 0);
+  B.push({ h: 1, text: 'UI feedback (Dial Notes)' });
+  B.push({
+    p: [
+      'Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. ' +
+        'Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not.' +
+        (nAtt ? ' Attachments show what each note points at; open them before editing.' : ''),
+    ],
+  });
+  const head = [];
+  if (meta.url) head.push([`Page: ${meta.url}`]);
+  if (meta.route) head.push(['Route: ', { code: meta.route }]);
+  if (meta.title) head.push([`Title: ${meta.title}`]);
+  if (meta.viewport) head.push([`Viewport: ${meta.viewport.width}×${meta.viewport.height} @${meta.viewport.dpr}x, ${meta.colorScheme || 'light'} scheme, scrolled to y=${meta.scroll ? meta.scroll.y : 0}`]);
+  head.push([`Annotations: ${batch.annotations.length} · Attachments: ${nAtt}`]);
+  if (batch.screenshot) head.push(['Annotated screenshot (numbered pins match the list below): ', { code: pathFor(names.get(batch.screenshot.id)) }]);
+  B.push({ ul: head });
+  if (batch.screenshot && inlineImages) B.push({ img: names.get(batch.screenshot.id), alt: 'Annotated screenshot' });
+
+  batch.annotations.forEach((a, i) => {
+    B.push({ h: 2, text: `${i + 1}. ${title(a)}` });
+    const note = (a.note || '').trim();
+    B.push({ note: note || null });
+    const L = [];
+    L.push([`Type: ${KIND[a.kind] || a.kind}`]);
+    if (a.kind === 'point' && a.point) {
+      L.push([`Where: page (${a.point.x}, ${a.point.y}) · viewport (${a.point.vx}, ${a.point.vy})`]);
+      const t = a.targets[0];
+      if (t) {
+        L.push(['Under the pointer:', { sub: targetBullets(t) }]);
+      }
+    } else if (a.kind === 'area' && a.area) {
+      const r = a.area;
+      L.push([`Where: page x=${r.x} y=${r.y} w=${r.w} h=${r.h} · viewport x=${r.vx} y=${r.vy}`]);
+      if (a.container) L.push(['Inside: ', { code: a.container.selector }, a.container.component?.name ? ` (${a.container.component.name})` : '']);
+      if (a.targets.length) {
+        L.push([
+          `Covers ${a.targets.length} element${a.targets.length === 1 ? '' : 's'}:`,
+          { sub: a.targets.map((t) => [{ code: t.selector }, t.text ? ` ${quote(t.text, 48)}` : '', t.component?.name ? ` · ${t.component.name}` : '']) },
+        ]);
+      }
+    } else {
+      a.targets.forEach((t, j) => {
+        if (a.targets.length > 1) L.push([`Element ${j + 1}:`, { sub: targetBullets(t) }]);
+        else L.push(...targetBullets(t));
+      });
+    }
+    const atts = a.attachments || [];
+    if (atts.length) {
+      L.push([
+        'Attachments:',
+        { sub: atts.map((att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)})`]) },
+      ]);
+    }
+    B.push({ ul: L });
+    if (inlineImages) for (const att of atts) if ((att.type || '').startsWith('image/')) B.push({ img: names.get(att.id), alt: `Annotation ${i + 1} attachment` });
+  });
+  return { blocks: B, names };
+}
+
+// Note: strings have String.prototype.sub, so check for objects explicitly.
+const isSub = (r) => r !== null && typeof r === 'object' && Array.isArray(r.sub);
+
+function mdInline(runs) {
+  return runs
+    .map((r) => (typeof r === 'string' ? r : r.code != null ? '`' + String(r.code).replace(/`/g, 'ˋ') + '`' : r.b ? `**${r.b}**` : ''))
+    .join('');
+}
+
+function mdList(items, depth = 0) {
+  const ind = '  '.repeat(depth);
+  const out = [];
+  for (const runs of items) {
+    const sub = runs.find(isSub);
+    out.push(`${ind}- ${mdInline(runs.filter((r) => !isSub(r)))}`);
+    if (sub) out.push(...mdList(sub.sub, depth + 1));
+  }
+  return out;
+}
+
+export function toMarkdown(batch, opts) {
+  const { blocks } = buildBlocks(batch, opts);
+  const L = [];
+  for (const b of blocks) {
+    if (b.h) L.push(`${'#'.repeat(b.h)} ${b.text}`, '');
+    else if (b.p) L.push(mdInline(b.p), '');
+    else if (b.ul) L.push(...mdList(b.ul), '');
+    else if ('note' in b) {
+      if (!b.note) L.push('**Note:** _(none)_', '');
+      else if (!b.note.includes('\n')) L.push(`**Note:** ${b.note}`, '');
+      else L.push('**Note:**', ...b.note.split('\n').map((l) => `> ${l}`), '');
+    } else if (b.img) L.push(`![${b.alt}](${(opts && opts.pathFor ? opts.pathFor : (n) => `attachments/${n}`)(b.img)})`, '');
+  }
+  return L.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+}
+
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+function htmlInline(runs) {
+  return runs.map((r) => (typeof r === 'string' ? esc(r) : r.code != null ? `<code>${esc(r.code)}</code>` : r.b ? `<strong>${esc(r.b)}</strong>` : '')).join('');
+}
+function htmlList(items) {
+  return (
+    '<ul>' +
+    items
+      .map((runs) => {
+        const sub = runs.find(isSub);
+        return `<li>${htmlInline(runs.filter((r) => !isSub(r)))}${sub ? htmlList(sub.sub) : ''}</li>`;
+      })
+      .join('') +
+    '</ul>'
+  );
+}
+
+// srcFor(name) -> data URI (or URL) for inline images; images without a src are skipped.
+export function toHTML(batch, { srcFor = () => null, pathFor } = {}) {
+  const { blocks } = buildBlocks(batch, { pathFor, inlineImages: true });
+  const out = [];
+  for (const b of blocks) {
+    if (b.h) out.push(`<h${b.h}>${esc(b.text)}</h${b.h}>`);
+    else if (b.p) out.push(`<p>${htmlInline(b.p)}</p>`);
+    else if (b.ul) out.push(htmlList(b.ul));
+    else if ('note' in b) out.push(`<p><strong>Note:</strong> ${b.note ? esc(b.note).replace(/\n/g, '<br>') : '<em>(none)</em>'}</p>`);
+    else if (b.img) {
+      const src = srcFor(b.img);
+      if (src) out.push(`<p><img src="${src}" alt="${esc(b.alt)} (${esc(b.img)})" style="max-width:100%"></p>`);
+    }
+  }
+  return `<meta charset="utf-8"><div>${out.join('\n')}</div>`;
+}
+
+export function toJSON(batch, { pathFor = (n) => `attachments/${n}` } = {}) {
+  const names = assignNames(batch);
+  const att = (a) => ({ file: pathFor(names.get(a.id)), type: a.type, size: a.size, width: a.width, height: a.height, duration: a.duration, source: a.source });
+  return JSON.stringify(
+    {
+      tool: 'dial-notes',
+      version: 2,
+      batch: { id: batch.id, created: batch.created && new Date(batch.created).toISOString() },
+      page: batch.page,
+      screenshot: batch.screenshot ? att(batch.screenshot) : null,
+      annotations: batch.annotations.map((a, i) => ({
+        number: i + 1,
+        kind: a.kind,
+        note: a.note || '',
+        point: a.point,
+        area: a.area,
+        container: a.container,
+        targets: a.targets,
+        attachments: (a.attachments || []).map(att),
+        createdAt: a.created && new Date(a.created).toISOString(),
+      })),
+    },
+    null,
+    2,
+  );
+}
+
+export function slugFor(batch) {
+  const m = batch.page || {};
+  let s = (m.title || m.route || 'page').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return s.slice(0, 40) || 'page';
+}

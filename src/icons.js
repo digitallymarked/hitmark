@@ -1,0 +1,40 @@
+// Original 16px line icons, 1.5 stroke, currentColor. Drawn for Dial Notes.
+const P = {
+  point: '<path d="M8 14s4.25-3.9 4.25-7.25a4.25 4.25 0 0 0-8.5 0C3.75 10.1 8 14 8 14Z"/><circle cx="8" cy="6.75" r="1.5"/>',
+  element: '<path d="M3.5 2.75 12.5 7l-4 1.25L7 12.5Z"/><path d="m8.75 8.5 3.5 3.75"/>',
+  area: '<path d="M2.75 5V3.75a1 1 0 0 1 1-1H5M11 2.75h1.25a1 1 0 0 1 1 1V5M13.25 11v1.25a1 1 0 0 1-1 1H11M5 13.25H3.75a1 1 0 0 1-1-1V11"/><path d="M7.25 2.75h1.5M7.25 13.25h1.5M2.75 7.25v1.5M13.25 7.25v1.5"/>',
+  list: '<path d="M6 4.25h7.5M6 8h7.5M6 11.75h7.5"/><path d="M2.75 4.25h.5M2.75 8h.5M2.75 11.75h.5"/>',
+  copy: '<rect x="5.25" y="5.25" width="8" height="8" rx="1.75"/><path d="M10.75 5.25V4.5a1.75 1.75 0 0 0-1.75-1.75H4.5A1.75 1.75 0 0 0 2.75 4.5V9a1.75 1.75 0 0 0 1.75 1.75h.75"/>',
+  check: '<path d="m3.25 8.5 3 3 6.5-7"/>',
+  trash: '<path d="M2.75 4.5h10.5M6.25 4.5V3.25h3.5V4.5M4.25 4.5l.6 8.25a1 1 0 0 0 1 .95h4.3a1 1 0 0 0 1-.95l.6-8.25"/>',
+  close: '<path d="m4.25 4.25 7.5 7.5M11.75 4.25l-7.5 7.5"/>',
+  grip: '<circle cx="6" cy="4" r=".6"/><circle cx="10" cy="4" r=".6"/><circle cx="6" cy="8" r=".6"/><circle cx="10" cy="8" r=".6"/><circle cx="6" cy="12" r=".6"/><circle cx="10" cy="12" r=".6"/>',
+  chevron: '<path d="m4.5 6.25 3.5 3.5 3.5-3.5"/>',
+  minimize: '<path d="M4 8h8"/>',
+  logo: '<circle cx="8" cy="8" r="5.25"/><path d="M8 8 10.75 5.25"/><path d="M8 2.75v1M13.25 8h-1M8 13.25v-1M2.75 8h1"/>',
+  json: '<path d="M5.5 2.75H5A1.5 1.5 0 0 0 3.5 4.25V6.5L2.5 8l1 1.5v2.25A1.5 1.5 0 0 0 5 13.25h.5M10.5 2.75h.5a1.5 1.5 0 0 1 1.5 1.5V6.5l1 1.5-1 1.5v2.25a1.5 1.5 0 0 1-1.5 1.5h-.5"/>',
+  undo: '<path d="M5.5 6.75H10a2.75 2.75 0 0 1 0 5.5H7.25"/><path d="m7.75 4.25-2.5 2.5 2.5 2.5"/>',
+  camera: '<path d="M2.75 5.75a1.5 1.5 0 0 1 1.5-1.5h1.25L6.5 2.75h3l1 1.5h1.25a1.5 1.5 0 0 1 1.5 1.5v5.5a1.5 1.5 0 0 1-1.5 1.5h-7.5a1.5 1.5 0 0 1-1.5-1.5Z"/><circle cx="8" cy="8.25" r="2.25"/>',
+  video: '<rect x="2.25" y="4.25" width="8.5" height="7.5" rx="1.5"/><path d="m10.75 7 3-1.75v5.5l-3-1.75"/>',
+  clip: '<path d="m13 7.25-5.1 5.1a3 3 0 0 1-4.25-4.25l5.3-5.3a2 2 0 0 1 2.83 2.83l-5.3 5.3a1 1 0 0 1-1.42-1.41L10 4.6"/>',
+  download: '<path d="M8 2.75v7.5M5 7.5l3 3 3-3"/><path d="M2.75 10.75v1a1.5 1.5 0 0 0 1.5 1.5h7.5a1.5 1.5 0 0 0 1.5-1.5v-1"/>',
+  image: '<rect x="2.75" y="2.75" width="10.5" height="10.5" rx="2"/><circle cx="6" cy="6" r="1"/><path d="m13.25 10.25-3-3-6.5 6"/>',
+  send: '<path d="M13.25 2.75 6.75 9.25"/><path d="M13.25 2.75 9.25 13.25l-2.5-4-4-2.5Z"/>',
+  history: '<path d="M2.75 8a5.25 5.25 0 1 0 1.54-3.71"/><path d="M2.75 2.75v2.5h2.5"/><path d="M8 5.25V8l1.75 1.25"/>',
+  stop: '<rect x="4.25" y="4.25" width="7.5" height="7.5" rx="1.5"/>',
+  plus: '<path d="M8 3.25v9.5M3.25 8h9.5"/>',
+  folder: '<path d="M2.75 4.5a1.25 1.25 0 0 1 1.25-1.25h2.5l1.5 1.5H12a1.25 1.25 0 0 1 1.25 1.25v5.5A1.25 1.25 0 0 1 12 12.75H4a1.25 1.25 0 0 1-1.25-1.25Z"/>',
+  resend: '<path d="M13.25 8a5.25 5.25 0 1 1-1.54-3.71"/><path d="M13.25 2.75v2.5h-2.5"/>',
+};
+
+export function icon(name, size = 16) {
+  const span = document.createElement('span');
+  span.className = 'ic';
+  span.setAttribute('aria-hidden', 'true');
+  const filled = name === 'grip';
+  span.innerHTML =
+    `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="${filled ? 'currentColor' : 'none'}" ` +
+    `stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${P[name] || ''}</svg>`;
+  return span;
+}
+

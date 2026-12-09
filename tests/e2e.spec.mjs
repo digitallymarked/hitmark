@@ -1,0 +1,341 @@
+// End-to-end, headless: script-tag + bookmarklet injection, point/area/element notes,
+// attachments (paste, drop, fake tab capture, fake recording), IndexedDB persistence,
+// and the copy targets: chat (1), paths (2), files (3, macOS), image (4), zip (5).
+import { test, expect } from '@playwright/test';
+import http from 'node:http';
+import { readFile, mkdir, rm } from 'node:fs/promises';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join, dirname } from 'node:path';
+import { platform } from 'node:os';
+import { ui, ready, fakeCapture, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastText, keepEditing, idbSummary } from './helpers.mjs';
+
+const COMPANION = 'http://127.0.0.1:4997';
+const TEST_HOME = process.env.DIAL_NOTES_TEST_HOME;
+const OUT = join(TEST_HOME, 'test-output');
+const log = (...a) => console.log('   ', ...a);
+
+test.beforeAll(async () => {
+  await rm(OUT, { recursive: true, force: true });
+  await mkdir(OUT, { recursive: true });
+});
+
+test('script tag: point, area and element notes with attachments; copy targets 1-5', async ({ browser }) => {
+  const context = await browser.newContext({ acceptDownloads: true });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: COMPANION });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/demo/');
+  await ready(page);
+
+  await test.step('shadow root exists and is open', async () => {
+    const info = await page.evaluate(() => {
+      const host = document.querySelector('dial-notes');
+      return { host: !!host, shadow: !!host?.shadowRoot, mode: host?.shadowRoot?.mode, parent: host?.parentElement?.tagName, styles: host?.shadowRoot?.querySelectorAll('style').length };
+    });
+    log('shadow:', JSON.stringify(info));
+    expect(info).toEqual({ host: true, shadow: true, mode: 'open', parent: 'HTML', styles: 1 });
+  });
+
+  await fakeCapture(page);
+  const up = await center(page, '[data-testid=upgrade]');
+  const price = await center(page, '.price');
+  const p1 = { x: up.x - 30, y: up.y - 4 };
+  const p2 = { x: Math.round(price.box.x + 20), y: price.y };
+
+  await test.step('point 1 on the upgrade button: note + pasted image + tab capture', async () => {
+    await page.keyboard.press('c');
+    await expect(ui(page, '.tb[data-action=point]')).toHaveAttribute('aria-pressed', 'true');
+    await page.mouse.click(p1.x, p1.y);
+    await writeNote(page, 'Make "Upgrade to Team" the obvious primary action; it competes with Compare plans.');
+    await pasteImage(page);
+    await waitThumbs(page, 1);
+    await ui(page, '.pop .act').filter({ hasText: 'Capture' }).click();
+    await waitThumbs(page, 2);
+    await save(page);
+  });
+
+  await test.step('point 2 on the price: note + dropped image', async () => {
+    await page.mouse.click(p2.x, p2.y);
+    await writeNote(page, 'Price is too heavy, drop it to 32px and align the "/ month" baseline.');
+    await dropImage(page);
+    await waitThumbs(page, 1);
+    await save(page);
+  });
+
+  const stats = (await page.locator('.stats').boundingBox());
+  const area = { x: Math.round(stats.x - 8), y: Math.round(stats.y - 8), w: Math.round(stats.width + 16), h: Math.round(stats.height + 16) };
+  await test.step('area drag around the stats row', async () => {
+    await page.mouse.move(area.x, area.y);
+    await page.mouse.down();
+    await page.mouse.move(area.x + area.w / 2, area.y + area.h / 2, { steps: 6 });
+    await page.mouse.move(area.x + area.w, area.y + area.h, { steps: 6 });
+    await page.mouse.up();
+    await writeNote(page, 'These stats need more breathing room and a quieter label colour.');
+    await save(page);
+    await page.keyboard.press('Escape');
+    await expect(ui(page, '.tb[data-action=point]')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  await test.step('record a clip on the area note (fake stream, cropped)', async () => {
+    await ui(page, '.pin').filter({ hasText: /^3$/ }).click();
+    await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
+    await ui(page, '.pop .act').filter({ hasText: 'Record' }).click();
+    await expect(ui(page, '.toolbar')).toHaveAttribute('data-recording', '');
+    await page.waitForTimeout(1500);
+    await ui(page, '.recbar button').click();
+    await waitThumbs(page, 1);
+    await save(page);
+  });
+
+  await test.step('element pick (multi-select with Shift) on the nav', async () => {
+    await page.keyboard.press('s');
+    // Catcher covers the page in pick mode, so click by coordinates (as a user would).
+    const a0 = await page.locator('.nav ul a').nth(0).boundingBox();
+    const a2 = await page.locator('.nav ul a').nth(2).boundingBox();
+    await page.keyboard.down('Shift');
+    await page.mouse.click(a0.x + a0.width / 2, a0.y + a0.height / 2);
+    await page.keyboard.up('Shift');
+    await page.mouse.click(a2.x + a2.width / 2, a2.y + a2.height / 2);
+    await writeNote(page, 'Nav items need a visible focus ring and more horizontal padding.');
+    await save(page);
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('annotated screenshot from the list panel', async () => {
+    await page.keyboard.press('l');
+    await expect(ui(page, '.panel[aria-label=Annotations]')).toHaveAttribute('data-open', '');
+    await expect(ui(page, '.panel .item')).toHaveCount(4);
+    await ui(page, '.panel-foot .btn').filter({ hasText: 'Screenshot' }).click();
+    await page.waitForFunction(() => !!window.__dialNotes.batch().screenshot);
+  });
+
+  await test.step('IndexedDB holds the draft batch and every blob; reload restores pins', async () => {
+    await page.evaluate(() => window.__dialNotes.instance.flush());
+    const idb = await idbSummary(page);
+    log('IndexedDB:', JSON.stringify({ batches: idb.batches, blobs: idb.blobs }));
+    const draft = idb.batches.find((b) => b.status === 'draft');
+    expect(draft).toMatchObject({ n: 4, atts: 4, screenshot: true });
+    expect(idb.blobs.length).toBe(5);
+    expect(idb.blobs.map((b) => b.type).sort()).toEqual(['image/jpeg', 'image/png', 'image/png', 'image/png', 'video/webm']);
+    await page.reload();
+    await ready(page);
+    await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(4);
+  });
+
+  let md = '';
+  await test.step('target 1: Copy for chat (text/plain + text/html with inline images)', async () => {
+    await ui(page, '.send .go').click();
+    const text = await toastText(page, 'for chat');
+    log('toast:', text);
+    const clip = await clipboard(page);
+    md = clip['text/plain'];
+    expect(Object.keys(clip).sort()).toEqual(['text/html', 'text/plain']);
+    for (const s of [
+      'Route: `/demo/`',
+      'Viewport: 1280×800',
+      `Where: page (${p1.x}, ${p1.y}) · viewport (${p1.x}, ${p1.y})`,
+      'Selector: `button[data-testid="upgrade"]`',
+      'Make "Upgrade to Team" the obvious primary action',
+      `Where: page (${p2.x}, ${p2.y})`,
+      'Price is too heavy',
+      `Where: page x=${area.x} y=${area.y} w=${area.w} h=${area.h}`,
+      '`div.stats`',
+      'These stats need more breathing room',
+      'Nav items need a visible focus ring',
+      'Selector: `nav[data-testid="top-nav"] > ul > li:nth-of-type(1) > a`',
+      'Text: "Overview"',
+      'Text: "Billing"',
+      'attachments/01-a.png',
+      'attachments/01-b.png',
+      'attachments/02-a.jpg',
+      'attachments/03-a.webm',
+      'attachments/annotated-screenshot.png',
+    ])
+      expect(md, s).toContain(s);
+    const imgs = (clip['text/html'].match(/<img src="data:image\/(png|jpeg);base64,/g) || []).length;
+    log(`html flavour: ${clip['text/html'].length} chars, ${imgs} inline images`);
+    expect(imgs).toBe(4);
+    expect(await page.evaluate(() => window.__dialNotes.history().length)).toBe(1);
+    expect(await page.evaluate(() => window.__dialNotes.batch().annotations.length)).toBe(0);
+    await keepEditing(page);
+  });
+
+  await test.step('target 5: Export .zip (E) is a valid archive', async () => {
+    const dl = page.waitForEvent('download');
+    await page.keyboard.press('e');
+    const download = await dl;
+    const zipPath = join(OUT, download.suggestedFilename());
+    await download.saveAs(zipPath);
+    const listing = execFileSync('unzip', ['-l', zipPath], { encoding: 'utf8' });
+    log('unzip -l:\n' + listing.split('\n').map((l) => '      ' + l).join('\n'));
+    for (const n of ['notes.md', 'batch.json', 'attachments/01-a.png', 'attachments/01-b.png', 'attachments/02-a.jpg', 'attachments/03-a.webm', 'attachments/annotated-screenshot.png']) expect(listing).toContain(n);
+    execFileSync('unzip', ['-tq', zipPath]); // CRC check; throws on corruption
+    const notes = execFileSync('unzip', ['-p', zipPath, 'notes.md'], { encoding: 'utf8' });
+    expect(notes).toContain('These stats need more breathing room');
+    await keepEditing(page);
+  });
+
+  await test.step('target 4: Copy image (annotated screenshot as PNG, keeps the batch)', async () => {
+    await ui(page, '.send .more').click();
+    await ui(page, '.mi[data-target=image]').click();
+    await toastText(page, 'Copied image');
+    const clip = await clipboard(page);
+    log('image clipboard:', JSON.stringify(clip));
+    expect(clip['image/png'].size).toBeGreaterThan(1000);
+    expect(await page.evaluate(() => window.__dialNotes.batch().annotations.length)).toBe(4);
+  });
+
+  await test.step('target 2: Copy with file paths (companion saves to the inbox)', async () => {
+    await ui(page, '.send .more').click();
+    await expect(ui(page, '.mi[data-target=paths]')).toBeEnabled();
+    await ui(page, '.mi[data-target=paths]').click();
+    log('toast:', await toastText(page, 'copied paths'));
+    const clip = await clipboard(page);
+    const text = clip['text/plain'];
+    const paths = [...text.matchAll(/`(\/[^`]+\/attachments\/[\w.-]+)`/g)].map((m) => m[1]);
+    log('absolute attachment paths:', paths.length);
+    expect(paths.length).toBeGreaterThanOrEqual(5);
+    for (const p of paths) expect(existsSync(p), p).toBe(true);
+    const dir = dirname(dirname(paths[0]));
+    expect(dir.startsWith(join(TEST_HOME, 'inbox'))).toBe(true);
+    for (const f of ['notes.md', 'batch.json']) expect(existsSync(join(dir, f))).toBe(true);
+    const notes = readFileSync(join(dir, 'notes.md'), 'utf8');
+    // notes.md on disk uses relative paths that resolve from its folder
+    for (const m of notes.matchAll(/`(attachments\/[\w.-]+)`/g)) expect(existsSync(join(dir, m[1])), m[1]).toBe(true);
+    log('inbox dir:', dir);
+    await keepEditing(page);
+  });
+
+  await test.step('target 3: Copy files (macOS pasteboard file URLs, read back)', async () => {
+    test.skip(platform() !== 'darwin', 'macOS only');
+    let before = null;
+    try {
+      before = execFileSync('pbpaste', { encoding: 'utf8' });
+    } catch {}
+    try {
+      await ui(page, '.send .more').click();
+      await ui(page, '.mi[data-target=files]').click();
+      log('toast:', await toastText(page, 'to the pasteboard'));
+      const result = await page.evaluate(() => window.__dialNotes.lastResult);
+      expect(result.target).toBe('files');
+      // Independent read-back from Node, not from the companion.
+      const read = execFileSync(
+        'osascript',
+        ['-l', 'JavaScript', '-e', `ObjC.import('AppKit'); const r = $.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($.NSArray.arrayWithObject($.NSURL), $.NSDictionary.dictionary); const o = []; for (let i = 0; i < r.count; i++) o.push(ObjC.unwrap(r.objectAtIndex(i).path)); JSON.stringify(o)`],
+        { encoding: 'utf8' },
+      );
+      const files = JSON.parse(read);
+      log('pasteboard file URLs:', files.map((f) => f.replace(TEST_HOME, '$TEST_HOME')).join(', '));
+      expect(files[0].endsWith('/notes.md')).toBe(true);
+      expect(files.length).toBe(6);
+      for (const f of files) expect(statSync(f).size).toBeGreaterThan(0);
+    } finally {
+      if (before != null) execFileSync('pbcopy', { input: before }); // restore the user's text clipboard
+    }
+  });
+
+  await test.step('history keeps the copied batch; empty batch asks before copying', async () => {
+    await page.keyboard.press('l');
+    await ui(page, '.tabs button').filter({ hasText: 'History' }).click();
+    await expect(ui(page, '.panel .item')).toHaveCount(1);
+    log('history item:', (await ui(page, '.panel .item').first().innerText()).replace(/\s+/g, ' '));
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => {
+      window.__dialNotes.instance.ui.target = 'chat';
+      window.__dialNotes.instance.renderGo();
+    });
+    await ui(page, '.send .go').click();
+    expect(await toastText(page, 'This batch is empty.')).toContain('Copy anyway');
+  });
+
+  await context.close();
+  expect(errors, errors.join('\n')).toEqual([]);
+  // Keep the exact copied Markdown for the report / README.
+  await (await import('node:fs/promises')).writeFile(join(OUT, 'copied-for-chat.md'), md);
+});
+
+test('companion offline shows a clear error and Copy for chat still works', async ({ browser }) => {
+  const context = await browser.newContext();
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: COMPANION });
+  const page = await context.newPage();
+  await page.goto('/demo/');
+  await ready(page);
+  await page.evaluate(() => (window.__dialNotes.instance.companionUrl = 'http://127.0.0.1:9'));
+  await page.keyboard.press('c');
+  const t = await center(page, 'h1');
+  await page.mouse.click(t.x, t.y);
+  await writeNote(page, 'Heading is fine, just checking offline handling.');
+  await save(page);
+  await page.keyboard.press('Escape');
+  await ui(page, '.send .more').click();
+  await expect(ui(page, '.mi[data-target=paths]')).toBeDisabled();
+  await expect(ui(page, '.mi[data-target=paths] .d')).toHaveText('Companion offline · npm run serve');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    window.__dialNotes.instance.ui.target = 'paths';
+    window.__dialNotes.instance.renderGo();
+  });
+  await ui(page, '.send .go').click();
+  const msg = await toastText(page, 'Companion not running');
+  log('offline toast:', msg);
+  expect(msg).toContain('Companion not running at http://127.0.0.1:9');
+  expect(await page.evaluate(() => window.__dialNotes.batch().annotations.length)).toBe(1); // nothing archived
+  await page.evaluate(() => window.__dialNotes.copy('chat'));
+  expect((await clipboard(page))['text/plain']).toContain('Heading is fine');
+  await context.close();
+});
+
+test('bookmarklet injection into another localhost origin (CORS to companion)', async ({ browser, request }) => {
+  // A separate "app" server on another port, serving the demo WITHOUT the script tag.
+  const html = (await readFile(new URL('../demo/index.html', import.meta.url), 'utf8')).replace(/<script src="\/dial-notes\.js"[^>]*><\/script>/, '');
+  expect(html).not.toContain('dial-notes.js');
+  const app = http.createServer((req, res) => res.writeHead(200, { 'Content-Type': 'text/html' }).end(html));
+  await new Promise((r) => app.listen(4996, '127.0.0.1', r));
+  try {
+    const index = await (await request.get('/')).text();
+    const href = index.match(/<a class="bm" href="([^"]+)"/)[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+    expect(href.startsWith('javascript:')).toBe(true);
+    log('bookmarklet:', href);
+
+    const context = await browser.newContext();
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4996' });
+    const page = await context.newPage();
+    await page.goto('http://127.0.0.1:4996/');
+    expect(await page.evaluate(() => !!window.__dialNotes)).toBe(false);
+    await page.evaluate(href.slice('javascript:'.length)); // same code a bookmark click runs
+    await ready(page);
+    expect(await page.evaluate(() => !!document.querySelector('dial-notes').shadowRoot)).toBe(true);
+    expect(await page.evaluate(() => window.__dialNotes.instance.companionUrl)).toBe(COMPANION);
+
+    await page.keyboard.press('c');
+    const b = await center(page, '[data-testid=upgrade]');
+    await page.mouse.click(b.x, b.y);
+    await writeNote(page, 'Injected via bookmarklet.');
+    await save(page);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.__dialNotes.copy('paths')); // cross-origin multipart POST
+    const res = await page.evaluate(() => window.__dialNotes.lastResult);
+    log('cross-origin save:', JSON.stringify(res));
+    expect(res.target).toBe('paths');
+    expect(existsSync(join(res.detail, 'notes.md'))).toBe(true);
+    expect((await clipboard(page))['text/plain']).toContain('Injected via bookmarklet.');
+
+    // Clicking the bookmark again toggles instead of mounting twice.
+    await page.evaluate(href.slice('javascript:'.length));
+    expect(await page.evaluate(() => document.querySelectorAll('dial-notes').length)).toBe(1);
+    await expect(ui(page, '.toolbar')).toHaveAttribute('data-collapsed', '');
+    await context.close();
+  } finally {
+    app.close();
+  }
+});
+
+test('companion rejects non-localhost origins', async ({ request }) => {
+  const bad = await request.post('/api/save', { headers: { Origin: 'https://evil.example' }, multipart: { batch: '{"annotations":[]}' } });
+  expect(bad.status()).toBe(403);
+  const ok = await request.get('/api/health', { headers: { Origin: 'http://localhost:3000' } });
+  expect(ok.headers()['access-control-allow-origin']).toBe('http://localhost:3000');
+  log('evil origin ->', bad.status(), '| localhost:3000 ACAO ->', ok.headers()['access-control-allow-origin']);
+});

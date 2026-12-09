@@ -1,0 +1,28 @@
+{
+  "name": "dial-notes",
+  "version": "0.2.0",
+  "description": "Point at UI, describe it, attach images, copy one batch for an LLM. Drop-in overlay + optional local companion.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "main": "dist/dial-notes.js",
+  "bin": {
+    "dial-notes": "bin/dial-notes.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --watch",
+    "serve": "node bin/dial-notes.mjs serve",
+    "test": "node scripts/build.mjs && playwright test",
+    "test:e2e": "node scripts/build.mjs && playwright test tests/e2e.spec.mjs",
+    "test:leak": "node scripts/build.mjs && playwright test tests/leak.spec.mjs",
+    "screenshots": "node scripts/build.mjs && playwright test tests/screenshots.spec.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "esbuild": "^0.28.2"
+  }
+}
