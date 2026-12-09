@@ -57,7 +57,7 @@ If you self-host the file (e.g. `public/dial-notes.js`), add `data-companion="ht
 | Point | Press **C** (or the pin button). **Click** drops a numbered pin at that exact pixel. **Drag** draws a rectangle. |
 | Pick elements | Press **S**. Hover shows a box-model highlight and a selector chip. **Click** picks, **Shift/Alt-click** multi-selects, then click or **Enter** to write the note. **Arrow keys** walk the DOM (↑ parent, ↓ child, ←/→ siblings). |
 | Describe | Type in the note popover. **⌘V** pastes images or videos, or drag-drop them, or use **Attach**. |
-| Capture | **Capture** grabs a PNG of the spot (Chromium, `getDisplayMedia` with `preferCurrentTab`, cropped to the pin, area or element). **Record** records a webm clip (≤30s, cropped for areas and elements, full tab for points). **Pins in capture: On/Off** decides whether the numbered pins appear in the image. |
+| Capture | **Capture** grabs a PNG of the spot (Chromium, `getDisplayMedia` with `preferCurrentTab`, cropped to the pin, area or element). **Record** records a webm clip (≤30s, cropped for areas and elements, full tab for points). Captures always include the numbered pins and area outlines; the toolbar and popovers are hidden from the frame. |
 | Annotated screenshot | List panel → **Screenshot** captures the whole viewport with every pin and area mark. |
 | Copy | The split button in the toolbar. The main part runs the chosen target, ▾ picks another one. **⌘⇧C** (or **⇧C**) runs it from the keyboard. |
 

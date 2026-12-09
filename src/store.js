@@ -60,9 +60,10 @@ export const deleteBlobs = (ids) =>
   });
 
 export function loadUI() {
-  const base = { corner: 'br', collapsed: false, target: 'chat', capturePins: true };
+  const base = { corner: 'br', collapsed: false, target: 'chat' };
   try {
-    return { ...base, ...JSON.parse(localStorage.getItem(`${NS}:ui`) || '{}') };
+    const { capturePins, ...saved } = JSON.parse(localStorage.getItem(`${NS}:ui`) || '{}'); // drop the retired setting
+    return { ...base, ...saved };
   } catch {
     return base;
   }

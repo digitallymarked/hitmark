@@ -31,6 +31,30 @@ export async function fakeCapture(page) {
   });
 }
 
+// Record what the overlay shows while a capture/recording is in progress (the frame the tab
+// share sees): visible pins, area/element marks, and whether any of our chrome leaks in.
+export async function watchCapture(page) {
+  await page.evaluate(() => {
+    const root = document.querySelector('dial-notes').shadowRoot.querySelector('.root');
+    const vis = (el) => !!el && getComputedStyle(el).visibility === 'visible';
+    const all = (sel) => [...root.querySelectorAll(sel)];
+    window.__capSnaps = [];
+    new MutationObserver(() => {
+      const mode = root.hasAttribute('data-capturing') ? 'capture' : root.hasAttribute('data-recording') ? 'record' : null;
+      if (!mode) return;
+      window.__capSnaps.push({
+        mode,
+        pins: all('.pins .pin').filter(vis).length,
+        marks: all('.marks .outline').filter(vis).length,
+        toolbar: vis(root.querySelector('.toolbar')),
+        pop: vis(root.querySelector('.pop')),
+        panel: all('.panel').some(vis),
+      });
+    }).observe(root, { attributes: true, attributeFilter: ['data-capturing', 'data-recording'] });
+  });
+}
+export const captureSnaps = (page) => page.evaluate(() => window.__capSnaps.splice(0));
+
 // Build a PNG in the page and paste it into the open note (a real ClipboardEvent with files).
 export async function pasteImage(page, { w = 160, h = 100, name = 'pasted.png' } = {}) {
   await page.evaluate(

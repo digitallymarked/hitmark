@@ -8,7 +8,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { platform } from 'node:os';
-import { ui, ready, fakeCapture, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastText, idbSummary } from './helpers.mjs';
+import { ui, ready, fakeCapture, watchCapture, captureSnaps, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastText, idbSummary } from './helpers.mjs';
 
 const COMPANION = 'http://127.0.0.1:4997';
 const TEST_HOME = process.env.DIAL_NOTES_TEST_HOME;
@@ -26,6 +26,12 @@ test('script tag: point, area and element notes with attachments; copy targets 1
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // A stale "Pins in capture: Off" from an older build must not hide pins any more.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('seeded-ui')) return;
+    sessionStorage.setItem('seeded-ui', '1');
+    localStorage.setItem('dial-notes:v2:ui', JSON.stringify({ capturePins: false }));
+  });
   await page.goto('/demo/');
   await ready(page);
 
@@ -39,6 +45,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
   });
 
   await fakeCapture(page);
+  await watchCapture(page);
   const up = await center(page, '[data-testid=upgrade]');
   const price = await center(page, '.price');
   const p1 = { x: up.x - 30, y: up.y - 4 };
@@ -51,8 +58,16 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await writeNote(page, 'Make "Upgrade to Team" the obvious primary action; it competes with Compare plans.');
     await pasteImage(page);
     await waitThumbs(page, 1);
+    await test.step('no "Pins in capture" control: pins are always captured', async () => {
+      await expect(ui(page, '.pop [role=radiogroup]')).toHaveCount(0);
+      await expect(ui(page, '[aria-label="Pins in capture"]')).toHaveCount(0);
+      await expect(ui(page, '.pop')).not.toContainText(/pins in capture/i);
+    });
     await ui(page, '.pop .act').filter({ hasText: 'Capture' }).click();
     await waitThumbs(page, 2);
+    const snaps = await captureSnaps(page);
+    log('capture frame:', JSON.stringify(snaps));
+    expect(snaps[0]).toMatchObject({ mode: 'capture', pins: 1, toolbar: false, pop: false, panel: false });
     await save(page);
   });
 
@@ -84,6 +99,9 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await ui(page, '.pop .act').filter({ hasText: 'Record' }).click();
     await expect(ui(page, '.toolbar')).toHaveAttribute('data-recording', '');
     await page.waitForTimeout(1500);
+    const snaps = await captureSnaps(page);
+    log('record frame:', JSON.stringify(snaps));
+    expect(snaps[0]).toMatchObject({ mode: 'record', pins: 3, marks: 1, pop: false });
     await ui(page, '.recbar button').click();
     await waitThumbs(page, 1);
     await save(page);
@@ -109,6 +127,10 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await expect(ui(page, '.panel .item')).toHaveCount(4);
     await ui(page, '.panel-foot .btn').filter({ hasText: 'Screenshot' }).click();
     await page.waitForFunction(() => !!window.__dialNotes.batch().screenshot);
+    // All four pins plus the area outline and the element note's box are in the frame; chrome is not.
+    const snaps = await captureSnaps(page);
+    log('screenshot frame:', JSON.stringify(snaps));
+    expect(snaps[0]).toMatchObject({ mode: 'capture', pins: 4, marks: 2, toolbar: false, pop: false, panel: false });
   });
 
   await test.step('IndexedDB holds the draft batch and every blob; reload restores pins', async () => {

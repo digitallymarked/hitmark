@@ -156,16 +156,13 @@ kbd {
   transition: opacity 150ms ease, transform 300ms var(--spring), visibility 0s;
 }
 
-/* Capture: hide our chrome from the frame; optionally keep pins + marks. */
+/* Capture: hide our chrome from the frame; pins + marks always stay in. */
 .root[data-capturing] .toolbar, .root[data-capturing] .float, .root[data-capturing] .tip,
 .root[data-capturing] .chip, .root[data-capturing] .hl, .root[data-capturing] .drawing,
 .root[data-capturing] .outline:not([data-mark]) { visibility: hidden !important; transition: none !important; }
-.root[data-capturing]:not([data-capture-pins]) .pins,
-.root[data-capturing]:not([data-capture-pins]) .marks { visibility: hidden !important; }
-.root[data-capturing][data-capture-pins] .outline[data-mark] { visibility: visible !important; }
+.root[data-capturing] .outline[data-mark] { visibility: visible !important; }
 .root[data-capturing] .pin > span { animation: none !important; }
-.root[data-recording][data-hide-pins] .pins, .root[data-recording][data-hide-pins] .marks { visibility: hidden !important; }
-.root[data-recording] .chip, .root[data-recording] .hl, .root[data-recording] .pop, .root[data-recording] .tip { visibility: hidden !important; }
+.root[data-recording] .chip, .root[data-recording] .hl, .root[data-recording] .pop, .root[data-recording] .tip { visibility: hidden !important; transition: none !important; }
 
 /* ---------- Toolbar ---------- */
 .toolbar {
@@ -343,10 +340,6 @@ kbd {
 }
 .row > .l { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row > .v { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
-.seg { display: flex; gap: 2px; padding: 2px; margin: 0 -2px 0 0; }
-.seg button { height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12px; color: var(--fg2); transition: background-color 120ms ease, color 120ms ease; }
-.seg button[aria-checked="true"] { background: var(--row-on); color: var(--fg); }
-.seg button:focus-visible { box-shadow: var(--ring); }
 .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .act {
   height: 32px; border-radius: 8px; background: var(--row); color: var(--fg); font-size: 12px; font-weight: 500;

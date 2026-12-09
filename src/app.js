@@ -101,10 +101,6 @@ export class DialNotes {
     this.actCapture = h('button', { class: 'act', type: 'button', title: 'Grab a PNG of this spot from the tab' }, icon('camera'), 'Capture');
     this.actRecord = h('button', { class: 'act', type: 'button', title: 'Record a short clip (max 30s)' }, icon('video'), h('span', null, 'Record'));
     this.actAttach = h('button', { class: 'act', type: 'button', title: 'Attach images or videos' }, icon('clip'), 'Attach');
-    this.pinsSeg = this.segmented('Pins in capture', ['Off', 'On'], this.ui.capturePins ? 1 : 0, (i) => {
-      this.ui.capturePins = i === 1;
-      saveUI(this.ui);
-    });
     this.popDelete = h('button', { class: 'btn danger', type: 'button' }, icon('trash'), 'Delete');
     this.popResolve = h('button', { class: 'btn', type: 'button', title: 'Mark as done (R on a focused pin)' }, icon('check'), 'Resolve');
     this.popSave = h('button', { class: 'btn primary', type: 'button' }, 'Save', h('kbd', null, `${modKey}↵`));
@@ -121,7 +117,6 @@ export class DialNotes {
       this.popDrop,
       this.popThumbs,
       h('div', { class: 'actions' }, this.actCapture, this.actRecord, this.actAttach),
-      this.pinsSeg.el,
       h('div', { class: 'pop-foot' }, this.popDelete, this.popResolve, h('span', { class: 'grow' }), this.popSave),
     );
 
@@ -203,29 +198,6 @@ export class DialNotes {
     if (this.ui.collapsed) this.toolbar.setAttribute('data-collapsed', '');
     this.renderGo();
     (document.documentElement || document.body).appendChild(host);
-  }
-
-  segmented(label, options, index, onChange) {
-    const buttons = options.map((o, i) =>
-      h('button', { type: 'button', role: 'radio', 'aria-checked': String(i === index), tabindex: i === index ? '0' : '-1' }, o),
-    );
-    const seg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label }, buttons);
-    const set = (i, focus) => {
-      buttons.forEach((b, j) => {
-        b.setAttribute('aria-checked', String(i === j));
-        b.tabIndex = i === j ? 0 : -1;
-      });
-      if (focus) buttons[i].focus();
-      onChange(i);
-    };
-    buttons.forEach((b, i) => b.addEventListener('click', () => set(i)));
-    seg.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      e.preventDefault();
-      const i = buttons.findIndex((b) => b.getAttribute('aria-checked') === 'true');
-      set((i + (e.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length, true);
-    });
-    return { el: h('div', { class: 'row' }, h('span', { class: 'l' }, label), seg), set };
   }
 
   // ================================================================ Events
@@ -1129,10 +1101,10 @@ export class DialNotes {
     return { x, y, w: Math.min(r.w - (x - r.x), innerWidth - x), h: Math.min(r.h - (y - r.y), innerHeight - y) };
   }
 
-  captureAttrs(on, forcePins) {
+  // Captures always include pins and marks; only our chrome is hidden (see css.js).
+  captureAttrs(on) {
     this.root.toggleAttribute('data-capturing', on);
-    this.root.toggleAttribute('data-capture-pins', on && (forcePins || this.ui.capturePins));
-    this.forceMarks = on && (forcePins || this.ui.capturePins);
+    this.forceMarks = on;
     this.layout();
   }
 
@@ -1159,7 +1131,7 @@ export class DialNotes {
   async captureScreenshot() {
     this.togglePanel(null);
     try {
-      const res = await grabFrame({ region: null, hide: () => this.captureAttrs(true, true), show: () => this.captureAttrs(false) });
+      const res = await grabFrame({ region: null, hide: () => this.captureAttrs(true), show: () => this.captureAttrs(false) });
       const old = this.batch.screenshot;
       const att = { id: uid(), type: 'image/png', size: res.blob.size, width: res.width, height: res.height, source: 'screenshot' };
       await putBlob(att.id, res.blob);
@@ -1180,7 +1152,6 @@ export class DialNotes {
       const res = await rec.stop();
       this.toolbar.removeAttribute('data-recording');
       this.root.removeAttribute('data-recording');
-      this.root.removeAttribute('data-hide-pins');
       this.placeToolbar();
       this.actRecord.removeAttribute('data-recording');
       this.actRecord.lastChild.textContent = 'Record';
@@ -1195,7 +1166,6 @@ export class DialNotes {
       const region = ann.kind === 'point' ? null : this.regionFor(ann);
       this.pop.removeAttribute('data-open');
       this.root.setAttribute('data-recording', '');
-      this.root.toggleAttribute('data-hide-pins', !this.ui.capturePins);
       this.toolbar.setAttribute('data-recording', '');
       this.placeToolbar();
       const rec = await startRecording({
@@ -1766,7 +1736,7 @@ export class DialNotes {
   }
 
   drawOutlines() {
-    // Persistent marks: area rectangles (and element boxes while capturing with pins).
+    // Persistent marks: area rectangles (and element boxes while capturing).
     const marks = [];
     for (const a of this.batch.annotations.concat(this.active?.ann.draft ? [this.active.ann] : [])) {
       if (a.resolved || a.detached) continue;

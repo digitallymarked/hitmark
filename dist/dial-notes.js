@@ -153,16 +153,13 @@ kbd {
   transition: opacity 150ms ease, transform 300ms var(--spring), visibility 0s;
 }
 
-/* Capture: hide our chrome from the frame; optionally keep pins + marks. */
+/* Capture: hide our chrome from the frame; pins + marks always stay in. */
 .root[data-capturing] .toolbar, .root[data-capturing] .float, .root[data-capturing] .tip,
 .root[data-capturing] .chip, .root[data-capturing] .hl, .root[data-capturing] .drawing,
 .root[data-capturing] .outline:not([data-mark]) { visibility: hidden !important; transition: none !important; }
-.root[data-capturing]:not([data-capture-pins]) .pins,
-.root[data-capturing]:not([data-capture-pins]) .marks { visibility: hidden !important; }
-.root[data-capturing][data-capture-pins] .outline[data-mark] { visibility: visible !important; }
+.root[data-capturing] .outline[data-mark] { visibility: visible !important; }
 .root[data-capturing] .pin > span { animation: none !important; }
-.root[data-recording][data-hide-pins] .pins, .root[data-recording][data-hide-pins] .marks { visibility: hidden !important; }
-.root[data-recording] .chip, .root[data-recording] .hl, .root[data-recording] .pop, .root[data-recording] .tip { visibility: hidden !important; }
+.root[data-recording] .chip, .root[data-recording] .hl, .root[data-recording] .pop, .root[data-recording] .tip { visibility: hidden !important; transition: none !important; }
 
 /* ---------- Toolbar ---------- */
 .toolbar {
@@ -340,10 +337,6 @@ kbd {
 }
 .row > .l { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row > .v { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
-.seg { display: flex; gap: 2px; padding: 2px; margin: 0 -2px 0 0; }
-.seg button { height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12px; color: var(--fg2); transition: background-color 120ms ease, color 120ms ease; }
-.seg button[aria-checked="true"] { background: var(--row-on); color: var(--fg); }
-.seg button:focus-visible { box-shadow: var(--ring); }
 .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .act {
   height: 32px; border-radius: 8px; background: var(--row); color: var(--fg); font-size: 12px; font-weight: 500;
@@ -1143,9 +1136,10 @@ kbd {
     for (const id of ids) s.delete(id);
   });
   function loadUI() {
-    const base = { corner: "br", collapsed: false, target: "chat", capturePins: true };
+    const base = { corner: "br", collapsed: false, target: "chat" };
     try {
-      return { ...base, ...JSON.parse(localStorage.getItem(`${NS}:ui`) || "{}") };
+      const { capturePins, ...saved } = JSON.parse(localStorage.getItem(`${NS}:ui`) || "{}");
+      return { ...base, ...saved };
     } catch {
       return base;
     }
@@ -1585,10 +1579,6 @@ kbd {
       this.actCapture = h("button", { class: "act", type: "button", title: "Grab a PNG of this spot from the tab" }, icon("camera"), "Capture");
       this.actRecord = h("button", { class: "act", type: "button", title: "Record a short clip (max 30s)" }, icon("video"), h("span", null, "Record"));
       this.actAttach = h("button", { class: "act", type: "button", title: "Attach images or videos" }, icon("clip"), "Attach");
-      this.pinsSeg = this.segmented("Pins in capture", ["Off", "On"], this.ui.capturePins ? 1 : 0, (i) => {
-        this.ui.capturePins = i === 1;
-        saveUI(this.ui);
-      });
       this.popDelete = h("button", { class: "btn danger", type: "button" }, icon("trash"), "Delete");
       this.popResolve = h("button", { class: "btn", type: "button", title: "Mark as done (R on a focused pin)" }, icon("check"), "Resolve");
       this.popSave = h("button", { class: "btn primary", type: "button" }, "Save", h("kbd", null, `${modKey}\u21B5`));
@@ -1605,7 +1595,6 @@ kbd {
         this.popDrop,
         this.popThumbs,
         h("div", { class: "actions" }, this.actCapture, this.actRecord, this.actAttach),
-        this.pinsSeg.el,
         h("div", { class: "pop-foot" }, this.popDelete, this.popResolve, h("span", { class: "grow" }), this.popSave)
       );
       this.lCount = h("span");
@@ -1694,28 +1683,6 @@ kbd {
       if (this.ui.collapsed) this.toolbar.setAttribute("data-collapsed", "");
       this.renderGo();
       (document.documentElement || document.body).appendChild(host);
-    }
-    segmented(label, options, index, onChange) {
-      const buttons = options.map(
-        (o, i) => h("button", { type: "button", role: "radio", "aria-checked": String(i === index), tabindex: i === index ? "0" : "-1" }, o)
-      );
-      const seg = h("div", { class: "seg", role: "radiogroup", "aria-label": label }, buttons);
-      const set = (i, focus) => {
-        buttons.forEach((b, j) => {
-          b.setAttribute("aria-checked", String(i === j));
-          b.tabIndex = i === j ? 0 : -1;
-        });
-        if (focus) buttons[i].focus();
-        onChange(i);
-      };
-      buttons.forEach((b, i) => b.addEventListener("click", () => set(i)));
-      seg.addEventListener("keydown", (e) => {
-        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-        e.preventDefault();
-        const i = buttons.findIndex((b) => b.getAttribute("aria-checked") === "true");
-        set((i + (e.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length, true);
-      });
-      return { el: h("div", { class: "row" }, h("span", { class: "l" }, label), seg), set };
     }
     // ================================================================ Events
     bind() {
@@ -2551,10 +2518,10 @@ kbd {
       const y = clamp(r.y, 0, innerHeight - 1);
       return { x, y, w: Math.min(r.w - (x - r.x), innerWidth - x), h: Math.min(r.h - (y - r.y), innerHeight - y) };
     }
-    captureAttrs(on, forcePins) {
+    // Captures always include pins and marks; only our chrome is hidden (see css.js).
+    captureAttrs(on) {
       this.root.toggleAttribute("data-capturing", on);
-      this.root.toggleAttribute("data-capture-pins", on && (forcePins || this.ui.capturePins));
-      this.forceMarks = on && (forcePins || this.ui.capturePins);
+      this.forceMarks = on;
       this.layout();
     }
     async captureFor(ann) {
@@ -2578,7 +2545,7 @@ kbd {
     async captureScreenshot() {
       this.togglePanel(null);
       try {
-        const res = await grabFrame({ region: null, hide: () => this.captureAttrs(true, true), show: () => this.captureAttrs(false) });
+        const res = await grabFrame({ region: null, hide: () => this.captureAttrs(true), show: () => this.captureAttrs(false) });
         const old = this.batch.screenshot;
         const att = { id: uid(), type: "image/png", size: res.blob.size, width: res.width, height: res.height, source: "screenshot" };
         await putBlob(att.id, res.blob);
@@ -2598,7 +2565,6 @@ kbd {
         const res = await rec.stop();
         this.toolbar.removeAttribute("data-recording");
         this.root.removeAttribute("data-recording");
-        this.root.removeAttribute("data-hide-pins");
         this.placeToolbar();
         this.actRecord.removeAttribute("data-recording");
         this.actRecord.lastChild.textContent = "Record";
@@ -2613,7 +2579,6 @@ kbd {
         const region = ann.kind === "point" ? null : this.regionFor(ann);
         this.pop.removeAttribute("data-open");
         this.root.setAttribute("data-recording", "");
-        this.root.toggleAttribute("data-hide-pins", !this.ui.capturePins);
         this.toolbar.setAttribute("data-recording", "");
         this.placeToolbar();
         const rec = await startRecording({
