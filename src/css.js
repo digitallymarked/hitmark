@@ -83,6 +83,8 @@ export const css = /* css */ `
   --dn-changed: #d97706; /* "changed, check it" dot */
   --hl-content: rgba(229, 72, 77, 0.14);
   --hl-line: rgba(229, 72, 77, 0.9);
+  --edit-line: #737373; /* neutral: hovering/typing is chrome, not yet an annotation */
+  --edit-halo: rgba(115, 115, 115, 0.18);
   color-scheme: light;
 }
 
@@ -121,6 +123,8 @@ export const css = /* css */ `
     --dn-changed: #f5a524;
     --hl-content: rgba(255, 97, 102, 0.16);
     --hl-line: rgba(255, 97, 102, 0.9);
+    --edit-line: #a1a1a1;
+    --edit-halo: rgba(161, 161, 161, 0.22);
     color-scheme: dark;
   }
 }
@@ -157,24 +161,28 @@ kbd {
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .surface { background: var(--bg-raised); }
 }
-/* Floating surfaces stay mounted; data-open toggles them so motion is interruptible. */
+/* Floating surfaces stay mounted; data-open toggles them so motion is interruptible.
+   Position (translate) is never transitioned: it is set in the same frame the surface opens and on
+   every scroll/resize, so a surface can't travel from its last spot. Only opacity + scale animate,
+   scaling about --origin (the anchor). */
 .float {
   position: fixed; left: 0; top: 0;
   opacity: 0; visibility: hidden;
-  transform: translate(var(--x, 0px), var(--y, 0px)) scale(0.97);
+  translate: var(--x, 0px) var(--y, 0px);
+  scale: 0.97;
   transform-origin: var(--origin, bottom right);
-  transition: opacity 120ms ease, transform 160ms var(--ease-out), visibility 0s linear 160ms;
+  transition: opacity 120ms ease, scale 160ms var(--ease-out), visibility 0s linear 160ms;
 }
 .float:not([data-open]) { pointer-events: none; } /* a closing surface must not eat clicks during its fade */
 .float[data-open] {
   opacity: 1; visibility: visible;
-  transform: translate(var(--x, 0px), var(--y, 0px)) scale(1);
-  transition: opacity 150ms ease, transform 300ms var(--spring), visibility 0s;
+  scale: 1;
+  transition: opacity 150ms ease, scale 300ms var(--spring), visibility 0s;
 }
 
 /* Capture: hide our chrome from the frame; pins + marks always stay in. */
 .root[data-capturing] .toolbar, .root[data-capturing] .float, .root[data-capturing] .tip,
-.root[data-capturing] .chip, .root[data-capturing] .hl, .root[data-capturing] .drawing,
+.root[data-capturing] .chip, .root[data-capturing] .hl, .root[data-capturing] .drawing, .root[data-capturing] .ehl, .root[data-capturing] .ering,
 .root[data-capturing] .outline:not([data-mark]) { visibility: hidden !important; transition: none !important; }
 .root[data-capturing] .outline[data-mark] { visibility: visible !important; }
 .root[data-capturing] .pin > span { animation: none !important; }
@@ -308,6 +316,14 @@ kbd {
 .catcher { position: fixed; inset: 0; pointer-events: auto; cursor: crosshair; display: none; }
 .catcher[data-on] { display: block; }
 .catcher[data-mode="element"] { cursor: default; }
+.catcher[data-mode="text"] { cursor: text; }
+/* Edit text: neutral hover outline (chrome), neutral ring while typing, red marks once recorded. */
+.ehl, .ering, .emark { position: fixed; left: 0; top: 0; pointer-events: none; display: none; }
+.ehl[data-on], .ering[data-on] { display: block; }
+.ehl { border-radius: 4px; outline: 1.5px dashed var(--edit-line); }
+.ering { border-radius: 4px; box-shadow: 0 0 0 1.5px var(--edit-line), 0 0 0 4px var(--edit-halo); }
+.emarks .emark { display: block; background: var(--dn-annotation-faint); border-bottom: 1.5px dashed var(--dn-annotation); border-radius: 2px 2px 0 0; }
+.emarks .emark[data-active] { background: var(--dn-annotation-soft); border-bottom-style: solid; }
 .hl { position: fixed; left: 0; top: 0; pointer-events: none; display: none; }
 .hl[data-on] { display: block; }
 .hl .m, .hl .b, .hl .p, .hl .c { position: absolute; box-sizing: border-box; border-style: solid; }
@@ -471,6 +487,15 @@ kbd {
 .target b { font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .target span { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pop-foot { display: flex; align-items: center; gap: 4px; padding-top: 2px; }
+/* Text edit: before/after of the changed segment. Neutral, like a code diff in the chrome. */
+.pdiff { display: flex; flex-direction: column; gap: 1px; border-radius: 8px; overflow: hidden; font: 12px/17px var(--mono); }
+.pdiff:empty { display: none; }
+.pdiff .dl { display: flex; gap: 8px; padding: 5px 10px; background: var(--row); color: var(--fg); }
+.pdiff .dl .sg { flex: none; width: 8px; color: var(--fg3); }
+.pdiff .dl .tx { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 68px; overflow-y: auto; }
+.pdiff .del .tx { color: var(--fg2); text-decoration: line-through; text-decoration-color: var(--fg3); }
+.pdiff .dattr { padding: 3px 10px 5px; background: var(--row); color: var(--fg3); font: 11px/14px var(--font); }
+.item .meta .n.edit { font-family: var(--mono); font-size: 11px; line-height: 16px; -webkit-line-clamp: 2; }
 .pop-foot .grow { flex: 1; }
 .hint { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 0 2px; }
 
@@ -549,7 +574,7 @@ kbd {
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
-  .float, .float[data-open] { transform: translate(var(--x, 0px), var(--y, 0px)); }
+  .float, .float[data-open] { scale: 1; }
   .float { transition: opacity 120ms ease, visibility 0s linear 120ms; }
   .float[data-open] { transition: opacity 120ms ease, visibility 0s; }
   .toolbar[data-snapping] { transition: none; }

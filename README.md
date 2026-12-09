@@ -56,6 +56,7 @@ If you self-host the file (e.g. `public/dial-notes.js`), add `data-companion="ht
 | --- | --- |
 | Point | Press **C** (or the pin button). **Click** drops a numbered pin at that exact pixel. **Drag** draws a rectangle. |
 | Pick elements | Press **S**. Hover shows a box-model highlight and a selector chip. **Click** picks, **Shift/Alt-click** multi-selects, then click or **Enter** to write the note. **Arrow keys** walk the DOM (↑ parent, ↓ child, ←/→ siblings). |
+| Edit text | Press **T**. Hovering text shows a neutral outline and *Click to edit*. **Click** a word (it is selected), **drag** across text, or select text and press **Enter**; arrow keys + **Enter** work from the keyboard. The text becomes editable in place (`plaintext-only`, only that one text node, so child elements and markup are untouched; inputs edit their value or placeholder). **Enter** / **⌘↵** saves, **Esc** cancels, clicking outside saves; **⇧Enter** adds a line only where the element renders newlines. Links and buttons don't navigate or fire while you edit. A change becomes a **Text edit** note: red pin, the edited text keeps a dashed red underline, and the popover shows the before/after with **Revert** (undo available). Editing the same text again updates that note. Edits persist with the round and are re-applied on reload while the page still shows the *before* text; if it already shows the *after* text the note is flagged *Likely fixed, check it*; a framework re-render that resets it flags *Changed, check it*. The copy has a `diff` block, the exact changed segment and a hint to search the source for the *before* string. |
 | Describe | Type in the note popover. **⌘V** pastes images or videos, or drag-drop them, or use **Attach**. |
 | Capture | **Capture** grabs a PNG of the spot (Chromium, `getDisplayMedia` with `preferCurrentTab`, cropped to the pin, area or element). **Record** records a webm clip (≤30s, cropped for areas and elements, full tab for points). Captures always include the numbered pins and area outlines; the toolbar and popovers are hidden from the frame. |
 | Annotated screenshot | List panel → **Screenshot** captures the whole viewport with every pin and area mark. |
@@ -81,6 +82,7 @@ Pins re-anchor to the element under them, so they follow scroll, resize and layo
 | ⌥D | Show / collapse the toolbar. It folds into a 36px circle at its corner (also: click the circle, or the – button). A red count on the circle means the round still has unresolved notes. Drag the circle to move it. |
 | C (or P) | Point / area mode |
 | S (or V) | Element pick mode |
+| T | Edit text mode: click text (or drag across it, or select it and press Enter; arrow keys + Enter from the keyboard) to edit it in place. Enter / ⌘↵ saves it as a **Text edit** note, Esc cancels, clicking outside saves. |
 | L | Notes & History panel |
 | R (on a focused pin) | Resolve that note |
 | ⌘⇧C / ⇧C | Run the chosen Copy target. Chrome may claim ⌘⇧C for DevTools; ⇧C always works. |
@@ -218,6 +220,8 @@ npm run screenshots    # light/dark screenshots -> screenshots/
   - Complete round (archive all), History and the empty-round prompt, plus the offline-companion error;
   - bookmarklet injection into a different localhost origin (CORS);
   - 403 for non-localhost origins.
+- `tests/textedit.spec.mjs`: Edit text: hover hint, click-to-edit and commit, before/after + diff in chat / paths / zip / JSON, re-edit updates one note, Esc cancel, click-outside commit, links/buttons never fire, keyboard path, shortcuts inert while typing, revert + undo, reload re-apply, source-fixed and re-render flags, input placeholder/value, mixed children, raw whitespace, long-text segments.
+- `tests/float.spec.mjs`: popover, list and menu never travel: sampled every frame, the first painted frame is already at the final position (new pin, far pin, pin A→B, scroll, after snapping, after collapse/expand).
 - The **Copy files** test writes to the real macOS pasteboard; the test restores your previous text clipboard afterwards.
 
 ## Known limitations
@@ -228,4 +232,5 @@ npm run screenshots    # light/dark screenshots -> screenshots/
 - **Copy files** is macOS-only and has only been verified headless through the companion. Pasting into specific chat apps was not tested.
 - React component names come from `__reactFiber$` (best effort, minified in production), `data-component` or `data-sentry-component`. Vue 3 and Svelte dev builds are detected; this was not exercised in the tests because the demo is vanilla.
 - The companion accepts `Origin: null` (file:// pages) by default. Sandboxed iframes on any site also send `null`, so set `"allowFileOrigin": false` if that worries you.
-- In point/element mode a transparent catcher covers the page, so page hover effects don't fire. The wheel scrolls nested scroll containers manually.
+- Edit text edits one text node (or one input's value/placeholder) at a time: a drag across several elements is clamped to the text node where it starts. Shift+Enter inserts a newline only in `textarea`s and elements with `white-space: pre*`. Live edits are not reconciled with frameworks: if React/Vue re-renders the node, the page shows the source text again and the note is flagged, not re-applied.
+- In point/element/text mode a transparent catcher covers the page, so page hover effects don't fire. The wheel scrolls nested scroll containers manually.

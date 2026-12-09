@@ -21,7 +21,10 @@ export function assignNames(batch) {
   return names;
 }
 
-const KIND = { point: 'Point', area: 'Area', element: 'Element' };
+const KIND = { point: 'Point', area: 'Area', element: 'Element', text: 'Text edit' };
+const nrm = (s) => String(s ?? '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+// Exact strings for search: never truncated, quotes kept as-is.
+const exact = (s) => `"${s}"`;
 const SOURCE = { capture: 'area capture', clip: 'screen recording', paste: 'pasted', drop: 'dropped', file: 'file', screenshot: 'annotated screenshot' };
 
 function attLabel(att) {
@@ -60,6 +63,11 @@ function title(a) {
     const n = a.nearest;
     if (t && t.container && n) return `Point on ${t.tag} (background), near ${n.tag}${n.text ? ' ' + quote(n.text, 40) : ''}`;
     return `Point on ${t && t.container ? t.tag + ' (background)' : what}`;
+  }
+  if (a.kind === 'text') {
+    const e = a.edit || {};
+    const what = e.attr === 'placeholder' ? 'Placeholder edit' : e.attr === 'value' ? 'Value edit' : 'Text edit';
+    return `${what} on ${t ? t.tag : 'element'} ${quote(nrm(e.segment?.before ?? e.before), 48) || '""'}`;
   }
   if (a.kind === 'area') return `Area covering ${a.targets.length} element${a.targets.length === 1 ? '' : 's'}${a.container ? ` inside ${a.container.selector}` : ''}`;
   return `Element ${what}${a.targets.length > 1 ? ` (+${a.targets.length - 1} more)` : ''}`;
@@ -104,7 +112,10 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
     p: [
       'Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. ' +
         'Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not.' +
-        (nAtt ? ' Attachments show what each note points at; open them before editing.' : ''),
+        (nAtt ? ' Attachments show what each note points at; open them before editing.' : '') +
+        (batch.annotations.some((a) => a.kind === 'text')
+          ? ' Text edits were typed live on the page: search the source for the exact "before" string and replace it with the "after" string.'
+          : ''),
     ],
   });
   const head = [];
@@ -123,6 +134,7 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
   batch.annotations.forEach((a, i) => {
     B.push({ h: 2, text: `${a.number || i + 1}. ${title(a)}` });
     const note = (a.note || '').trim();
+    if (a.kind === 'text') return textEditBlocks(B, a, note, { pathFor, names, inlineImages, n: a.number || i + 1 });
     B.push({ note: note || null });
     const L = [];
     L.push([`Type: ${KIND[a.kind] || a.kind}`]);
@@ -170,6 +182,29 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
   return { blocks: B, names };
 }
 
+// Text edit: Type, Selector, Element (+ style), Note if any, a diff block, the exact changed segment.
+function textEditBlocks(B, a, note, { pathFor, names, inlineImages, n }) {
+  const e = a.edit || {};
+  const t = a.targets[0];
+  const L = [[`Type: ${KIND.text}`]];
+  if (t) L.push(...targetBullets({ ...t, text: null }));
+  if (e.attr) L.push([`Attribute: ${e.attr} (the change is to the element's ${e.attr}, not its text content)`]);
+  if (e.landed) L.push(['Status: the page now shows the "after" text, so this is likely already fixed in source. Verify, then resolve.']);
+  const atts = a.attachments || [];
+  if (atts.length) L.push(['Attachments:', { sub: atts.map((att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)})`]) }]);
+  B.push({ ul: L });
+  if (note) B.push({ note });
+  // Whole element text when it is short enough to read; otherwise just the changed segment.
+  const seg = e.segment || { before: e.before, after: e.after };
+  const full = (e.before || '').length <= 300 && (e.after || '').length <= 300;
+  const before = full ? e.before : nrm(seg.before);
+  const after = full ? e.after : nrm(seg.after);
+  B.push({ pre: [...String(before).split('\n').map((l) => `- ${l}`), ...String(after).split('\n').map((l) => `+ ${l}`)].join('\n'), lang: 'diff' });
+  B.push({ p: [`Changed segment: ${exact(seg.before)} → ${exact(seg.after)}`] });
+  B.push({ p: ['Search the source for the exact before string ', { code: seg.before }, ` and replace it with `, { code: seg.after }, '.'] });
+  if (inlineImages) for (const att of atts) if ((att.type || '').startsWith('image/')) B.push({ img: names.get(att.id), alt: `Annotation ${n} attachment` });
+}
+
 // Note: strings have String.prototype.sub, so check for objects explicitly.
 const isSub = (r) => r !== null && typeof r === 'object' && Array.isArray(r.sub);
 
@@ -197,6 +232,7 @@ export function toMarkdown(batch, opts) {
     if (b.h) L.push(`${'#'.repeat(b.h)} ${b.text}`, '');
     else if (b.p) L.push(mdInline(b.p), '');
     else if (b.ul) L.push(...mdList(b.ul), '');
+    else if (b.pre != null) L.push('```' + (b.lang || ''), b.pre.replace(/```/g, 'ˋˋˋ'), '```', '');
     else if ('note' in b) {
       if (!b.note) L.push('**Note:** _(none)_', '');
       else if (!b.note.includes('\n')) L.push(`**Note:** ${b.note}`, '');
@@ -232,6 +268,7 @@ export function toHTML(batch, { srcFor = () => null, pathFor } = {}) {
     if (b.h) out.push(`<h${b.h}>${esc(b.text)}</h${b.h}>`);
     else if (b.p) out.push(`<p>${htmlInline(b.p)}</p>`);
     else if (b.ul) out.push(htmlList(b.ul));
+    else if (b.pre != null) out.push(`<pre><code${b.lang ? ` class="language-${b.lang}"` : ''}>${esc(b.pre)}</code></pre>`);
     else if ('note' in b) out.push(`<p><strong>Note:</strong> ${b.note ? esc(b.note).replace(/\n/g, '<br>') : '<em>(none)</em>'}</p>`);
     else if (b.img) {
       const src = srcFor(b.img);
@@ -262,6 +299,7 @@ export function toJSON(batch, { pathFor = (n) => `attachments/${n}` } = {}) {
         container: a.container,
         targets: a.targets,
         nearest: a.nearest,
+        edit: a.edit,
         attachments: (a.attachments || []).map(att),
         createdAt: a.created && new Date(a.created).toISOString(),
       })),

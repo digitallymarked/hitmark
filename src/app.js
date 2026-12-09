@@ -6,14 +6,17 @@ import { assignNames, toMarkdown, toHTML, toJSON, slugFor } from './format.js';
 import { putBatch, getBatch, deleteBatch, listHistory, putBlob, getBlob, deleteBlobs, loadUI, saveUI, pageKey, draftId } from './store.js';
 import { grabFrame, startRecording, stopStream } from './capture.js';
 import { getTargets, getTarget } from './targets/index.js';
+import { norm, fieldAttr, directTexts, ownText, textNodeAt, offsetAt, wordAt, changedSegment, multiline, elementText } from './textedit.js';
 
 const MARGIN = 16;
 // Collapsed circle: DOT_SIZE px, inset DOT_INSET px inside the 44px toolbar box, concentric with the 32px glyph button.
 const DOT_INSET = 4;
 const DOT_SIZE = 36;
 const uid = () => Math.random().toString(36).slice(2, 10);
-const MODES = { point: 'Point', element: 'Element' };
-const KIND_LABEL = { point: 'Point', area: 'Area', element: 'Element' };
+const MODES = { point: 'Point', element: 'Element', text: 'Edit text' };
+const KIND_LABEL = { point: 'Point', area: 'Area', element: 'Element', text: 'Text edit' };
+// Kinds anchored to one element (pin at its top-right, resolved by selector).
+const ON_ELEMENT = (a) => a.kind === 'element' || a.kind === 'text';
 
 export function pageMeta() {
   const dark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
@@ -73,6 +76,7 @@ export class DialNotes {
       console.warn('[dial-notes] IndexedDB unavailable; notes will not persist.', e);
     }
     this.persist(false);
+    this.applyEdits();
     this.schedule();
     // A reload is a likely "code changed" moment: compare every anchor with its fingerprint.
     requestAnimationFrame(() => this.checkTargets());
@@ -90,6 +94,9 @@ export class DialNotes {
     this.drawing = h('div', { class: 'drawing' });
     this.marks = h('div', { class: 'marks' });
     this.outlines = h('div');
+    this.emarks = h('div', { class: 'emarks' });
+    this.ehl = h('div', { class: 'ehl' });
+    this.ering = h('div', { class: 'ering' });
     this.chip = h('div', { class: 'chip' }, h('span', { class: 'sel' }), h('span', { class: 'dim' }));
     this.pins = h('div', { class: 'pins', role: 'list', 'aria-label': 'Annotation pins' });
     this.fileInput = h('input', { type: 'file', accept: 'image/*,video/*', multiple: true, hidden: true, tabindex: '-1' });
@@ -105,6 +112,8 @@ export class DialNotes {
     this.actRecord = h('button', { class: 'act', type: 'button', title: 'Record a short clip (max 30s)' }, icon('video'), h('span', null, 'Record'));
     this.actAttach = h('button', { class: 'act', type: 'button', title: 'Attach images or videos' }, icon('clip'), 'Attach');
     this.popDelete = h('button', { class: 'btn danger', type: 'button' }, icon('trash'), 'Delete');
+    this.popRevert = h('button', { class: 'btn', type: 'button', title: 'Put the original text back and drop this edit (undo available)' }, icon('undo'), 'Revert');
+    this.popDiff = h('div', { class: 'pdiff', 'aria-label': 'Text change' });
     this.popResolve = h('button', { class: 'btn', type: 'button', title: 'Mark as done (R on a focused pin)' }, icon('check'), 'Resolve');
     this.popSave = h('button', { class: 'btn primary', type: 'button' }, 'Save', h('kbd', null, `${modKey}↵`));
     this.pop = h(
@@ -117,10 +126,11 @@ export class DialNotes {
         h('div', { class: 'target' }, this.popTitle, this.popSub),
         h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Close', 'data-close': '' }, icon('close')),
       ),
+      this.popDiff,
       this.popDrop,
       this.popThumbs,
       h('div', { class: 'actions' }, this.actCapture, this.actRecord, this.actAttach),
-      h('div', { class: 'pop-foot' }, this.popDelete, this.popResolve, h('span', { class: 'grow' }), this.popSave),
+      h('div', { class: 'pop-foot' }, this.popDelete, this.popRevert, this.popResolve, h('span', { class: 'grow' }), this.popSave),
     );
 
     // ---- List panel (batch + history)
@@ -157,11 +167,12 @@ export class DialNotes {
     this.btn = {
       point: tb('point', icon('point'), 'Point or drag an area', 'C'),
       element: tb('element', icon('element'), 'Pick elements', 'S'),
+      text: tb('text', icon('text'), 'Edit text', 'T'),
       list: tb('list', [icon('list'), this.listBadge], 'Notes & history', 'L'),
       clear: tb('clear', icon('trash'), 'Clear batch', ''),
       collapse: tb('collapse', icon('minimize'), 'Collapse', '⌥ D'),
     };
-    for (const k of ['point', 'element', 'list']) this.btn[k].setAttribute('aria-pressed', 'false');
+    for (const k of ['point', 'element', 'text', 'list']) this.btn[k].setAttribute('aria-pressed', 'false');
     this.goIcon = h('span', { class: 'swap' }, icon('copy'), icon('check'));
     this.goLabel = h('span', { class: 'tname' });
     this.go = h('button', { class: 'go', type: 'button', 'data-tip': 'Copy', 'data-keys': `${modKey} ⇧ C` }, this.goIcon, this.goLabel);
@@ -181,6 +192,7 @@ export class DialNotes {
       this.grip,
       this.btn.point,
       this.btn.element,
+      this.btn.text,
       h('span', { class: 'sep', role: 'separator' }),
       this.btn.list,
       this.btn.clear,
@@ -201,7 +213,7 @@ export class DialNotes {
     this.root = h(
       'div',
       { class: 'root' },
-      this.catcher, this.hl, this.marks, this.outlines, this.drawing, this.chip, this.pins,
+      this.catcher, this.hl, this.ehl, this.emarks, this.ering, this.marks, this.outlines, this.drawing, this.chip, this.pins,
       this.pop, this.list, this.menu, this.toolbar, this.toast, this.confirmEl, this.tip, this.live, this.fileInput,
     );
     shadow.append(this.root);
@@ -220,6 +232,10 @@ export class DialNotes {
     on(window, 'keydown', (e) => this.onKey(e), true);
     on(window, 'scroll', () => this.schedule(), { capture: true, passive: true });
     on(window, 'resize', () => (this.placeToolbar(), this.schedule()));
+    // While a text edit is open, page pointer events are fenced: inside the edited text they only move the
+    // caret (no link navigation, no button handlers); outside they commit the edit and are swallowed.
+    for (const ev of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'dblclick']) on(window, ev, (e) => this.fenceEdit(e), true);
+    for (const ev of ['keyup', 'keypress', 'beforeinput', 'input']) on(window, ev, (e) => this.editing && e.composedPath().includes(this.editing.target) && e.stopPropagation(), true);
     on(window, 'pointerdown', (e) => this.onOutside(e), true);
     this.mo = new MutationObserver(() => {
       this.schedule();
@@ -233,7 +249,7 @@ export class DialNotes {
       const b = e.target.closest('[data-action]');
       if (!b) return;
       const a = b.dataset.action;
-      if (a === 'point' || a === 'element') this.toggleMode(a);
+      if (a === 'point' || a === 'element' || a === 'text') this.toggleMode(a);
       else if (a === 'list') this.togglePanel('list');
       else if (a === 'clear') this.clearBatch();
       else if (a === 'collapse') this.setCollapsed(true, b);
@@ -292,6 +308,7 @@ export class DialNotes {
     this.popSave.addEventListener('click', () => this.closeActive(true));
     this.popDelete.addEventListener('click', () => this.active && this.deleteAnn(this.active.ann));
     this.popResolve.addEventListener('click', () => this.active && this.resolveAnn(this.active.ann));
+    this.popRevert.addEventListener('click', () => this.active && this.revertEdit(this.active.ann));
     this.popNote.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
@@ -528,15 +545,22 @@ export class DialNotes {
   }
 
   setMode(mode) {
+    if (this.editing && mode !== 'text') this.commitEdit({ open: false });
     if (this.mode !== mode) this.selection = [];
     this.mode = mode;
     for (const k of Object.keys(MODES)) this.btn[k].setAttribute('aria-pressed', String(k === mode));
-    this.catcher.toggleAttribute('data-on', !!mode);
+    this.syncCatcher();
     if (mode) this.catcher.setAttribute('data-mode', mode);
     this.hoverEl = null;
     if (mode === 'point') this.announce('Point mode. Click to drop a pin, drag to mark an area. Esc to stop.');
     if (mode === 'element') this.announce('Element mode. Click an element, Shift-click to select several, Esc to stop.');
+    if (mode === 'text') this.announce('Edit text mode. Click text to edit it in place, or use arrow keys and Enter. Enter saves, Esc cancels.');
     this.schedule();
+  }
+
+  // The catcher blocks the page while a mode is on; it steps aside while a text edit is open.
+  syncCatcher() {
+    this.catcher.toggleAttribute('data-on', !!this.mode && !this.editing);
   }
 
   elementAt(x, y) {
@@ -550,7 +574,7 @@ export class DialNotes {
   onCatcherMove(e) {
     const x = e.clientX;
     const y = e.clientY;
-    if (this.drag) {
+    if (this.drag && !this.drag.text) {
       const dx = x - this.drag.x;
       const dy = y - this.drag.y;
       if (!this.drag.area && Math.hypot(dx, dy) > 5) this.drag.area = true;
@@ -574,6 +598,11 @@ export class DialNotes {
     e.preventDefault();
     if (e.button !== 0) return;
     if (this.active) this.closeActive(true, true);
+    if (this.mode === 'text') {
+      this.catcher.setPointerCapture(e.pointerId);
+      this.drag = { x: e.clientX, y: e.clientY, text: true };
+      return;
+    }
     if (this.mode === 'point') {
       this.catcher.setPointerCapture(e.pointerId);
       this.drag = { x: e.clientX, y: e.clientY, area: false };
@@ -581,6 +610,13 @@ export class DialNotes {
   }
 
   onCatcherUp(e) {
+    if (this.mode === 'text' && this.drag?.text) {
+      const d = this.drag;
+      this.drag = null;
+      const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4;
+      this.startEditAt(d.x, d.y, moved ? { x: e.clientX, y: e.clientY } : null);
+      return;
+    }
     if (this.mode === 'point' && this.drag) {
       const d = this.drag;
       this.drag = null;
@@ -693,7 +729,7 @@ export class DialNotes {
   }
 
   elementsOf(ann) {
-    if (ann.kind !== 'element') return ann.targets.length ? [this.anchorOf(ann)].filter(Boolean) : [];
+    if (!ON_ELEMENT(ann)) return ann.targets.length ? [this.anchorOf(ann)].filter(Boolean) : [];
     if (!ann._els || ann._els.some((e) => !e.isConnected)) ann._els = ann.targets.map((t) => resolve(t.selector)).filter(Boolean);
     return ann._els;
   }
@@ -706,7 +742,11 @@ export class DialNotes {
 
   // Current viewport geometry of an annotation: {x, y, w, h}.
   geom(ann) {
-    if (ann.kind === 'element') {
+    if (ann.kind === 'text') {
+      const r = this.editRect(ann);
+      if (r) return r;
+    }
+    if (ON_ELEMENT(ann)) {
       const el = this.elementsOf(ann)[0];
       if (!el) return null;
       const r = el.getBoundingClientRect();
@@ -730,6 +770,7 @@ export class DialNotes {
 
   // ================================================================ Keyboard
   onKey(e) {
+    if (this.editing) return this.onEditKey(e);
     if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') {
       e.preventDefault();
       this.setCollapsed(!this.ui.collapsed);
@@ -748,7 +789,8 @@ export class DialNotes {
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (this.mode === 'element' && this.navigatePick(e)) return;
+    if (this.mode === 'text' && e.key === 'Enter' && this.editSelection()) return void stop();
+    if ((this.mode === 'element' || this.mode === 'text') && this.navigatePick(e)) return;
     const path = e.composedPath();
     if (path.includes(this.menu) || path.includes(this.pop)) return;
     const k = e.code;
@@ -756,6 +798,7 @@ export class DialNotes {
     else if (e.shiftKey) return;
     else if (k === 'KeyC' || k === 'KeyP') (stop(), this.toggleMode('point'));
     else if (k === 'KeyS' || k === 'KeyV') (stop(), this.toggleMode('element'));
+    else if (k === 'KeyT') (stop(), this.toggleMode('text'));
     else if (k === 'KeyL') (stop(), this.togglePanel('list'));
     else if (k === 'KeyE') (stop(), this.runTarget(getTarget('zip')));
   }
@@ -765,7 +808,10 @@ export class DialNotes {
     if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(k)) return false;
     let el = this.hoverEl;
     if (k === 'Enter') {
-      if (el) this.pickElement(el, e.shiftKey);
+      if (this.mode === 'text') {
+        if (!el) return false;
+        this.startEditEl(el);
+      } else if (el) this.pickElement(el, e.shiftKey);
       else if (this.selection.length) this.openPop(this.draft('element', { elements: this.selection.slice() }));
       else return false;
     } else if (!el) el = document.querySelector('main') || document.body.firstElementChild;
@@ -909,6 +955,7 @@ export class DialNotes {
     this.persist();
     this.schedule();
     const ids = (ann.attachments || []).map((a) => a.id);
+    this.unapplyEdit(ann);
     if (wasDraft) return void deleteBlobs(ids);
     this.showToast({ msg: 'Note deleted', undo: () => this.restore(snapshot), onExpire: () => deleteBlobs(ids) });
   }
@@ -921,6 +968,8 @@ export class DialNotes {
     const n = b.annotations.length;
     this.closeActive(true, true);
     this.togglePanel(null);
+    if (this.editing) this.cancelEdit();
+    for (const a of b.annotations) this.unapplyEdit(a);
     this.batch = newDraft(b.round || 1);
     this.persist();
     this.flush();
@@ -933,7 +982,14 @@ export class DialNotes {
   }
 
   restore(snapshot) {
+    // Runtime links to live page nodes don't survive a snapshot: carry them over by id.
+    const live = new Map(this.batch.annotations.map((a) => [a.id, a]));
+    for (const a of snapshot.annotations) {
+      const o = live.get(a.id);
+      if (o?._applied) (a._applied = true), (a._node = o._node);
+    }
     this.batch = snapshot;
+    this.applyEdits();
     this.persist();
     this.flush();
     this.schedule();
@@ -942,7 +998,7 @@ export class DialNotes {
   // ================================================================ Rounds: fingerprints, resolve, complete
   // The element an annotation is anchored to (point target, area container, picked element).
   targetEl(ann) {
-    if (ann.kind === 'element') return this.elementsOf(ann)[0] || null;
+    if (ON_ELEMENT(ann)) return this.elementsOf(ann)[0] || null;
     return this.anchorOf(ann) || (ann.kind === 'area' && ann.targets[0] ? resolve(ann.targets[0].selector) : null);
   }
 
@@ -973,11 +1029,17 @@ export class DialNotes {
     let dirty = false;
     for (const a of this.batch.annotations) {
       if (a.resolved || !a.fp || a.fp.missing) continue;
+      if (a.kind === 'text' && this.editing) continue;
       const el = resolve(a.fp.sel);
       const detached = !el;
       if (!!a.detached !== detached) {
         a.detached = detached || undefined;
         dirty = true;
+      }
+      if (a.kind === 'text') {
+        // Live edits compare the edited node itself, not the element fingerprint.
+        if (el && this.syncEdit(a)) dirty = true;
+        continue;
       }
       if (!el || a.changed) continue;
       const r = el.getBoundingClientRect();
@@ -1063,6 +1125,14 @@ export class DialNotes {
         for (const k of ['copiedAt', 'changed', 'detached', 'resolved']) delete c[k];
         return c;
       });
+    // Carried text edits stay live on the page; archived ones put the original text back.
+    const live = new Map(this.batch.annotations.map((a) => [a.id, a]));
+    const carried = new Set(next.annotations.map((a) => a.id));
+    for (const a of this.batch.annotations) if (!carried.has(a.id)) this.unapplyEdit(a);
+    for (const a of next.annotations) {
+      const o = live.get(a.id);
+      if (o?._applied) (a._applied = true), (a._node = o._node);
+    }
     this.batch = next;
     for (const a of next.annotations) a.fp = this.fingerprint(a);
     this.persist();
@@ -1294,6 +1364,441 @@ export class DialNotes {
     }
   }
 
+  // ================================================================ Edit text
+  // The editable thing under a hovered element: an input/textarea, or the element's own text.
+  editTarget(el) {
+    if (!el || el === document.body || el.closest?.('dial-notes')) return null;
+    if (fieldAttr(el)) return el;
+    return ownText(el) ? el : null;
+  }
+
+  caretAt(x, y) {
+    const prev = this.catcher.style.display;
+    this.catcher.style.display = 'none';
+    let node = null;
+    let offset = 0;
+    try {
+      if (document.caretPositionFromPoint) {
+        const p = document.caretPositionFromPoint(x, y);
+        if (p) (node = p.offsetNode), (offset = p.offset);
+      } else if (document.caretRangeFromPoint) {
+        const r = document.caretRangeFromPoint(x, y);
+        if (r) (node = r.startContainer), (offset = r.startOffset);
+      }
+    } finally {
+      this.catcher.style.display = prev;
+    }
+    return node && node.nodeType === 3 && node.getRootNode() === document ? { node, offset } : null;
+  }
+
+  // Click (or drag from (x, y) to `to`) in Edit text mode.
+  startEditAt(x, y, to) {
+    const el = this.elementAt(x, y);
+    const target = this.editTarget(el);
+    if (!target) return this.announce('No text here to edit. Point at a heading, label, link or field.');
+    if (fieldAttr(target)) return this.beginFieldEdit(target);
+    let node = null;
+    let a = 0;
+    const c = this.caretAt(x, y);
+    if (c && c.node.parentElement === target && c.node.data.trim()) (node = c.node), (a = c.offset);
+    else if ((node = textNodeAt(target, x, y))) a = offsetAt(node, x, y);
+    if (!node) return;
+    let b = a;
+    if (to) {
+      const c2 = this.caretAt(to.x, to.y);
+      b = c2 && c2.node === node ? c2.offset : offsetAt(node, to.x, to.y);
+    } else [a, b] = wordAt(node.data, a);
+    this.beginTextEdit(node, Math.min(a, b), Math.max(a, b));
+  }
+
+  // Keyboard path: Enter on the element chosen with the arrow keys edits its first text (all selected).
+  startEditEl(el) {
+    const target = this.editTarget(el);
+    if (!target) return this.announce(`${shortLabel(el)} has no text of its own. Use the arrow keys to move to one that does.`);
+    if (fieldAttr(target)) return this.beginFieldEdit(target);
+    const node = ownText(target);
+    this.beginTextEdit(node, 0, node.data.length);
+  }
+
+  // Enter with a text selection on the page edits that selection (clamped to its first text node).
+  editSelection() {
+    const sel = document.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
+    const r = sel.getRangeAt(0);
+    const node = r.startContainer;
+    if (node.nodeType !== 3 || !node.data.trim() || !this.editTarget(node.parentElement)) return false;
+    const end = r.endContainer === node ? r.endOffset : node.data.length;
+    this.beginTextEdit(node, r.startOffset, end);
+    return true;
+  }
+
+  // Wrap the trimmed core of ONE text node in a plaintext-only editing host. Leading/trailing
+  // whitespace stays outside, so the raw text (and the original node object) round-trips exactly.
+  beginTextEdit(node, a, b) {
+    if (this.editing) this.commitEdit({ open: false });
+    this.closeActive(true, true);
+    const el = node.parentElement;
+    const D = node.data;
+    const lead = D.match(/^\s*/)[0];
+    const trail = D.slice(lead.length).match(/\s*$/)[0];
+    const core = D.slice(lead.length, D.length - trail.length);
+    if (!core) return;
+    const existing = this.textAnnFor(el, node, null);
+    const desc = existing ? null : describe(el, { style: true });
+    const textIndex = directTexts(el).indexOf(node);
+    const wrap = document.createElement('dial-notes-edit');
+    wrap.style.cssText = 'outline:none;cursor:text;white-space:inherit';
+    wrap.contentEditable = 'plaintext-only';
+    if (wrap.contentEditable !== 'plaintext-only') wrap.contentEditable = 'true';
+    wrap.spellcheck = false;
+    wrap.textContent = core;
+    const leadN = lead ? document.createTextNode(lead) : null;
+    const trailN = trail ? document.createTextNode(trail) : null;
+    node.replaceWith(...[leadN, wrap, trailN].filter(Boolean));
+    // While wrapped, el.textContent still equals the original element text.
+    this.editing = { el, node, wrap, leadN, trailN, lead, trail, core, target: wrap, textIndex, desc, ann: existing, elBefore: el.textContent, multiline: multiline(el) };
+    this.afterBegin();
+    wrap.focus({ preventScroll: true });
+    const t = wrap.firstChild;
+    const s = clamp(a - lead.length, 0, core.length);
+    const e = clamp(b - lead.length, 0, core.length);
+    const sel = document.getSelection();
+    sel.removeAllRanges();
+    const r = document.createRange();
+    r.setStart(t, s);
+    r.setEnd(t, e);
+    sel.addRange(r);
+  }
+
+  // Inputs: edit the value in place; a placeholder is edited as a temporary value, then written back.
+  beginFieldEdit(field) {
+    if (this.editing) this.commitEdit({ open: false });
+    this.closeActive(true, true);
+    const attr = fieldAttr(field);
+    const existing = this.textAnnFor(field, null, attr);
+    const desc = existing ? null : describe(field, { style: true });
+    const origValue = field.value;
+    const before = elementText(field, attr);
+    if (attr === 'placeholder') field.value = before;
+    this.editing = { el: field, field, attr, origValue, core: before, target: field, desc, ann: existing, elBefore: before, multiline: multiline(field) };
+    this.afterBegin();
+    field.focus({ preventScroll: true });
+    field.select?.();
+  }
+
+  afterBegin() {
+    this.root.setAttribute('data-editing', '');
+    this.syncCatcher();
+    this.hoverEl = null;
+    this.announce('Editing. Enter saves, Escape cancels.');
+    this.schedule();
+  }
+
+  onEditKey(e) {
+    const ed = this.editing;
+    if (e.isComposing) return;
+    const own = e.composedPath().includes(ed.target);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return this.cancelEdit();
+    }
+    if (e.key === 'Enter') {
+      e.stopImmediatePropagation();
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey) {
+        if (!ed.multiline) e.preventDefault();
+        else if (!ed.field) (e.preventDefault(), document.execCommand('insertText', false, '\n'));
+        return;
+      }
+      e.preventDefault();
+      return this.commitEdit();
+    }
+    if (own) e.stopPropagation(); // the page's own shortcuts must not fire while typing here
+  }
+
+  fenceEdit(e) {
+    const path = e.composedPath();
+    if (this.swallow && !path.includes(this.host)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.type === 'click') this.swallow = false;
+      return;
+    }
+    const ed = this.editing;
+    if (!ed) return;
+    if (path.includes(ed.target)) {
+      // Caret placement and selection only: no navigation, no click handlers on links/buttons.
+      e.stopImmediatePropagation();
+      if (e.type === 'click' || e.type === 'auxclick') e.preventDefault();
+      return;
+    }
+    if (path.includes(ed.el)) {
+      // Padding or a sibling child of the edited element: keep editing, keep focus, do nothing else.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (e.type !== 'pointerdown') return;
+    if (path.includes(this.host)) return void this.commitEdit({ open: false });
+    // Click outside: commit and swallow the rest of this gesture so the page does not act on it.
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    this.swallow = true;
+    clearTimeout(this.swallowT);
+    this.swallowT = setTimeout(() => (this.swallow = false), 800);
+    this.commitEdit();
+  }
+
+  // Put the page back together (one original text node) and return the edited raw text.
+  endEditDom(ed, keep) {
+    this.editing = null;
+    this.root.removeAttribute('data-editing');
+    this.syncCatcher();
+    if (ed.field) {
+      const now = ed.field.value;
+      if (ed.attr === 'placeholder') ed.field.value = ed.origValue;
+      if (!keep) {
+        if (ed.attr === 'value') ed.field.value = ed.origValue;
+      } else if (ed.attr === 'placeholder') ed.field.setAttribute('placeholder', now);
+      ed.field.blur();
+      return now;
+    }
+    let core = ed.wrap.textContent;
+    if (!ed.core.includes('\u00a0')) core = core.replace(/\u00a0/g, ' '); // contenteditable types nbsp for spaces
+    const raw = ed.lead + (keep ? core : ed.core) + ed.trail;
+    if (document.activeElement === ed.wrap) ed.wrap.blur();
+    document.getSelection()?.removeAllRanges();
+    ed.node.data = raw;
+    if (ed.wrap.isConnected) ed.wrap.replaceWith(ed.node);
+    ed.leadN?.remove();
+    ed.trailN?.remove();
+    return raw;
+  }
+
+  cancelEdit() {
+    const ed = this.editing;
+    if (!ed) return;
+    this.endEditDom(ed, false);
+    this.announce('Edit cancelled');
+    this.schedule();
+  }
+
+  commitEdit({ open = true } = {}) {
+    const ed = this.editing;
+    if (!ed) return;
+    const raw = this.endEditDom(ed, true);
+    const field = !!ed.field;
+    const before = field ? ed.core : ed.lead + ed.core + ed.trail;
+    const coreAfter = field ? raw : raw.slice(ed.lead.length, raw.length - ed.trail.length);
+    const same = field ? raw === before : norm(coreAfter) === norm(ed.core) && coreAfter.trim() === ed.core.trim();
+    if (same) {
+      this.announce('No change');
+      this.schedule();
+      return;
+    }
+    let ann = ed.ann;
+    if (ann) {
+      // Same element again: update the one annotation; editing back to the original drops it.
+      const e = ann.edit;
+      if (raw === e.nodeBefore || norm(raw) === norm(e.nodeBefore)) {
+        if (!field) ed.node.data = e.nodeBefore;
+        ann._applied = true;
+        ann._node = field ? ed.field : ed.node;
+        return this.revertEdit(ann, { msg: 'Back to the original text · edit removed' });
+      }
+      e.nodeAfter = raw;
+      e.after = norm(field ? raw : ed.el.textContent);
+      const segBefore = field ? e.nodeBefore : e.nodeBefore.trim();
+      e.segment = changedSegment(segBefore, field ? raw : coreAfter.trim());
+      e.edited = Date.now();
+      delete ann.changed;
+      if (e.landed) delete e.landed;
+    } else {
+      const segBefore = field ? before : ed.core.trim();
+      ann = {
+        id: uid(),
+        kind: 'text',
+        note: '',
+        created: Date.now(),
+        attachments: [],
+        targets: [ed.desc],
+        edit: {
+          attr: field ? ed.attr : null,
+          textIndex: field ? null : ed.textIndex,
+          before: norm(ed.elBefore),
+          after: norm(field ? raw : ed.el.textContent),
+          nodeBefore: before,
+          nodeAfter: raw,
+          segment: changedSegment(segBefore, field ? raw : coreAfter.trim()),
+        },
+      };
+      this.batch.annotations.push(ann);
+    }
+    ann._applied = true;
+    ann._node = field ? ed.field : ed.node;
+    delete ann._lost;
+    ann.fp = this.fingerprint(ann);
+    this.persist();
+    this.flush();
+    this.schedule();
+    const n = this.batch.annotations.indexOf(ann) + 1;
+    this.announce(`Text edit saved as note ${n}`);
+    if (open) this.openPop(ann);
+  }
+
+  // The unresolved text annotation already recorded for this text node / field, if any.
+  textAnnFor(el, node, attr) {
+    return this.batch.annotations.find((a) => {
+      if (a.kind !== 'text' || a.resolved) return false;
+      if (attr) return a.edit.attr === attr && this.elementsOf(a)[0] === el;
+      if (a.edit.attr) return false;
+      const loc = this.locateEdit(a);
+      return loc && loc.node === node;
+    });
+  }
+
+  // Find what an edit points at now: { el, node?, value } (value = raw current text).
+  locateEdit(a) {
+    if (a._applied && a._node?.isConnected) {
+      const v = a.edit.attr ? elementText(a._node, a.edit.attr) : a._node.data;
+      return { el: a.edit.attr ? a._node : a._node.parentElement, node: a.edit.attr ? null : a._node, value: v };
+    }
+    const el = this.elementsOf(a)[0];
+    if (!el) return null;
+    if (a.edit.attr) return { el, node: null, value: elementText(el, a.edit.attr) };
+    const texts = directTexts(el);
+    const e = a.edit;
+    const at = texts[e.textIndex];
+    const node = (at && (at.data === e.nodeBefore || at.data === e.nodeAfter) && at) || texts.find((t) => t.data === e.nodeAfter) || texts.find((t) => t.data === e.nodeBefore) || at || null;
+    return { el, node, value: node ? node.data : el.textContent };
+  }
+
+  writeEdit(a, loc, raw) {
+    if (a.edit.attr === 'value') loc.el.value = raw;
+    else if (a.edit.attr === 'placeholder') loc.el.setAttribute('placeholder', raw);
+    else if (loc.node) loc.node.data = raw;
+    else return false;
+    return true;
+  }
+
+  // On load / undo / late render: apply edits whose target shows the 'before' text. If the page shows
+  // the 'after' text instead, the source was likely fixed: flag it through the changed flow.
+  applyEdits() {
+    let dirty = false;
+    for (const a of this.batch.annotations) if (this.syncEdit(a)) dirty = true;
+    if (dirty) this.persist();
+    this.schedule();
+  }
+
+  // Returns true when a flag changed. A live edit whose node was replaced or reset (framework
+  // re-render, HMR) is flagged, never re-applied over the framework and never dropped.
+  syncEdit(a) {
+    if (a.kind !== 'text' || a.resolved || this.editing) return false;
+    const e = a.edit;
+    if (a._applied) {
+      const n = a._node;
+      const v = n && n.isConnected ? (e.attr ? elementText(n, e.attr) : n.data) : null;
+      if (v === e.nodeAfter) return false;
+      a._applied = false;
+      a._node = null;
+      a._lost = true; // until the next page load: don't fight the framework that reset it
+      const loc = this.locateEdit(a);
+      if (loc && norm(loc.value) === norm(e.nodeAfter)) e.landed ||= Date.now();
+      a.changed = Date.now();
+      return true;
+    }
+    const loc = this.locateEdit(a);
+    if (!loc) return false;
+    if (!a._lost && loc.value === e.nodeBefore && this.writeEdit(a, loc, e.nodeAfter)) {
+      a._applied = true;
+      a._node = e.attr ? loc.el : loc.node;
+      if (!a.fp || a.fp.missing) a.fp = this.fingerprint(a);
+      return false;
+    }
+    if (a.changed) return false;
+    if (norm(loc.value) === norm(e.nodeAfter)) e.landed ||= Date.now();
+    a.changed = Date.now();
+    return true;
+  }
+
+  unapplyEdit(a) {
+    if (a.kind !== 'text') return;
+    const loc = this.locateEdit(a);
+    if (loc && loc.value === a.edit.nodeAfter) this.writeEdit(a, loc, a.edit.nodeBefore);
+    a._applied = false;
+    a._node = null;
+  }
+
+  revertEdit(ann, { msg } = {}) {
+    const snapshot = this.snapshot();
+    if (this.active?.ann === ann) this.closeActive(false, true);
+    this.unapplyEdit(ann);
+    this.batch.annotations = this.batch.annotations.filter((a) => a !== ann);
+    this.persist();
+    this.flush();
+    this.schedule();
+    this.showToast({ msg: msg || 'Text reverted · edit removed', undo: () => this.restore(snapshot) });
+  }
+
+  // Viewport rect of the edited text (its line boxes), falling back to the element.
+  editRect(ann) {
+    const rects = this.editRects(ann);
+    if (!rects.length) return null;
+    const l = Math.min(...rects.map((r) => r.left));
+    const t = Math.min(...rects.map((r) => r.top));
+    const r = Math.max(...rects.map((r) => r.right));
+    const b = Math.max(...rects.map((r) => r.bottom));
+    return { x: l, y: t, w: r - l, h: b - t, last: rects[rects.length - 1] };
+  }
+
+  editRects(ann) {
+    if (ann.kind !== 'text') return [];
+    const loc = this.locateEdit(ann);
+    if (!loc) return [];
+    if (ann.edit.attr || !loc.node || !loc.node.data.trim()) {
+      const r = loc.el.getBoundingClientRect();
+      return r.width || r.height ? [r] : [];
+    }
+    const range = document.createRange();
+    const d = loc.node.data;
+    range.setStart(loc.node, d.length - d.trimStart().length);
+    range.setEnd(loc.node, d.trimEnd().length);
+    return [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5).slice(0, 60);
+  }
+
+  renderDiff(ann) {
+    if (ann.kind !== 'text') return this.popDiff.replaceChildren();
+    const s = ann.edit.segment;
+    const line = (sign, text, cls) => h('div', { class: `dl ${cls}` }, h('span', { class: 'sg', 'aria-hidden': 'true' }, sign), h('span', { class: 'tx' }, text || '∅'));
+    this.popDiff.replaceChildren(
+      h('span', { class: 'sr' }, 'Before:'),
+      line('−', norm(s.before), 'del'),
+      h('span', { class: 'sr' }, 'After:'),
+      line('+', norm(s.after), 'ins'),
+      ...(ann.edit.attr ? [h('div', { class: 'dattr' }, `${ann.edit.attr} attribute`)] : []),
+    );
+  }
+
+  // Red marks under every live edit; a neutral ring around the text being edited; the hover outline.
+  drawEdits() {
+    const boxes = [];
+    for (const a of this.batch.annotations) {
+      if (a.kind !== 'text' || a.resolved || a.detached || !a._applied || this.ui.collapsed) continue;
+      for (const r of this.editRects(a)) {
+        if (r.bottom < 0 || r.top > innerHeight) continue;
+        boxes.push([r, this.active?.ann === a]);
+      }
+    }
+    sync(this.emarks, boxes.length, () => h('div', { class: 'emark' }));
+    boxes.forEach(([r, on], i) => place(this.emarks.children[i], { x: r.left, y: r.top, w: r.width, h: r.height }, on));
+    const ed = this.editing;
+    if (ed && ed.target.isConnected) {
+      const r = ed.target.getBoundingClientRect();
+      place(this.ering, { x: r.left - 5, y: r.top - 2, w: r.width + 10, h: r.height + 4 }); // room for the caret
+      this.ering.setAttribute('data-on', '');
+    } else this.ering.removeAttribute('data-on');
+  }
+
   // ================================================================ Popover
   openPop(ann) {
     if (this.active && this.active.ann !== ann) this.closeActive(true, true);
@@ -1310,6 +1815,10 @@ export class DialNotes {
     } else if (ann.kind === 'area') {
       titleText += ` · ${plural(ann.targets.length, 'element')}`;
       sub = `${ann.area.w} × ${ann.area.h} at ${ann.area.x}, ${ann.area.y}${ann.container ? ` · ${ann.container.selector}` : ''}`;
+    } else if (ann.kind === 'text') {
+      const ed = ann.edit;
+      titleText = `${ed.attr === 'placeholder' ? 'Placeholder edit' : 'Text edit'} on ${t.tag} “${norm(ed.segment.before).slice(0, 28) || '∅'}”`;
+      sub = t.selector;
     } else {
       titleText = `${t.component?.name ? t.component.name + ' · ' : ''}${shortLabel(this.elementsOf(ann)[0] || { localName: t.tag, id: '', classList: t.classes })}`;
       sub = t.selector + (ann.targets.length > 1 ? `  +${ann.targets.length - 1}` : '');
@@ -1318,13 +1827,18 @@ export class DialNotes {
     this.popSub.textContent = sub;
     this.popSub.title = sub;
     this.popNote.value = ann.note || '';
+    const isText = ann.kind === 'text';
     this.popDelete.style.visibility = ann.draft ? 'hidden' : 'visible';
+    this.popDelete.style.display = isText ? 'none' : '';
+    this.popRevert.style.display = isText && !ann.resolved ? '' : 'none';
     this.popResolve.style.display = ann.draft || ann.resolved ? 'none' : '';
+    this.renderDiff(ann);
+    this.popNote.placeholder = isText ? 'Optional note: why this wording? Paste or drop images here.' : 'What should change? Paste or drop images and videos here.';
     // Opening a flagged note counts as "checked it": clear the flag and re-fingerprint.
     if (ann.changed) {
       delete ann.changed;
       ann.fp = this.fingerprint(ann);
-      this.popSub.textContent = `Target changed, check it · ${sub}`;
+      this.popSub.textContent = ann.edit?.landed ? `Page already shows the new text: likely fixed · ${sub}` : `Target changed, check it · ${sub}`;
       this.persist();
     }
     this.renderThumbs(ann);
@@ -1343,21 +1857,27 @@ export class DialNotes {
     const ph = this.pop.offsetHeight;
     let x = innerWidth / 2 - pw / 2;
     let y = innerHeight / 2 - ph / 2;
-    let origin = 'top left';
+    // The point the popover grows from: the edge of the target it hangs off.
+    let ax = x + pw / 2;
+    let ay = y + ph / 2;
     if (g) {
       const bottom = g.y + g.h;
       x = ann.kind === 'point' ? g.x - 12 : g.x;
-      if (innerHeight - bottom >= ph + 20) y = bottom + (ann.kind === 'point' ? 14 : 8);
-      else if (g.y >= ph + 32) {
-        y = g.y - ph - (ann.kind === 'point' ? 32 : 8);
-        origin = 'bottom left';
-      } else {
+      ax = g.x;
+      if (innerHeight - bottom >= ph + 20) (y = bottom + (ann.kind === 'point' ? 14 : 8)), (ay = bottom);
+      else if (g.y >= ph + 32) (y = g.y - ph - (ann.kind === 'point' ? 32 : 8)), (ay = g.y);
+      else {
         y = clamp(g.y, 8, innerHeight - ph - 8);
-        x = g.x + g.w + 16 + pw < innerWidth ? g.x + g.w + 16 : g.x - pw - 16;
+        ay = g.y + g.h / 2;
+        const right = g.x + g.w + 16 + pw < innerWidth;
+        x = right ? g.x + g.w + 16 : g.x - pw - 16;
+        ax = right ? g.x + g.w : g.x;
       }
     }
-    this.setXY(this.pop, clamp(x, 8, innerWidth - pw - 8), clamp(y, 8, innerHeight - ph - 8));
-    this.pop.style.setProperty('--origin', origin);
+    x = clamp(x, 8, innerWidth - pw - 8);
+    y = clamp(y, 8, innerHeight - ph - 8);
+    this.setXY(this.pop, x, y);
+    this.pop.style.setProperty('--origin', `${Math.round(clamp(ax - x, 0, pw))}px ${Math.round(clamp(ay - y, 0, ph))}px`);
   }
 
   autosize() {
@@ -1376,7 +1896,7 @@ export class DialNotes {
     // Hand keys back to the page: a hidden-but-focused textarea would swallow Esc and shortcuts.
     if (this.pop.contains(this.shadow.activeElement)) this.shadow.activeElement.blur();
     this.active = null;
-    const empty = !ann.note.trim() && !ann.attachments.length;
+    const empty = !ann.note.trim() && !ann.attachments.length && ann.kind !== 'text';
     if (ann.draft && !empty && save) this.changed(ann);
     else if (!ann.draft && empty && save) this.batch.annotations = this.batch.annotations.filter((x) => x !== ann);
     this.selection = [];
@@ -1470,11 +1990,18 @@ export class DialNotes {
       const row = (a, i) => {
         const t = a.targets[0];
         const where =
-          a.kind === 'point' ? `Point ${a.point.x},${a.point.y}${t ? ' · ' + t.selector : ''}` : a.kind === 'area' ? `Area ${a.area.w}×${a.area.h} · ${plural(a.targets.length, 'element')}` : (t.component?.name ? t.component.name + ' · ' : '') + t.selector;
+          a.kind === 'point'
+            ? `Point ${a.point.x},${a.point.y}${t ? ' · ' + t.selector : ''}`
+            : a.kind === 'area'
+              ? `Area ${a.area.w}×${a.area.h} · ${plural(a.targets.length, 'element')}`
+              : a.kind === 'text'
+                ? `Text edit · ${t.selector}`
+                : (t.component?.name ? t.component.name + ' · ' : '') + t.selector;
+        const edited = a.kind === 'text' ? `“${norm(a.edit.segment.before)}” → “${norm(a.edit.segment.after)}”` : null;
         const tags = [];
         if (a.resolved) tags.push(h('span', { class: 'tag' }, 'Resolved'));
         else {
-          if (a.changed) tags.push(h('span', { class: 'tag', 'data-tone': 'changed' }, 'Changed, check it'));
+          if (a.changed) tags.push(h('span', { class: 'tag', 'data-tone': 'changed' }, a.edit?.landed ? 'Likely fixed, check it' : 'Changed, check it'));
           if (isNewSinceCopy(b, a)) tags.push(h('span', { class: 'tag' }, 'New since copy'));
           else if (a.copiedAt) tags.push(h('span', { class: 'tag' }, 'Copied'));
         }
@@ -1485,7 +2012,8 @@ export class DialNotes {
           h(
             'span',
             { class: 'meta' },
-            h('span', { class: a.note ? 'n' : 'n muted' }, a.note || 'No note'),
+            edited ? h('span', { class: 'n edit' }, edited) : null,
+            edited && !a.note ? null : h('span', { class: a.note ? 'n' : 'n muted' }, a.note || 'No note'),
             h('span', { class: 's' }, where),
             tags.length ? h('span', { class: 'tags' }, tags) : null,
             a.attachments.length ? h('span', { class: 'thumbs sm' }, a.attachments.slice(0, 6).map((att) => this.thumb(att, { small: true }))) : null,
@@ -1572,7 +2100,7 @@ export class DialNotes {
     this.togglePanel(null);
     const g = this.geom(ann);
     const pageY = ann.kind === 'point' ? ann.point.y : ann.kind === 'area' ? ann.area.y : null;
-    const el = ann.kind === 'element' ? this.elementsOf(ann)[0] : null;
+    const el = ON_ELEMENT(ann) ? this.elementsOf(ann)[0] : null;
     const smooth = !prefersReducedMotion();
     if (el) el.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
     else if (pageY != null && (!g || g.y < 0 || g.y > innerHeight)) scrollTo({ top: pageY - innerHeight / 3, behavior: smooth ? 'smooth' : 'auto' });
@@ -1794,6 +2322,7 @@ export class DialNotes {
 
   layout() {
     this.drawHighlight();
+    this.drawEdits();
     this.drawOutlines();
     this.drawPins();
     if (this.active) this.placePop();
@@ -1810,13 +2339,25 @@ export class DialNotes {
 
   drawHighlight() {
     if (this.drag?.area) return;
-    const el = this.mode && !this.drag ? this.hoverEl : null;
+    const el = this.mode && !this.drag && !this.editing ? this.hoverEl : null;
+    this.ehl.removeAttribute('data-on');
     if (!el || !el.isConnected || this.active) {
       this.hl.removeAttribute('data-on');
       this.chip.removeAttribute('data-on');
       return;
     }
     const r = el.getBoundingClientRect();
+    if (this.mode === 'text') {
+      // Neutral outline + hint on text you can edit; nothing on elements without text of their own.
+      this.hl.removeAttribute('data-on');
+      const t = this.editTarget(el);
+      if (!t) return this.chip.removeAttribute('data-on');
+      const tr = t.getBoundingClientRect();
+      place(this.ehl, { x: tr.left - 3, y: tr.top - 2, w: tr.width + 6, h: tr.height + 4 });
+      this.ehl.setAttribute('data-on', '');
+      this.setChip(shortLabel(t), fieldAttr(t) === 'placeholder' ? 'Click to edit placeholder' : 'Click to edit', tr.left - 3, tr.top - 2, tr.bottom + 2);
+      return;
+    }
     if (this.mode === 'point') {
       this.hl.removeAttribute('data-on');
       const p = this.pointer || { x: r.left, y: r.top };
@@ -1923,6 +2464,10 @@ export class DialNotes {
       } else if (ann.kind === 'area') {
         x = g.x - 9;
         y = g.y - 9;
+      } else if (g.last) {
+        // Text edits: just after the end of the edited text, on its last line, so it covers nothing.
+        x = g.last.right + 4;
+        y = g.last.top + g.last.height / 2 - 9;
       } else {
         x = g.x + g.w - 9;
         y = g.y - 9;

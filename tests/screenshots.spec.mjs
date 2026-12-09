@@ -23,7 +23,7 @@ for (const scheme of ['light', 'dark']) {
     const tbClip = { clip: { x: tb.x - 24, y: tb.y - 24, width: tb.width + 48, height: tb.height + 48 } };
     await shot('toolbar', tbClip);
     // Toolbar with each mode active.
-    for (const [key, mode] of [['c', 'point'], ['s', 'element']]) {
+    for (const [key, mode] of [['c', 'point'], ['s', 'element'], ['t', 'text']]) {
       await page.keyboard.press(key);
       await expect(ui(page, `.toolbar [aria-pressed=true]`)).toHaveCount(1);
       await settle();
@@ -120,6 +120,45 @@ for (const scheme of ['light', 'dark']) {
     await settle();
     await shot('complete-round');
     await page.keyboard.press('Escape');
+    await context.close();
+  });
+
+  test(`screenshots: edit text (${scheme})`, async ({ browser }) => {
+    const context = await browser.newContext({ colorScheme: scheme, viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+    const page = await context.newPage();
+    await page.goto('/demo/');
+    await ready(page);
+    const shot = (name, opts = {}) => page.screenshot({ path: `${SHOTS}${scheme}-${name}.png`, ...opts });
+    const settle = () => page.waitForTimeout(450);
+    const h2 = await page.locator('.plan-head h2').boundingBox();
+    const card = { clip: { x: 140, y: 190, width: 560, height: 420 } };
+    await page.keyboard.press('t');
+    // Hover: neutral outline + "Click to edit".
+    await page.mouse.move(h2.x + 20, h2.y + h2.height / 2);
+    await settle();
+    await shot('edit-hover', card);
+    // Active editing: the word is selected, then the caret after the typed text.
+    await page.mouse.click(h2.x + h2.width - 12, h2.y + h2.height / 2);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.type(' (billed yearly)');
+    await settle();
+    await shot('edit-caret', { ...card, caret: 'initial' });
+    // Committed: red marker + pin, popover with the diff and Revert.
+    await page.keyboard.press('Enter');
+    await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
+    await writeNote(page, 'Say the billing period up front.');
+    await page.mouse.move(1000, 120);
+    await settle();
+    await shot('edit-popover', card);
+    await save(page);
+    await page.mouse.move(1000, 120);
+    await settle();
+    await shot('edit-marked', card);
+    // The list with the Text edit entry.
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('l');
+    await settle();
+    await shot('edit-list');
     await context.close();
   });
 }
