@@ -5,7 +5,7 @@
 //     label: 'Copy for chat',           // menu + split-button label
 //     description: 'Markdown + images', // one line under the label
 //     icon: 'copy',                     // name from src/icons.js
-//     finishes: true,                   // true = archives the batch to History after success
+//     finishes: true,                   // true = marks the round (and the notes sent) as copied; never clears it
 //     requires: null | 'companion' | 'companion-mac',
 //     run(ctx) -> Promise<{ message, detail? }>
 //   }

@@ -1,7 +1,7 @@
 import { css } from './css.js';
 import { icon } from './icons.js';
 import { h, clamp, modKey, isEditableEvent, prefersReducedMotion } from './dom.js';
-import { describe, resolve, shortLabel } from './inspect.js';
+import { describe, resolve, shortLabel, isContainer, nearestMeaningful, visibleText } from './inspect.js';
 import { assignNames, toMarkdown, toHTML, toJSON, slugFor } from './format.js';
 import { putBatch, getBatch, deleteBatch, listHistory, putBlob, getBlob, deleteBlobs, loadUI, saveUI, pageKey, draftId } from './store.js';
 import { grabFrame, startRecording, stopStream } from './capture.js';
@@ -25,7 +25,10 @@ export function pageMeta() {
   };
 }
 
-const newDraft = () => ({ id: draftId(), pageKey: pageKey(), status: 'draft', created: Date.now(), annotations: [], screenshot: null });
+const newDraft = (round = 1) => ({ id: draftId(), pageKey: pageKey(), status: 'draft', round, created: Date.now(), annotations: [], screenshot: null });
+// Round helpers. A round is the draft batch; copying marks it, it never clears it.
+const isOpen = (a) => !a.resolved;
+const isNewSinceCopy = (b, a) => !!b.copiedAt && !a.copiedAt;
 const allAtts = (batch) => [...batch.annotations.flatMap((a) => a.attachments || []), ...(batch.screenshot ? [batch.screenshot] : [])];
 const stamp = (d = new Date()) => {
   const p = (n) => String(n).padStart(2, '0');
@@ -59,13 +62,17 @@ export class DialNotes {
   async load() {
     try {
       const saved = await getBatch(draftId());
-      if (saved) this.batch = saved;
       this.history = await listHistory();
+      if (saved) this.batch = saved;
+      // Rounds survive reloads: the draft carries its number; with no draft, continue after History.
+      this.batch.round ||= 1 + this.history.reduce((m, b) => Math.max(m, b.round || 0), 0);
     } catch (e) {
       console.warn('[dial-notes] IndexedDB unavailable; notes will not persist.', e);
     }
     this.persist(false);
     this.schedule();
+    // A reload is a likely "code changed" moment: compare every anchor with its fingerprint.
+    requestAnimationFrame(() => this.checkTargets());
   }
 
   // ================================================================ DOM
@@ -99,6 +106,7 @@ export class DialNotes {
       saveUI(this.ui);
     });
     this.popDelete = h('button', { class: 'btn danger', type: 'button' }, icon('trash'), 'Delete');
+    this.popResolve = h('button', { class: 'btn', type: 'button', title: 'Mark as done (R on a focused pin)' }, icon('check'), 'Resolve');
     this.popSave = h('button', { class: 'btn primary', type: 'button' }, 'Save', h('kbd', null, `${modKey}↵`));
     this.pop = h(
       'div',
@@ -114,7 +122,7 @@ export class DialNotes {
       this.popThumbs,
       h('div', { class: 'actions' }, this.actCapture, this.actRecord, this.actAttach),
       this.pinsSeg.el,
-      h('div', { class: 'pop-foot' }, this.popDelete, h('span', { class: 'grow' }), this.popSave),
+      h('div', { class: 'pop-foot' }, this.popDelete, this.popResolve, h('span', { class: 'grow' }), this.popSave),
     );
 
     // ---- List panel (batch + history)
@@ -123,8 +131,9 @@ export class DialNotes {
     this.tabHist = h('button', { type: 'button', role: 'tab', 'aria-selected': 'false' }, icon('history'), 'History');
     this.lBody = h('div', { class: 'panel-body' });
     this.lFootInfo = h('span', { class: 'grow', style: { fontSize: '12px', color: 'var(--fg3)', paddingLeft: '4px' } });
-    this.lClear = h('button', { class: 'btn danger', type: 'button' }, icon('trash'), 'Clear');
+    this.lClear = h('button', { class: 'ib danger', type: 'button', 'aria-label': 'Clear round', title: 'Clear round (undo available)' }, icon('trash'));
     this.lShot = h('button', { class: 'btn', type: 'button', title: 'Capture the viewport with numbered pins' }, icon('camera'), 'Screenshot');
+    this.lComplete = h('button', { class: 'btn primary', type: 'button', title: 'Archive this round to History and start the next one' }, icon('check'), 'Complete round');
     this.list = h(
       'div',
       { class: 'surface float panel', role: 'dialog', 'aria-label': 'Annotations' },
@@ -136,12 +145,12 @@ export class DialNotes {
       ),
       h('div', { style: { padding: '0 8px' } }, h('div', { class: 'tabs', role: 'tablist' }, this.tabBatch, this.tabHist)),
       this.lBody,
-      h('div', { class: 'panel-foot' }, this.lClear, this.lFootInfo, this.lShot),
+      h('div', { class: 'panel-foot' }, this.lClear, this.lFootInfo, this.lShot, this.lComplete),
     );
 
     // ---- Target menu
     this.menuList = h('div', { role: 'menu', 'aria-label': 'Copy targets' });
-    this.menu = h('div', { class: 'surface float menu' }, h('div', { class: 'menu-label' }, 'Finish with'), this.menuList);
+    this.menu = h('div', { class: 'surface float menu' }, h('div', { class: 'menu-label' }, 'Copy the round with'), this.menuList);
 
     // ---- Toolbar
     const tb = (name, ic, label, keys) => h('button', { class: 'tb', type: 'button', 'aria-label': label, 'data-tip': label, 'data-keys': keys || '', 'data-action': name }, ic);
@@ -181,13 +190,14 @@ export class DialNotes {
     );
     this.tip = h('div', { class: 'tip', role: 'tooltip' });
     this.toast = h('div', { class: 'surface float toast', role: 'status', 'aria-live': 'polite' });
+    this.confirmEl = h('div', { class: 'surface float confirm', role: 'alertdialog', 'aria-modal': 'false' });
     this.live = h('div', { class: 'sr', 'aria-live': 'polite' });
 
     this.root = h(
       'div',
       { class: 'root' },
       this.catcher, this.hl, this.marks, this.outlines, this.drawing, this.chip, this.pins,
-      this.pop, this.list, this.menu, this.toolbar, this.toast, this.tip, this.live, this.fileInput,
+      this.pop, this.list, this.menu, this.toolbar, this.toast, this.confirmEl, this.tip, this.live, this.fileInput,
     );
     shadow.append(this.root);
     if (this.ui.collapsed) this.toolbar.setAttribute('data-collapsed', '');
@@ -228,7 +238,12 @@ export class DialNotes {
     on(window, 'scroll', () => this.schedule(), { capture: true, passive: true });
     on(window, 'resize', () => (this.placeToolbar(), this.schedule()));
     on(window, 'pointerdown', (e) => this.onOutside(e), true);
-    this.mo = new MutationObserver(() => this.schedule());
+    this.mo = new MutationObserver(() => {
+      this.schedule();
+      // DOM edits (HMR, re-render, live reload) may have changed an annotated target. Debounced.
+      clearTimeout(this.checkT);
+      this.checkT = setTimeout(() => this.checkTargets(), 250);
+    });
     this.mo.observe(document.body || document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
 
     this.toolbar.addEventListener('click', (e) => {
@@ -293,6 +308,7 @@ export class DialNotes {
     this.pop.querySelector('[data-close]').addEventListener('click', () => this.closeActive(true));
     this.popSave.addEventListener('click', () => this.closeActive(true));
     this.popDelete.addEventListener('click', () => this.active && this.deleteAnn(this.active.ann));
+    this.popResolve.addEventListener('click', () => this.active && this.resolveAnn(this.active.ann));
     this.popNote.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
@@ -344,6 +360,7 @@ export class DialNotes {
     this.tabHist.addEventListener('click', () => this.setTab('history'));
     this.lClear.addEventListener('click', () => this.clearBatch());
     this.lShot.addEventListener('click', () => this.captureScreenshot());
+    this.lComplete.addEventListener('click', () => this.completeRound());
     this.lBody.addEventListener('keydown', (e) => {
       const items = [...this.lBody.querySelectorAll('.item')];
       const i = items.indexOf(this.shadow.activeElement);
@@ -582,7 +599,12 @@ export class DialNotes {
       const el = this.elementAt(o.x, o.y);
       ann.point = { x: Math.round(o.x + scrollX), y: Math.round(o.y + scrollY), vx: Math.round(o.x), vy: Math.round(o.y) };
       if (el) {
-        ann.targets = [describe(el)];
+        ann.targets = [describe(el, { style: true })];
+        // Background / big container hit: also report what the pointer was most likely aimed at.
+        if (isContainer(el)) {
+          const near = nearestMeaningful(o.x, o.y, { skip: (n) => n === this.host || n.localName === 'dial-notes' });
+          if (near) ann.nearest = { ...describe(near.el, { style: true }), distance: near.distance, within: near.within };
+        }
         const r = el.getBoundingClientRect();
         ann.anchor = { selector: ann.targets[0].selector, dx: Math.round(o.x - r.left), dy: Math.round(o.y - r.top) };
         ann._anchor = el;
@@ -597,9 +619,9 @@ export class DialNotes {
         ann.anchor = { selector: ann.container.selector, dx: Math.round(r.left - cr.left), dy: Math.round(r.top - cr.top) };
         ann._anchor = container;
       }
-      ann.targets = covered.map((el) => describe(el));
+      ann.targets = covered.map((el, i) => describe(el, { style: i < 3 }));
     } else {
-      ann.targets = o.elements.map((el) => describe(el));
+      ann.targets = o.elements.map((el) => describe(el, { style: true }));
       ann._els = o.elements;
     }
     return ann;
@@ -730,6 +752,7 @@ export class DialNotes {
   }
 
   escape() {
+    if (this.confirmEl.hasAttribute('data-open')) return this.closeConfirm(), true;
     if (this.panel) return this.togglePanel(null), true;
     if (this.active) return this.closeActive(false), true;
     if (this.selection.length) return (this.selection = []), this.schedule(), true;
@@ -766,6 +789,7 @@ export class DialNotes {
   changed(ann) {
     if (ann.draft && (ann.note.trim() || ann.attachments.length)) {
       delete ann.draft;
+      ann.fp = this.fingerprint(ann);
       this.batch.annotations.push(ann);
     }
     this.persist();
@@ -777,9 +801,12 @@ export class DialNotes {
       clearTimeout(this.saveT);
       this.saveT = setTimeout(() => this.flush(), 150);
     }
-    const n = this.batch.annotations.length;
+    const n = this.batch.annotations.filter(isOpen).length;
     this.listBadge.textContent = n ? String(n) : '';
     this.dotBadge.textContent = n ? String(n) : '';
+    const state = `Round ${this.batch.round || 1}${this.batch.copiedAt ? ' · copied' : ''}`;
+    this.btn.list.dataset.tip = `Notes & history · ${state}`;
+    this.toolbar.dataset.round = state;
     if (this.panel === 'list') this.renderList();
   }
 
@@ -811,7 +838,7 @@ export class DialNotes {
     const n = b.annotations.length;
     this.closeActive(true, true);
     this.togglePanel(null);
-    this.batch = newDraft();
+    this.batch = newDraft(b.round || 1);
     this.persist();
     this.flush();
     this.schedule();
@@ -827,6 +854,173 @@ export class DialNotes {
     this.persist();
     this.flush();
     this.schedule();
+  }
+
+  // ================================================================ Rounds: fingerprints, resolve, complete
+  // The element an annotation is anchored to (point target, area container, picked element).
+  targetEl(ann) {
+    if (ann.kind === 'element') return this.elementsOf(ann)[0] || null;
+    return this.anchorOf(ann) || (ann.kind === 'area' && ann.targets[0] ? resolve(ann.targets[0].selector) : null);
+  }
+
+  // Anchor fingerprint: selector + visible text + size. Position is left out on purpose:
+  // sticky headers and scroll-linked layouts move without the code changing.
+  fingerprint(ann) {
+    const el = this.targetEl(ann);
+    const sel = ann.anchor?.selector || ann.targets[0]?.selector;
+    if (!el || !sel) return sel ? { sel, missing: true } : null;
+    // Areas: the container only anchors (present / detached); what changed is judged by the
+    // covered elements, so an edit elsewhere in the same card does not flag the area.
+    if (ann.kind === 'area') return { sel, text: this.areaText(ann), w: null, h: null, vw: innerWidth };
+    const r = el.getBoundingClientRect();
+    return { sel, text: isContainer(el) ? null : visibleText(el, 80), w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth };
+  }
+
+  areaText(ann) {
+    return ann.targets.map((t) => {
+      const el = resolve(t.selector);
+      return el ? visibleText(el, 80) : '∅';
+    }).join(' | ');
+  }
+
+  // Never clears anything: flags `changed` (sticky until the note is opened or resolved) and
+  // `detached` (target gone; the note moves to the list's Detached section until it comes back).
+  checkTargets() {
+    if (!this.batch) return;
+    let dirty = false;
+    for (const a of this.batch.annotations) {
+      if (a.resolved || !a.fp || a.fp.missing) continue;
+      const el = resolve(a.fp.sel);
+      const detached = !el;
+      if (!!a.detached !== detached) {
+        a.detached = detached || undefined;
+        dirty = true;
+      }
+      if (!el || a.changed) continue;
+      const r = el.getBoundingClientRect();
+      const text = a.fp.text == null ? null : a.kind === 'area' ? this.areaText(a) : visibleText(el, 80);
+      const sized = a.fp.w != null && a.fp.vw === innerWidth && (Math.abs(Math.round(r.width) - a.fp.w) > 1 || Math.abs(Math.round(r.height) - a.fp.h) > 1);
+      if (text !== a.fp.text || sized) {
+        a.changed = Date.now();
+        dirty = true;
+      }
+    }
+    if (dirty) {
+      this.persist();
+      this.schedule();
+    }
+  }
+
+  resolveAnn(ann, { silent } = {}) {
+    if (!ann || ann.draft || ann.resolved) return;
+    if (this.active?.ann === ann) this.closeActive(true, true);
+    const i = this.batch.annotations.indexOf(ann);
+    const pin = this.pins.querySelector(`[data-id="${ann.id}"]`);
+    const hadFocus = pin && this.shadow.activeElement === pin;
+    ann._leaving = true;
+    this.schedule();
+    const done = () => {
+      delete ann._leaving;
+      ann.resolved = Date.now();
+      delete ann.changed;
+      this.persist();
+      this.flush();
+      this.schedule();
+      if (hadFocus) requestAnimationFrame(() => (this.pins.querySelector('.pin:not([data-hidden])') || this.btn.list).focus({ preventScroll: true }));
+    };
+    if (prefersReducedMotion()) done();
+    else setTimeout(done, 190);
+    this.announce(`Note ${i + 1} resolved`);
+    if (!silent) this.showToast({ msg: `Resolved note ${i + 1}`, undo: () => this.unresolveAnn(ann) });
+  }
+
+  unresolveAnn(ann) {
+    delete ann.resolved;
+    delete ann._leaving;
+    ann.fp = this.fingerprint(ann);
+    this.persist();
+    this.flush();
+    this.schedule();
+  }
+
+  completeRound() {
+    const b = this.batch;
+    if (!b.annotations.length && !b.screenshot) return this.showToast({ msg: 'Nothing in this round yet' });
+    const open = b.annotations.filter(isOpen);
+    if (!open.length) return this.finishRound(false);
+    this.confirm({
+      title: `Complete Round ${b.round || 1}?`,
+      body: `${plural(open.length, 'note')} ${open.length === 1 ? 'is' : 'are'} not resolved.`,
+      options: [
+        { label: 'Carry unresolved into next round', primary: true, fn: () => this.finishRound(true) },
+        { label: 'Archive all', fn: () => this.finishRound(false) },
+        { label: 'Cancel', ghost: true },
+      ],
+    });
+  }
+
+  // Archive the round to History (re-copyable) and start the next one, with a short exit fade.
+  async finishRound(carry) {
+    this.closeActive(true, true);
+    this.togglePanel(null);
+    this.flush();
+    const b = this.snapshot();
+    const n = b.round || 1;
+    const at = Date.now();
+    const open = b.annotations.filter(isOpen);
+    const archived = { ...b, id: `r_${at}_${uid()}`, status: 'round', round: n, completedAt: at, copiedAt: b.copiedAt || null, copies: b.copies || [], carried: carry ? open.length : 0 };
+    this.root.setAttribute('data-leaving', '');
+    await new Promise((r) => setTimeout(r, prefersReducedMotion() ? 0 : 200));
+    await putBatch(archived);
+    this.history.unshift(archived);
+    const next = newDraft(n + 1);
+    if (carry)
+      next.annotations = open.map((a) => {
+        const c = { ...a };
+        for (const k of ['copiedAt', 'changed', 'detached', 'resolved']) delete c[k];
+        return c;
+      });
+    this.batch = next;
+    for (const a of next.annotations) a.fp = this.fingerprint(a);
+    this.persist();
+    await this.flush();
+    this.root.removeAttribute('data-leaving');
+    this.schedule();
+    this.showToast({ msg: `Round ${n} archived · Round ${n + 1} started`, detail: carry && open.length ? `${plural(open.length, 'unresolved note')} carried over` : 'Find it under History', ok: true });
+  }
+
+  confirm({ title, body, options }) {
+    this.hideToast();
+    this.togglePanel(null);
+    const prev = this.shadow.activeElement || document.activeElement;
+    const btns = options.map((o) => {
+      const b = h('button', { class: `btn${o.primary ? ' primary' : ''}${o.ghost ? ' ghost' : ''}`, type: 'button' }, o.label);
+      b.addEventListener('click', () => {
+        this.closeConfirm();
+        o.fn?.();
+      });
+      return b;
+    });
+    this.confirmEl.replaceChildren(h('b', { id: 'dn-confirm-t' }, title), body ? h('p', null, body) : null, h('div', { class: 'opts' }, btns));
+    this.confirmEl.setAttribute('aria-labelledby', 'dn-confirm-t');
+    this.confirmEl.setAttribute('data-open', '');
+    const cw = this.confirmEl.offsetWidth;
+    const ch = this.confirmEl.offsetHeight;
+    const { x, y, w, h: tbh, corner } = this.tb;
+    const cx = corner[1] === 'r' ? x + w - cw : x;
+    const cy = corner[0] === 'b' ? y - ch - 8 : y + tbh + 8;
+    this.setXY(this.confirmEl, clamp(cx, 8, innerWidth - cw - 8), clamp(cy, 8, innerHeight - ch - 8));
+    this.confirmEl.style.setProperty('--origin', corner[0] === 'b' ? 'bottom right' : 'top right');
+    this.confirmPrev = prev;
+    (btns.find((b) => b.classList.contains('primary')) || btns[0]).focus({ preventScroll: true });
+  }
+
+  closeConfirm() {
+    this.confirmEl.removeAttribute('data-open');
+    if (this.confirmEl.contains(this.shadow.activeElement)) {
+      this.shadow.activeElement.blur();
+      if (this.confirmPrev && this.confirmPrev.isConnected && this.confirmPrev.focus) this.confirmPrev.focus({ preventScroll: true });
+    }
   }
 
   // ================================================================ Attachments
@@ -1044,6 +1238,14 @@ export class DialNotes {
     this.popSub.title = sub;
     this.popNote.value = ann.note || '';
     this.popDelete.style.visibility = ann.draft ? 'hidden' : 'visible';
+    this.popResolve.style.display = ann.draft || ann.resolved ? 'none' : '';
+    // Opening a flagged note counts as "checked it": clear the flag and re-fingerprint.
+    if (ann.changed) {
+      delete ann.changed;
+      ann.fp = this.fingerprint(ann);
+      this.popSub.textContent = `Target changed, check it · ${sub}`;
+      this.persist();
+    }
     this.renderThumbs(ann);
     this.autosize();
     this.pop.setAttribute('data-open', '');
@@ -1144,13 +1346,15 @@ export class DialNotes {
 
   renderList() {
     const b = this.batch;
-    const n = b.annotations.length;
+    const open = b.annotations.filter((a) => !a.resolved);
+    const n = open.length;
     const nAtt = allAtts(b).length;
-    this.lCount.textContent = `${plural(n, 'note')} · ${plural(nAtt, 'file')} in this batch`;
+    const nNew = open.filter((a) => isNewSinceCopy(b, a)).length;
+    this.lCount.textContent = `Round ${b.round || 1}${b.copiedAt ? ' · copied' : ''} · ${plural(n, 'note')}${nNew ? ` · ${nNew} new since copy` : ''} · ${plural(nAtt, 'file')}`;
     this.lFootInfo.textContent = '';
-    this.lClear.style.display = this.tab === 'batch' ? '' : 'none';
-    this.lShot.style.display = this.tab === 'batch' ? '' : 'none';
-    this.lClear.disabled = !n && !b.screenshot;
+    for (const el of [this.lClear, this.lShot, this.lComplete]) el.style.display = this.tab === 'batch' ? '' : 'none';
+    this.lClear.disabled = !b.annotations.length && !b.screenshot;
+    this.lComplete.disabled = !b.annotations.length && !b.screenshot;
     if (this.tab === 'history') return this.renderHistory();
     const nodes = [];
     if (b.screenshot) {
@@ -1165,56 +1369,85 @@ export class DialNotes {
       });
       nodes.push(h('div', { class: 'shot' }, this.thumb(s, {}), h('span', { class: 'l' }, 'Annotated screenshot', h('span', null, `${s.width}×${s.height} · pins included`)), copy, rm));
     }
-    if (!n) {
+    if (!b.annotations.length) {
       nodes.push(
         h(
           'div',
           { class: 'empty' },
           h('b', null, 'Point, describe, copy'),
-          'Notes collect here until you copy the batch.',
+          'Notes collect here. Copying keeps them on the page until you resolve them or complete the round.',
           h(
             'div',
             { class: 'steps' },
             h('div', { class: 'row' }, h('span', { class: 'n' }, '1'), 'Point at a spot or drag an area', h('kbd', null, 'C')),
             h('div', { class: 'row' }, h('span', { class: 'n' }, '2'), 'Describe it, paste or capture images', h('kbd', null, `${modKey}V`)),
-            h('div', { class: 'row' }, h('span', { class: 'n' }, '3'), 'Copy the batch for chat', h('kbd', null, `${modKey}⇧C`)),
+            h('div', { class: 'row' }, h('span', { class: 'n' }, '3'), 'Copy the round for chat', h('kbd', null, `${modKey}⇧C`)),
           ),
         ),
       );
     } else {
-      b.annotations.forEach((a, i) => {
-        const found = a.kind === 'element' ? this.elementsOf(a).length > 0 : true;
+      const row = (a, i) => {
         const t = a.targets[0];
         const where =
           a.kind === 'point' ? `Point ${a.point.x},${a.point.y}${t ? ' · ' + t.selector : ''}` : a.kind === 'area' ? `Area ${a.area.w}×${a.area.h} · ${plural(a.targets.length, 'element')}` : (t.component?.name ? t.component.name + ' · ' : '') + t.selector;
+        const tags = [];
+        if (a.resolved) tags.push(h('span', { class: 'tag' }, 'Resolved'));
+        else {
+          if (a.changed) tags.push(h('span', { class: 'tag', 'data-tone': 'changed' }, 'Changed, check it'));
+          if (isNewSinceCopy(b, a)) tags.push(h('span', { class: 'tag' }, 'New since copy'));
+          else if (a.copiedAt) tags.push(h('span', { class: 'tag' }, 'Copied'));
+        }
         const item = h(
           'button',
-          { class: 'item', type: 'button', 'data-id': a.id, 'data-detached': found ? null : '' },
+          { class: 'item', type: 'button', 'data-id': a.id, 'data-detached': a.detached ? '' : null },
           h('span', { class: 'num' }, String(i + 1)),
           h(
             'span',
             { class: 'meta' },
             h('span', { class: a.note ? 'n' : 'n muted' }, a.note || 'No note'),
             h('span', { class: 's' }, where),
+            tags.length ? h('span', { class: 'tags' }, tags) : null,
             a.attachments.length ? h('span', { class: 'thumbs sm' }, a.attachments.slice(0, 6).map((att) => this.thumb(att, { small: true }))) : null,
           ),
         );
-        item.addEventListener('click', () => this.focusAnn(a));
-        nodes.push(item);
-      });
+        if (!a.resolved && !a.detached) item.addEventListener('click', () => this.focusAnn(a));
+        else item.addEventListener('click', () => this.openPopDetached(a));
+        const act = a.resolved
+          ? h('button', { class: 'ib sm', type: 'button', 'aria-label': `Undo resolve of note ${i + 1}`, title: 'Undo resolve', 'data-unresolve': a.id }, icon('undo'))
+          : h('button', { class: 'ib sm', type: 'button', 'aria-label': `Resolve note ${i + 1}`, title: 'Resolve', 'data-resolve': a.id }, icon('check'));
+        act.addEventListener('click', (e) => {
+          e.stopPropagation();
+          a.resolved ? this.unresolveAnn(a) : this.resolveAnn(a);
+        });
+        return h('div', { class: 'irow', 'data-resolved': a.resolved ? '' : null }, item, act);
+      };
+      const idx = new Map(b.annotations.map((a, i) => [a, i]));
+      const active = b.annotations.filter((a) => !a.resolved && !a.detached);
+      const detached = b.annotations.filter((a) => !a.resolved && a.detached);
+      const resolved = b.annotations.filter((a) => a.resolved);
+      nodes.push(...active.map((a) => row(a, idx.get(a))));
+      if (detached.length) nodes.push(h('div', { class: 'sec', 'data-sec': 'detached' }, `Detached · target not found (${detached.length})`), ...detached.map((a) => row(a, idx.get(a))));
+      if (resolved.length) nodes.push(h('div', { class: 'sec', 'data-sec': 'resolved' }, `Resolved (${resolved.length})`), ...resolved.map((a) => row(a, idx.get(a))));
     }
     this.lBody.replaceChildren(...nodes);
   }
 
+  // Detached / resolved notes have no pin: open the popover centred so the note stays editable.
+  openPopDetached(ann) {
+    this.togglePanel(null);
+    this.openPop(ann);
+  }
+
   renderHistory() {
     if (!this.history.length) {
-      this.lBody.replaceChildren(h('div', { class: 'empty' }, h('b', null, 'No copied batches yet'), 'Each copy archives the batch here so you can copy it again later.'));
+      this.lBody.replaceChildren(h('div', { class: 'empty' }, h('b', null, 'No completed rounds yet'), 'Complete round archives the round here so you can copy it again later.'));
       return;
     }
     const target = getTarget(this.ui.target);
     this.lBody.replaceChildren(
       ...this.history.map((hb) => {
-        const last = (hb.copies || [])[hb.copies.length - 1];
+        const copies = hb.copies || [];
+        const last = copies[copies.length - 1];
         const again = h('button', { class: 'btn', type: 'button', title: `Run “${target.label}” on this batch` }, icon('resend'), 'Copy');
         again.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -1225,7 +1458,9 @@ export class DialNotes {
           e.stopPropagation();
           this.history = this.history.filter((x) => x !== hb);
           await deleteBatch(hb.id);
-          deleteBlobs(allAtts(hb).map((a) => a.id));
+          // Carried-over notes share blobs with the round they came from.
+          const inUse = new Set([...allAtts(this.batch), ...this.history.flatMap(allAtts)].map((a) => a.id));
+          deleteBlobs(allAtts(hb).map((a) => a.id).filter((id) => !inUse.has(id)));
           this.renderList();
         });
         return h(
@@ -1234,9 +1469,16 @@ export class DialNotes {
           h(
             'span',
             { class: 'meta' },
-            h('span', { class: 'n' }, `${plural(hb.annotations.length, 'note')} · ${plural(allAtts(hb).length, 'file')}`),
+            h('span', { class: 'n' }, `${hb.round ? `Round ${hb.round} · ` : ''}${plural(hb.annotations.length, 'note')} · ${plural(allAtts(hb).length, 'file')}`),
             h('span', { class: 's' }, hb.page?.route || ''),
-            h('span', { class: 'status' }, h('i'), `Copied ${last ? `· ${last.label}` : ''} · ${fmtTime(hb.copiedAt)}${hb.copies.length > 1 ? ` · ${hb.copies.length}×` : ''}`),
+            h(
+              'span',
+              { class: 'status' },
+              h('i'),
+              hb.completedAt
+                ? `Completed · ${fmtTime(hb.completedAt)}${copies.length ? ` · copied ${copies.length}×` : ' · never copied'}${hb.carried ? ` · ${hb.carried} carried` : ''}`
+                : `Copied ${last ? `· ${last.label}` : ''} · ${fmtTime(hb.copiedAt)}${copies.length > 1 ? ` · ${copies.length}×` : ''}`,
+            ),
           ),
           again,
           del,
@@ -1330,7 +1572,7 @@ export class DialNotes {
         (filesP ||= Promise.all(atts.map(async (att) => ({ name: names.get(att.id), type: att.type, att, blob: await getBlob(att.id) }))).then((fs) => fs.filter((f) => f.blob))),
       getBlob: (att) => getBlob(att.id),
       clipboard: { write: (map) => this.clipboardWrite(map) },
-      companion: { url: this.companionUrl, save: (o) => this.companionSave(batch, ctx, o) },
+      companion: { url: this.companionUrl, check: () => this.checkCompanion(), save: (o) => this.companionSave(batch, ctx, o) },
       download,
       toPNG,
       pickImage: () => {
@@ -1392,16 +1634,39 @@ export class DialNotes {
     if (!target || this.busy) return;
     const isDraft = batch === this.batch;
     if (isDraft && this.active) this.closeActive(true, true);
-    if (target.finishes && !batch.annotations.length && !batch.screenshot && !opts.force) {
-      this.showToast({ msg: 'This batch is empty.', action: { label: 'Copy anyway', fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
+    let payload = batch;
+    let chosen = null;
+    if (isDraft) {
+      batch.page = pageMeta();
+      // A round copies its unresolved notes. After a copy, offer "only new" vs "all" when both exist.
+      const open = batch.annotations.filter(isOpen);
+      const fresh = open.filter((a) => isNewSinceCopy(batch, a));
+      let scope = opts.scope || 'all';
+      if (target.finishes && !opts.scope && fresh.length && fresh.length < open.length) {
+        this.confirm({
+          title: `Copy Round ${batch.round || 1} again`,
+          body: `${plural(fresh.length, 'note')} added since the last copy.`,
+          options: [
+            { label: `Copy only new (${fresh.length})`, primary: true, fn: () => this.runTarget(target, batch, { ...opts, scope: 'new' }) },
+            { label: `Copy all (${open.length})`, fn: () => this.runTarget(target, batch, { ...opts, scope: 'all' }) },
+            { label: 'Cancel', ghost: true },
+          ],
+        });
+        return;
+      }
+      chosen = scope === 'new' ? fresh : open;
+      const number = new Map(batch.annotations.map((a, i) => [a, i + 1]));
+      payload = { ...batch, scope, annotations: chosen.map((a) => ({ ...a, number: number.get(a) })) };
+    }
+    if (target.finishes && !payload.annotations.length && !payload.screenshot && !opts.force) {
+      this.showToast({ msg: 'This round has nothing to copy.', action: { label: 'Copy anyway', fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
       return;
     }
-    if (isDraft) batch.page = pageMeta();
     this.busy = true;
     this.send.setAttribute('data-busy', '');
     let res;
     try {
-      res = await target.run(this.makeContext(batch));
+      res = await target.run(this.makeContext(payload));
     } catch (e) {
       this.showToast({ msg: `${target.label} failed`, detail: e.message || String(e), error: true });
       return;
@@ -1409,45 +1674,36 @@ export class DialNotes {
       this.busy = false;
       this.send.removeAttribute('data-busy');
     }
-    const entry = { target: target.id, label: target.label, at: Date.now(), detail: res?.detail || '' };
-    let undo = null;
+    const entry = { target: target.id, label: target.label, at: Date.now(), detail: res?.detail || '', scope: payload.scope, n: payload.annotations.length };
+    let msg = res?.message || 'Done';
     if (target.finishes) {
-      if (isDraft) undo = await this.archive(entry);
-      else {
-        batch.copies = [...(batch.copies || []), entry];
-        batch.copiedAt = entry.at;
+      // Copying never clears the screen: mark the round and the notes that went out.
+      batch.copies = [...(batch.copies || []), entry];
+      batch.copiedAt = entry.at;
+      if (isDraft) {
+        for (const a of chosen) {
+          a.copiedAt = entry.at;
+          a.fp = this.fingerprint(a);
+          delete a.changed;
+        }
+        msg = `Copied · Round ${batch.round || 1}`;
+        this.persist();
+        await this.flush();
+        this.schedule();
+      } else {
         await putBatch(batch);
-        if (this.panel === 'list') this.renderList();
+        msg = `Copied · Round ${batch.round || '?'} (History)`;
       }
+      if (this.panel === 'list') this.renderList();
     }
     this.goIcon.setAttribute('data-done', '');
     clearTimeout(this.goT);
     this.goT = setTimeout(() => this.goIcon.removeAttribute('data-done'), 1600);
     this.lastResult = { target: target.id, ...res };
-    this.showToast({ msg: res?.message || 'Done', detail: res?.detail, ok: true, undo, undoLabel: 'Keep editing' });
+    // Plain "Copied · Round N"; the target's own summary (files saved, image hint...) goes underneath.
+    const detail = target.finishes ? [res?.message, res?.detail].filter(Boolean).join(' · ') : res?.detail;
+    this.showToast({ msg, detail, ok: true });
     return res;
-  }
-
-  // Copied batches move to History; a fresh draft starts. Returns an undo that reopens it as the draft.
-  async archive(entry) {
-    const b = this.snapshot();
-    const archived = { ...b, id: `b_${Date.now()}_${uid()}`, status: 'copied', copiedAt: entry.at, copies: [entry] };
-    await putBatch(archived);
-    this.history.unshift(archived);
-    this.batch = newDraft();
-    await deleteBatch(this.batch.id);
-    this.persist(false);
-    this.schedule();
-    return async () => {
-      this.history = this.history.filter((x) => x !== archived);
-      await deleteBatch(archived.id);
-      this.batch = { ...archived, id: draftId(), status: 'draft' };
-      delete this.batch.copiedAt;
-      delete this.batch.copies;
-      this.persist();
-      await this.flush();
-      this.schedule();
-    };
   }
 
   // ================================================================ Layout loop
@@ -1513,13 +1769,17 @@ export class DialNotes {
     // Persistent marks: area rectangles (and element boxes while capturing with pins).
     const marks = [];
     for (const a of this.batch.annotations.concat(this.active?.ann.draft ? [this.active.ann] : [])) {
+      if (a.resolved || a.detached) continue;
       if (a.kind === 'area' || (this.forceMarks && a.kind === 'element')) {
         const g = this.geom(a);
-        if (g) marks.push([g, this.active?.ann === a]);
+        if (g) marks.push([g, this.active?.ann === a, a._leaving]);
       }
     }
     sync(this.marks, marks.length, () => h('div', { class: 'outline', 'data-mark': '' }));
-    marks.forEach(([g, on], i) => place(this.marks.children[i], g, on));
+    marks.forEach(([g, on, leaving], i) => {
+      place(this.marks.children[i], g, on);
+      this.marks.children[i].toggleAttribute('data-leaving', !!leaving);
+    });
 
     // Transient outlines: multi-selection, the element(s) of the open note, hovered pin.
     const els = [...this.selection];
@@ -1538,12 +1798,19 @@ export class DialNotes {
   drawPins() {
     const anns = this.batch.annotations.slice();
     if (this.active?.ann.draft) anns.push(this.active.ann);
-    const want = new Map(anns.map((a, i) => [a.id, [a, i]]));
+    // Numbers stay stable within a round: resolved and detached notes keep their slot, just no pin.
+    const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => (!a.resolved || a._leaving) && !a.detached));
     for (const pin of [...this.pins.children]) if (!want.has(pin.dataset.id)) pin.remove();
     for (const [id, [ann, i]] of want) {
       let pin = this.pins.querySelector(`[data-id="${id}"]`);
       if (!pin) {
-        pin = h('button', { class: 'pin', type: 'button', role: 'listitem', 'data-id': id, 'data-kind': ann.kind }, h('span'));
+        pin = h('button', { class: 'pin', type: 'button', role: 'listitem', 'data-id': id, 'data-kind': ann.kind }, h('span'), h('span', { class: 'pc', 'aria-hidden': 'true' }, icon('check')), h('i', { class: 'cd', 'aria-hidden': 'true' }));
+        pin.addEventListener('keydown', (e) => {
+          if (e.code !== 'KeyR' || e.metaKey || e.ctrlKey || e.altKey) return;
+          e.preventDefault();
+          e.stopPropagation();
+          this.resolveAnn(this.batch.annotations.find((x) => x.id === id));
+        });
         pin.addEventListener('pointerdown', (e) => e.stopPropagation());
         pin.addEventListener('click', () => {
           const a = this.batch.annotations.find((x) => x.id === id);
@@ -1554,7 +1821,13 @@ export class DialNotes {
         this.pins.append(pin);
       }
       pin.firstChild.textContent = String(i + 1);
-      pin.setAttribute('aria-label', `Note ${i + 1}${ann.note ? ': ' + ann.note.slice(0, 60) : ''}`);
+      const copied = !!ann.copiedAt && !isNewSinceCopy(this.batch, ann);
+      pin.toggleAttribute('data-copied', copied);
+      pin.toggleAttribute('data-changed', !!ann.changed);
+      pin.toggleAttribute('data-new', isNewSinceCopy(this.batch, ann));
+      pin.toggleAttribute('data-leaving', !!ann._leaving);
+      pin.title = ann.changed ? 'Changed, check it' : copied ? 'Copied' : '';
+      pin.setAttribute('aria-label', `Note ${i + 1}${copied ? ' (copied)' : ''}${ann.changed ? ' (changed, check it)' : ''}${ann.note ? ': ' + ann.note.slice(0, 60) : ''}. Press R to resolve.`);
       pin.toggleAttribute('data-active', this.active?.ann === ann);
       const g = this.geom(ann);
       const visible = g && g.y + g.h > -24 && g.y < innerHeight + 24 && g.x + g.w > -24 && g.x < innerWidth + 24;
@@ -1563,17 +1836,18 @@ export class DialNotes {
       let x;
       let y;
       if (ann.kind === 'point') {
-        x = g.x;
-        y = g.y - 22; // bottom-left corner on the point
+        // Tip dot (::after) on the point; the 18px body sits 8px up-right so it does not cover the target.
+        x = g.x + 8;
+        y = g.y - 8 - 18;
       } else if (ann.kind === 'area') {
-        x = g.x - 11;
-        y = g.y - 11;
+        x = g.x - 9;
+        y = g.y - 9;
       } else {
-        x = g.x + g.w - 11;
-        y = g.y - 11;
+        x = g.x + g.w - 9;
+        y = g.y - 9;
       }
-      pin.style.setProperty('--x', `${Math.round(clamp(x, 2, innerWidth - 26))}px`);
-      pin.style.setProperty('--y', `${Math.round(clamp(y, 2, innerHeight - 24))}px`);
+      pin.style.setProperty('--x', `${Math.round(clamp(x, 2, innerWidth - 22))}px`);
+      pin.style.setProperty('--y', `${Math.round(clamp(y, 2, innerHeight - 20))}px`);
     }
   }
 

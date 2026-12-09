@@ -39,6 +39,10 @@ function segment(el) {
   return seg;
 }
 
+const LANDMARKS = new Set(['header', 'nav', 'main', 'footer', 'aside', 'form', 'dialog', 'section', 'article']);
+const LANDMARK_ROLES = new Set(['banner', 'navigation', 'main', 'contentinfo', 'complementary', 'form', 'dialog', 'region', 'search', 'toolbar', 'tablist', 'menu', 'menubar', 'listbox', 'grid', 'table']);
+
+// A stable hook on this element alone: id, test attribute, or a landmark tag/role that is unique on the page.
 function anchorFor(el, doc) {
   if (el.id && !GENERATED_ID.test(el.id) && isUnique(doc, '#' + esc(el.id), el)) return '#' + esc(el.id);
   for (const a of ['data-testid', 'data-test-id', 'data-test', 'data-cy', 'data-qa', 'data-component']) {
@@ -48,46 +52,142 @@ function anchorFor(el, doc) {
       if (isUnique(doc, s, el)) return s;
     }
   }
+  const tag = el.localName;
+  const role = el.getAttribute('role');
+  if (LANDMARKS.has(tag) || (role && LANDMARK_ROLES.has(role))) {
+    const cands = [tag];
+    const cls = stableClasses(el).slice(0, 2);
+    if (cls.length) cands.push(tag + cls.map((c) => '.' + esc(c)).join(''));
+    if (role) cands.push(`${tag}[role="${attrStr(role)}"]`);
+    const label = el.getAttribute('aria-label');
+    if (label && label.length <= 60) cands.push(`${tag}[aria-label="${attrStr(label)}"]`);
+    for (const s of cands) if (isUnique(doc, s, el)) return s;
+  }
   return null;
 }
 
+// Every selector is anchored: either the element's own stable hook, or
+// `<nearest stable ancestor> > child > ... > el`, with nth-of-type on every step that has
+// same-tag siblings, so sibling elements always get parallel paths (`footer > a:nth-of-type(1)`,
+// `footer > a:nth-of-type(2)`). Falls back to `body > ...`. Verified with querySelectorAll === 1.
 export function robustSelector(el) {
   if (!el || el.nodeType !== 1) return '';
   const doc = el.ownerDocument;
   if (el === doc.documentElement) return 'html';
   if (el === doc.body) return 'body';
-  if (el.id && !GENERATED_ID.test(el.id) && isUnique(doc, '#' + esc(el.id), el)) return '#' + esc(el.id);
+  const own = anchorFor(el, doc);
+  if (own) return own;
   for (const a of TEST_ATTRS) {
+    if (a === 'role' && LANDMARK_ROLES.has(el.getAttribute('role'))) continue;
     const v = el.getAttribute(a);
     if (v && v.length <= 60) {
       const s = `${el.localName}[${a}="${attrStr(v)}"]`;
       if (isUnique(doc, s, el)) return s;
     }
   }
-  // Climb until the path is unique AND carries at least one stable hook (class, id, attribute),
-  // anchoring on an ancestor id / test attribute when one is found. `li:nth-of-type(1) > a`
-  // is unique but useless for finding source; `nav[data-testid="top-nav"] > ul > li:nth-of-type(1) > a` is not.
-  const meaningful = (s) => /[#.[]/.test(s);
-  const parts = [];
-  let cur = el;
-  let firstUnique = null;
-  for (let depth = 0; cur && cur.nodeType === 1 && cur !== doc.documentElement; depth++) {
-    if (cur !== el) {
-      const anchor = anchorFor(cur, doc);
-      if (anchor) {
-        const s = [anchor, ...parts].join(' > ');
-        if (isUnique(doc, s, el)) return s;
-      }
+  const parts = [segment(el)];
+  for (let cur = el.parentElement; cur && cur !== doc.documentElement; cur = cur.parentElement) {
+    const anchor = cur === doc.body ? 'body' : anchorFor(cur, doc);
+    if (anchor) {
+      const s = [anchor, ...parts].join(' > ');
+      if (isUnique(doc, s, el)) return s;
     }
     parts.unshift(cur === doc.body ? 'body' : segment(cur));
-    const s = parts.join(' > ');
-    if (isUnique(doc, s, el)) {
-      firstUnique ||= s;
-      if (meaningful(s) || depth >= 4) return s;
-    }
-    cur = cur.parentElement;
   }
-  return firstUnique || parts.join(' > ');
+  // Fully positional path from <html>; unique by construction.
+  const full = ['html', ...parts].join(' > ');
+  return full;
+}
+
+// ------------------------------------------------------------------ computed style
+const hex2 = (n) => Math.round(n).toString(16).padStart(2, '0');
+function parseColor(c) {
+  const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(c || '');
+  if (!m) return null;
+  let a = m[4] == null ? 1 : m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+  return { r: +m[1], g: +m[2], b: +m[3], a };
+}
+export function colorStr(c) {
+  const p = parseColor(c);
+  if (!p) return c || '';
+  if (p.a >= 1) return `#${hex2(p.r)}${hex2(p.g)}${hex2(p.b)}`;
+  return `rgba(${p.r}, ${p.g}, ${p.b}, ${+p.a.toFixed(2)})`;
+}
+const firstFamily = (f) => (String(f || '').split(',')[0] || '').trim().replace(/^["']|["']$/g, '');
+
+// Compact computed style of one element. Transparent backgrounds are resolved by walking up
+// to the first ancestor with an opaque (alpha > 0) background colour; `bgFrom` names it.
+export function styleOf(el) {
+  if (!el || el.nodeType !== 1) return null;
+  const cs = getComputedStyle(el);
+  const out = {
+    color: colorStr(cs.color),
+    background: null,
+    bgFrom: null,
+    fontFamily: firstFamily(cs.fontFamily),
+    fontSize: cs.fontSize,
+    lineHeight: cs.lineHeight,
+    fontWeight: cs.fontWeight,
+    letterSpacing: cs.letterSpacing,
+  };
+  for (let n = el; n; n = n.parentElement) {
+    const ns = n === el ? cs : getComputedStyle(n);
+    const p = parseColor(ns.backgroundColor);
+    const img = ns.backgroundImage && ns.backgroundImage !== 'none';
+    if ((p && p.a > 0) || img) {
+      out.background = p && p.a > 0 ? colorStr(ns.backgroundColor) : 'none';
+      if (img) out.backgroundImage = /gradient/.test(ns.backgroundImage) ? 'gradient' : 'image';
+      if (n !== el) out.bgFrom = robustSelector(n);
+      break;
+    }
+  }
+  if (!out.background) (out.background = 'transparent'), (out.bgFrom = 'canvas (no ancestor sets a background; browser default)');
+  return out;
+}
+
+// ------------------------------------------------------------------ nearest meaningful element
+const vpArea = () => innerWidth * innerHeight;
+export function isContainer(el) {
+  if (!el || el.nodeType !== 1) return false;
+  const doc = el.ownerDocument;
+  if (el === doc.body || el === doc.documentElement) return true;
+  const r = el.getBoundingClientRect();
+  return r.width * r.height > 0.5 * vpArea();
+}
+
+const distTo = (r, x, y) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+const LEAF = /^(img|svg|video|canvas|input|textarea|select|button|picture|iframe|hr|progress|meter)$/;
+
+// When a point lands on body/html or a big container, look for what the user probably meant:
+// the nearest visible text run or leaf element. Prefers anything within `near` px; otherwise the
+// closest one within `far` px. `skip(el)` excludes overlay nodes. Returns { el, distance } or null.
+export function nearestMeaningful(x, y, { near = 24, far = 160, skip = () => false, root = document.body } = {}) {
+  let best = null;
+  const consider = (el, r) => {
+    if (!r.width || !r.height || skip(el) || isContainer(el)) return;
+    const d = distTo(r, x, y);
+    if (d <= far && (!best || d < best.distance)) best = { el, distance: Math.round(d) };
+  };
+  const box = { left: x - far, right: x + far, top: y - far, bottom: y + far };
+  const hits = (r) => r.right >= box.left && r.left <= box.right && r.bottom >= box.top && r.top <= box.bottom;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) =>
+      node.nodeType === 1 && (skip(node) || /^(script|style|template|noscript|head)$/.test(node.localName)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
+  const range = document.createRange();
+  let n = 0;
+  for (let node = walker.nextNode(); node && n < 8000; node = walker.nextNode(), n++) {
+    if (node.nodeType === 3) {
+      if (!node.data.trim() || !node.parentElement) continue;
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) if (hits(r)) consider(node.parentElement, r);
+    } else if (LEAF.test(node.localName)) {
+      const r = node.getBoundingClientRect();
+      if (hits(r)) consider(node, r);
+    }
+  }
+  if (best) best.within = best.distance <= near;
+  return best;
 }
 
 export function visibleText(el, max = 80) {
@@ -178,22 +278,27 @@ export function boxOf(el) {
   return { x: Math.round(r.x), y: Math.round(r.y + window.scrollY), w: Math.round(r.width), h: Math.round(r.height) };
 }
 
-export function describe(el) {
+export function describe(el, { style = false } = {}) {
   const attrs = {};
   for (const a of ['data-testid', 'data-test', 'data-cy', 'role', 'aria-label', 'href', 'type', 'name']) {
     const v = el.getAttribute(a);
     if (v) attrs[a] = v.length > 80 ? v.slice(0, 79) + '…' : v;
   }
-  return {
+  const container = isContainer(el);
+  const out = {
     selector: robustSelector(el),
     tag: el.localName,
     id: el.id || '',
     classes: [...el.classList],
     attrs,
-    text: visibleText(el),
+    // Containers (body/html, or more than half the viewport) get a short text sample only.
+    text: visibleText(el, container ? 60 : 80),
     component: componentInfo(el),
     box: boxOf(el),
   };
+  if (container) out.container = true;
+  if (style) out.style = styleOf(el);
+  return out;
 }
 
 export function resolve(selector) {

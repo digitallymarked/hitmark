@@ -37,10 +37,11 @@ export const css = /* css */ `
   --row: rgba(0, 0, 0, 0.04);
   --row-hover: rgba(0, 0, 0, 0.065);
   --row-on: rgba(0, 0, 0, 0.1);
-  --accent: #006bff;
-  --accent-fg: #ffffff;
-  --accent-soft: rgba(0, 107, 255, 0.09);
-  --accent-text: #005be0;
+  /* Interactive chrome is neutral (Geist-like grayscale); red is reserved for annotations. */
+  --primary: #171717;
+  --primary-fg: #ffffff;
+  --pressed: rgba(0, 0, 0, 0.12);
+  --ring-color: #737373; /* 4.74:1 on white offset, 3.78:1 next to the #171717 primary */
   --danger: #d93036;
   --danger-soft: rgba(217, 48, 54, 0.08);
   --rec: #e5484d;
@@ -48,12 +49,25 @@ export const css = /* css */ `
   --chip-fg: #ffffff;
   --chip-fg2: #a1a1a1;
   --shadow: 0 1px 1px rgba(0, 0, 0, 0.02), 0 4px 8px -4px rgba(0, 0, 0, 0.06), 0 16px 32px -8px rgba(0, 0, 0, 0.1);
-  --ring: 0 0 0 1px var(--bg-solid), 0 0 0 3px rgba(0, 107, 255, 0.55);
+  --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
   --hl-margin: rgba(246, 166, 35, 0.22);
   --hl-border: rgba(255, 214, 102, 0.4);
   --hl-padding: rgba(80, 180, 110, 0.22);
-  --hl-content: rgba(0, 107, 255, 0.16);
-  --hl-line: rgba(0, 107, 255, 0.9);
+  /* Annotation colour: pins, area rectangles, on-page selection/hover highlights.
+     The tool chrome (toolbar, buttons, focus, menus, toasts) stays neutral gray.
+     --dn-annotation is the stroke (>=3:1 on light and dark pages); --dn-annotation-fill carries
+     white pin numbers (white on #d93036 = 4.74:1; #e5484d would be 3.91:1 and fail AA). */
+  --dn-annotation: #e5484d;
+  --dn-annotation-fill: #d93036;
+  --dn-annotation-hover: #c62a2f;
+  --dn-annotation-fg: #ffffff;
+  --dn-annotation-soft: rgba(229, 72, 77, 0.1);
+  --dn-annotation-faint: rgba(229, 72, 77, 0.05);
+  --dn-annotation-copied-bg: #f9dedf; /* quiet copied pin */
+  --dn-annotation-copied-fg: #b42318; /* 5.18:1 on the copied bg */
+  --dn-changed: #d97706; /* "changed, check it" dot */
+  --hl-content: rgba(229, 72, 77, 0.14);
+  --hl-line: rgba(229, 72, 77, 0.9);
   color-scheme: light;
 }
 
@@ -70,16 +84,27 @@ export const css = /* css */ `
     --row: rgba(255, 255, 255, 0.06);
     --row-hover: rgba(255, 255, 255, 0.09);
     --row-on: rgba(255, 255, 255, 0.14);
-    --accent: #0a72ef;
-    --accent-soft: rgba(50, 145, 255, 0.16);
-    --accent-text: #52a8ff;
+    --primary: #ededed;
+    --primary-fg: #0a0a0a;
+    --pressed: rgba(255, 255, 255, 0.16);
+    --ring-color: #8f8f8f; /* 6.12:1 on the #0a0a0a offset, 5.1:1 on raised surfaces */
     --danger: #ff6166;
     --danger-soft: rgba(255, 97, 102, 0.12);
     --chip-bg: #ededed;
     --chip-fg: #0a0a0a;
     --chip-fg2: #5c5c5c;
     --shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 4px 8px -4px rgba(0, 0, 0, 0.4), 0 16px 32px -8px rgba(0, 0, 0, 0.55);
-    --ring: 0 0 0 1px var(--bg-solid), 0 0 0 3px rgba(50, 145, 255, 0.6);
+    --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
+    --dn-annotation: #ff6166;
+    --dn-annotation-fill: #d93036;
+    --dn-annotation-hover: #e5484d;
+    --dn-annotation-soft: rgba(255, 97, 102, 0.14);
+    --dn-annotation-faint: rgba(255, 97, 102, 0.06);
+    --dn-annotation-copied-bg: #3b1b1c;
+    --dn-annotation-copied-fg: #ff8589; /* 6.6:1 */
+    --dn-changed: #f5a524;
+    --hl-content: rgba(255, 97, 102, 0.16);
+    --hl-line: rgba(255, 97, 102, 0.9);
     color-scheme: dark;
   }
 }
@@ -124,6 +149,7 @@ kbd {
   transform-origin: var(--origin, bottom right);
   transition: opacity 120ms ease, transform 160ms var(--ease-out), visibility 0s linear 160ms;
 }
+.float:not([data-open]) { pointer-events: none; } /* a closing surface must not eat clicks during its fade */
 .float[data-open] {
   opacity: 1; visibility: visible;
   transform: translate(var(--x, 0px), var(--y, 0px)) scale(1);
@@ -165,10 +191,10 @@ kbd {
 @media (hover: hover) and (pointer: fine) { .tb:hover { background: var(--row-hover); color: var(--fg); } }
 .tb:active { transform: scale(0.94); }
 .tb:focus-visible, .grip:focus-visible, .dot:focus-visible, .send > button:focus-visible { box-shadow: var(--ring); }
-.tb[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
+.tb[aria-pressed="true"] { background: var(--pressed); color: var(--fg); }
 .badge {
   position: absolute; top: 1px; right: 1px; min-width: 15px; height: 15px; padding: 0 4px;
-  border-radius: 999px; background: var(--accent); color: var(--accent-fg);
+  border-radius: 999px; background: var(--primary); color: var(--primary-fg);
   font-size: 10px; line-height: 15px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 1.5px var(--bg-solid); pointer-events: none;
 }
@@ -178,7 +204,7 @@ kbd {
 .swap > .ic { position: absolute; inset: 0; transition: opacity 150ms ease, transform 200ms var(--ease-out); }
 .swap > .ic:last-child { opacity: 0; transform: scale(0.6); }
 .swap[data-done] > .ic:first-child { opacity: 0; transform: scale(0.6); }
-.swap[data-done] > .ic:last-child { opacity: 1; transform: scale(1); color: var(--accent-text); }
+.swap[data-done] > .ic:last-child { opacity: 1; transform: scale(1); color: var(--fg); }
 
 /* Send split button: primary action of the whole tool. */
 .send { display: flex; align-items: center; height: 32px; border-radius: 9px; background: var(--fg); color: var(--bg-solid); margin-left: 2px; }
@@ -227,29 +253,52 @@ kbd {
 .chip .sel { overflow: hidden; text-overflow: ellipsis; }
 .chip .dim { color: var(--chip-fg2); flex: none; font-variant-numeric: tabular-nums; }
 .drawing, .outline { position: fixed; left: 0; top: 0; pointer-events: none; }
-.drawing { display: none; border-radius: 4px; border: 1.5px dashed var(--accent); background: var(--accent-soft); }
+.drawing { display: none; border-radius: 4px; border: 1.5px dashed var(--dn-annotation); background: var(--dn-annotation-soft); }
 .drawing[data-on] { display: block; }
-.outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 4px var(--accent-soft); }
-.outline[data-soft] { box-shadow: 0 0 0 1.5px var(--accent); background: var(--accent-soft); }
-.outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--accent); background: rgba(0, 107, 255, 0.05); }
-.outline[data-mark][data-active] { border-style: solid; background: var(--accent-soft); }
+.outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--dn-annotation), 0 0 0 4px var(--dn-annotation-soft); }
+.outline[data-soft] { box-shadow: 0 0 0 1.5px var(--dn-annotation); background: var(--dn-annotation-soft); }
+.outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--dn-annotation); background: var(--dn-annotation-faint); }
+.outline[data-mark][data-active] { border-style: solid; background: var(--dn-annotation-soft); }
 
 /* ---------- Pins ---------- */
 .pin {
-  position: fixed; left: 0; top: 0; min-width: 22px; height: 22px; padding: 0 6px;
+  position: fixed; left: 0; top: 0; min-width: 18px; height: 18px; padding: 0 5px;
   display: grid; place-items: center; pointer-events: auto;
-  background: var(--accent); color: var(--accent-fg);
-  font: 600 11px/1 var(--font); font-variant-numeric: tabular-nums;
+  background: var(--dn-annotation-fill); color: var(--dn-annotation-fg);
+  font: 600 10px/1 var(--font); font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 1.5px var(--bg-solid), 0 2px 6px rgba(0, 0, 0, 0.22);
   transform: translate(var(--x), var(--y));
   border-radius: 999px;
-  transition: box-shadow 120ms ease;
+  transition: box-shadow 120ms ease, background-color 120ms ease;
 }
-/* Point pins: the sharp bottom-left corner sits exactly on the recorded point. */
+/* Point pins: a 6px tip dot sits exactly on the recorded point; the numbered body floats
+   8px up-right of it (sharp corner toward the tip) so it does not cover the text it marks. */
 .pin[data-kind="point"] { border-radius: 999px 999px 999px 3px; }
+.pin[data-kind="point"]::after {
+  content: ""; position: absolute; left: -11px; bottom: -11px; width: 6px; height: 6px; border-radius: 999px;
+  background: var(--dn-annotation-fill); box-shadow: 0 0 0 1.5px var(--bg-solid); pointer-events: none;
+}
+/* Hover: see through the body to what is underneath; the number stays legible. */
+@media (hover: hover) and (pointer: fine) {
+  .pin:hover:not([data-active]) { background: color-mix(in srgb, var(--dn-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
+}
 .pin > span { animation: pin-in 250ms var(--spring); display: block; }
-.pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 1.5px var(--bg-solid), 0 0 0 4px rgba(0,107,255,0.45), 0 2px 6px rgba(0,0,0,0.22); }
+.pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color), 0 2px 6px rgba(0,0,0,0.22); }
 .pin[data-hidden] { display: none; }
+.pin { gap: 2px; grid-auto-flow: column; }
+.pin .pc { display: none; width: 9px; height: 9px; }
+.pin .pc svg { width: 9px; height: 9px; display: block; stroke-width: 3; }
+/* Copied in this round: quiet, dimmed red with a check. */
+.pin[data-copied] { background: var(--dn-annotation-copied-bg); color: var(--dn-annotation-copied-fg); box-shadow: 0 0 0 1.5px var(--bg-solid), inset 0 0 0 1px var(--dn-annotation), 0 1px 3px rgba(0, 0, 0, 0.12); }
+.pin[data-copied] .pc { display: block; }
+.pin[data-copied][data-kind="point"]::after { background: var(--dn-annotation); opacity: 0.7; }
+/* Target changed since it was noted/copied: small amber dot on the pin's top-right. */
+.pin .cd { display: none; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--dn-changed); box-shadow: 0 0 0 1.5px var(--bg-solid); }
+.pin[data-changed] .cd { display: block; }
+/* Resolve / complete-round exits. */
+.pin, .outline[data-mark] { transition: box-shadow 120ms ease, background-color 120ms ease, opacity 180ms ease, scale 180ms var(--ease-out); }
+.pin[data-leaving], .outline[data-mark][data-leaving], .root[data-leaving] .pin, .root[data-leaving] .outline[data-mark] { opacity: 0; scale: 0.6; pointer-events: none; }
+.outline[data-mark][data-leaving], .root[data-leaving] .outline[data-mark] { scale: 1; }
 @keyframes pin-in { from { opacity: 0; scale: 0.6; } to { opacity: 1; scale: 1; } }
 
 /* ---------- Panels ---------- */
@@ -268,6 +317,9 @@ kbd {
 @media (hover: hover) and (pointer: fine) { .ib:hover { background: var(--row-hover); color: var(--fg); } }
 .ib:focus-visible { box-shadow: var(--ring); }
 .ib.sm { width: 22px; height: 22px; border-radius: 6px; }
+.ib.danger { color: var(--danger); }
+@media (hover: hover) and (pointer: fine) { .ib.danger:hover { background: var(--danger-soft); color: var(--danger); } }
+.ib[disabled] { opacity: 0.45; }
 .btn {
   height: 30px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;
   font-size: 12px; font-weight: 500; color: var(--fg); background: var(--row); white-space: nowrap;
@@ -315,7 +367,7 @@ kbd {
   transition: box-shadow 120ms ease;
 }
 .note::placeholder { color: var(--fg3); }
-.note:focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+.note:focus { box-shadow: inset 0 0 0 1px var(--ring-color); }
 
 /* Attachments */
 .thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -336,15 +388,15 @@ kbd {
 .drop { position: relative; }
 .drop[data-over]::after {
   content: "Drop images or videos"; position: absolute; inset: 0; border-radius: 8px; display: grid; place-items: center;
-  background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-weight: 500;
-  box-shadow: inset 0 0 0 1.5px var(--accent); pointer-events: none;
+  background: var(--row-on); color: var(--fg); font-size: 12px; font-weight: 500;
+  box-shadow: inset 0 0 0 1.5px var(--ring-color); pointer-events: none;
 }
 
 /* ---------- Popover ---------- */
 .pop { width: 340px; border-radius: 14px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 .pop-head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-left: 2px; }
 .num {
-  min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--accent-fg);
+  min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--primary); color: var(--primary-fg);
   font-size: 11px; font-weight: 600; line-height: 20px; text-align: center; flex: none; font-variant-numeric: tabular-nums;
 }
 .target { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -370,7 +422,7 @@ kbd {
   background: var(--row); transition: background-color 100ms ease;
 }
 @media (hover: hover) and (pointer: fine) { .item:hover { background: var(--row-hover); } }
-.item:focus-visible { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+.item:focus-visible { box-shadow: var(--ring); }
 .item .num { margin-top: 1px; }
 .item .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .item .meta .s { font: 11px/15px var(--mono); color: var(--fg3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -387,24 +439,42 @@ kbd {
 .shot .l span { display: block; font-size: 11px; color: var(--fg3); }
 
 /* Menu (send targets) */
-.menu { width: 288px; border-radius: 14px; padding: 4px; }
+.menu { width: 320px; border-radius: 14px; padding: 4px; }
 .menu-label { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 6px 8px 4px; }
 .mi { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 9px; color: var(--fg); text-align: left; }
 .mi > .ic { color: var(--fg2); align-self: flex-start; margin-top: 1px; }
 .mi .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .mi .t { font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
-.mi .d { color: var(--fg3); font-size: 11px; line-height: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mi .ck { width: 16px; height: 16px; flex: none; color: var(--accent-text); }
+.mi .d { color: var(--fg3); font-size: 11px; line-height: 14px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.mi .ck { width: 16px; height: 16px; flex: none; color: var(--fg); }
 .mi:focus-visible, .mi:hover { background: var(--row-hover); }
+.mi:focus-visible { box-shadow: inset 0 0 0 2px var(--ring-color); }
 .mi[disabled] { opacity: 0.45; }
 .msep { height: 1px; background: var(--line); margin: 4px 0; }
+
+/* Round state: tags in the list, section headings, confirm dialog. */
+.tag { display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border-radius: 5px; font-size: 10px; line-height: 16px; font-weight: 500; background: var(--row-on); color: var(--fg2); white-space: nowrap; }
+.tag[data-tone="changed"] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--dn-changed); }
+.tag[data-tone="changed"]::before { content: ""; width: 6px; height: 6px; border-radius: 9px; background: var(--dn-changed); }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.sec { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 10px 4px 4px; display: flex; align-items: center; gap: 6px; }
+.irow { display: flex; align-items: flex-start; gap: 4px; }
+.irow > .item { flex: 1; min-width: 0; }
+.irow > .ib { margin-top: 6px; flex: none; }
+.irow[data-resolved] .item { opacity: 0.7; }
+.irow[data-resolved] .num { background: var(--fg3); }
+.confirm { width: 320px; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+.confirm b { font-size: 13px; line-height: 18px; font-weight: 600; }
+.confirm p { margin: 0; font-size: 12px; line-height: 17px; color: var(--fg2); }
+.confirm .opts { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.confirm .opts .btn { justify-content: center; }
 
 /* ---------- Toast ---------- */
 .toast { display: flex; align-items: center; gap: 8px; min-height: 38px; max-width: min(460px, calc(100vw - 16px)); padding: 6px 6px 6px 12px; border-radius: 12px; font-size: 12px; line-height: 16px; }
 .toast:not(:has(.btn)) { padding-right: 12px; }
 .toast .msg { flex: 1; min-width: 0; }
 .toast .msg small { display: block; color: var(--fg3); font: 11px/15px var(--mono); overflow-wrap: anywhere; }
-.toast .ic { color: var(--accent-text); }
+.toast .ic { color: var(--fg); }
 .toast[data-tone="error"] .ic { color: var(--danger); }
 .toast .btn { height: 26px; padding: 0 8px; }
 
@@ -416,6 +486,7 @@ kbd {
   .float[data-open] { transition: opacity 120ms ease, visibility 0s; }
   .toolbar[data-snapping] { transition: none; }
   .pin > span { animation: none; }
+  .pin, .outline[data-mark] { transition: none; }
   .rec-dot { animation: none; }
   .tb, .btn, .act, .send > button, .swap > .ic { transition: none; }
   .tb:active, .btn:active, .act:active, .send > button:active { transform: none; }

@@ -13,7 +13,9 @@ export const SCREENSHOT_NAME = 'annotated-screenshot.png';
 export function assignNames(batch) {
   const names = new Map();
   batch.annotations.forEach((a, i) => {
-    (a.attachments || []).forEach((att, j) => names.set(att.id, `${pad(i + 1)}-${String.fromCharCode(97 + (j % 26))}${j >= 26 ? Math.floor(j / 26) : ''}.${extFor(att.type, att.name)}`));
+    // `number` = the note's pin number in its round (copies may hold a subset, e.g. only new notes).
+    const num = a.number || i + 1;
+    (a.attachments || []).forEach((att, j) => names.set(att.id, `${pad(num)}-${String.fromCharCode(97 + (j % 26))}${j >= 26 ? Math.floor(j / 26) : ''}.${extFor(att.type, att.name)}`));
   });
   if (batch.screenshot) names.set(batch.screenshot.id, SCREENSHOT_NAME);
   return names;
@@ -54,9 +56,26 @@ function componentLine(c) {
 function title(a) {
   const t = a.targets[0];
   const what = t ? `${t.component?.name ? t.component.name + ' · ' : ''}${t.tag}${t.text ? ' ' + quote(t.text, 48) : ''}` : 'page';
-  if (a.kind === 'point') return `Point on ${what}`;
+  if (a.kind === 'point') {
+    const n = a.nearest;
+    if (t && t.container && n) return `Point on ${t.tag} (background), near ${n.tag}${n.text ? ' ' + quote(n.text, 40) : ''}`;
+    return `Point on ${t && t.container ? t.tag + ' (background)' : what}`;
+  }
   if (a.kind === 'area') return `Area covering ${a.targets.length} element${a.targets.length === 1 ? '' : 's'}${a.container ? ` inside ${a.container.selector}` : ''}`;
   return `Element ${what}${a.targets.length > 1 ? ` (+${a.targets.length - 1} more)` : ''}`;
+}
+
+// One compact line: colour, resolved background (and where it comes from), type.
+export function styleRuns(s) {
+  if (!s) return null;
+  const runs = [`Computed style: color ${s.color} · background ${s.background}`];
+  if (s.backgroundImage) runs.push(` + ${s.backgroundImage}`);
+  if (s.bgFrom) {
+    if (/^canvas/.test(s.bgFrom)) runs.push(` (${s.bgFrom})`);
+    else runs.push(' (from ', { code: s.bgFrom }, ')');
+  }
+  runs.push(` · font ${s.fontFamily} ${s.fontSize}/${s.lineHeight} weight ${s.fontWeight} · letter-spacing ${s.letterSpacing}`);
+  return runs;
 }
 
 // Inline runs: strings or { code } / { b }.
@@ -64,7 +83,9 @@ function targetBullets(t, opts = {}) {
   const out = [];
   out.push(['Selector: ', { code: t.selector }]);
   out.push(['Element: ', { code: elementTag(t) }]);
-  if (t.text) out.push([`Text: ${quote(t.text, 80)}`]);
+  if (t.text) out.push([t.container ? `Text (container, truncated): ${quote(t.text, 60)}` : `Text: ${quote(t.text, 80)}`]);
+  const st = styleRuns(t.style);
+  if (st) out.push(st);
   const c = componentLine(t.component);
   if (c) out.push(['Component: ', ...c]);
   if (t.box && !opts.noBox) out.push([`Box: x=${t.box.x} y=${t.box.y} w=${t.box.w} h=${t.box.h} (CSS px, page coordinates)`]);
@@ -72,7 +93,8 @@ function targetBullets(t, opts = {}) {
 }
 
 // Build a neutral block list, then render it to Markdown or HTML.
-export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inlineImages = false } = {}) {
+// attachmentsMissing: the copy is plain text and the attachment files did not travel with it.
+export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inlineImages = false, attachmentsMissing = false } = {}) {
   const names = assignNames(batch);
   const meta = batch.page || {};
   const B = [];
@@ -86,17 +108,20 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
     ],
   });
   const head = [];
-  if (meta.url) head.push([`Page: ${meta.url}`]);
+  if (meta.url) head.push(['Page: ', { code: meta.url }]); // code span: chat apps must not auto-fetch it
   if (meta.route) head.push(['Route: ', { code: meta.route }]);
   if (meta.title) head.push([`Title: ${meta.title}`]);
   if (meta.viewport) head.push([`Viewport: ${meta.viewport.width}×${meta.viewport.height} @${meta.viewport.dpr}x, ${meta.colorScheme || 'light'} scheme, scrolled to y=${meta.scroll ? meta.scroll.y : 0}`]);
+  if (batch.round) head.push([`Round: ${batch.round}${batch.scope === 'new' ? ' · only notes added since the last copy (earlier notes were sent before)' : ''}`]);
   head.push([`Annotations: ${batch.annotations.length} · Attachments: ${nAtt}`]);
   if (batch.screenshot) head.push(['Annotated screenshot (numbered pins match the list below): ', { code: pathFor(names.get(batch.screenshot.id)) }]);
   B.push({ ul: head });
+  if (attachmentsMissing && nAtt)
+    B.push({ p: [{ b: 'Attachments not included:' }, ` this plain-text copy only names the ${nAtt === 1 ? 'file' : 'files'} below (relative paths); the ${nAtt === 1 ? 'image is' : 'images are'} not attached. Ask for them, or re-send with the companion running, Copy image, or Export .zip.`] });
   if (batch.screenshot && inlineImages) B.push({ img: names.get(batch.screenshot.id), alt: 'Annotated screenshot' });
 
   batch.annotations.forEach((a, i) => {
-    B.push({ h: 2, text: `${i + 1}. ${title(a)}` });
+    B.push({ h: 2, text: `${a.number || i + 1}. ${title(a)}` });
     const note = (a.note || '').trim();
     B.push({ note: note || null });
     const L = [];
@@ -107,6 +132,8 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
       if (t) {
         L.push(['Under the pointer:', { sub: targetBullets(t) }]);
       }
+      const n = a.nearest;
+      if (n) L.push([`Nearest element (${n.distance}px away${n.within ? '' : ', nothing within 24px'}):`, { sub: targetBullets(n) }]);
     } else if (a.kind === 'area' && a.area) {
       const r = a.area;
       L.push([`Where: page x=${r.x} y=${r.y} w=${r.w} h=${r.h} · viewport x=${r.vx} y=${r.vy}`]);
@@ -114,7 +141,14 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
       if (a.targets.length) {
         L.push([
           `Covers ${a.targets.length} element${a.targets.length === 1 ? '' : 's'}:`,
-          { sub: a.targets.map((t) => [{ code: t.selector }, t.text ? ` ${quote(t.text, 48)}` : '', t.component?.name ? ` · ${t.component.name}` : '']) },
+          {
+            sub: a.targets.map((t) => {
+              const runs = [{ code: t.selector }, t.text ? ` ${quote(t.text, 48)}` : '', t.component?.name ? ` · ${t.component.name}` : ''];
+              const st = styleRuns(t.style);
+              if (st) runs.push({ sub: [st] });
+              return runs;
+            }),
+          },
         ]);
       }
     } else {
@@ -131,7 +165,7 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
       ]);
     }
     B.push({ ul: L });
-    if (inlineImages) for (const att of atts) if ((att.type || '').startsWith('image/')) B.push({ img: names.get(att.id), alt: `Annotation ${i + 1} attachment` });
+    if (inlineImages) for (const att of atts) if ((att.type || '').startsWith('image/')) B.push({ img: names.get(att.id), alt: `Annotation ${a.number || i + 1} attachment` });
   });
   return { blocks: B, names };
 }
@@ -217,14 +251,17 @@ export function toJSON(batch, { pathFor = (n) => `attachments/${n}` } = {}) {
       batch: { id: batch.id, created: batch.created && new Date(batch.created).toISOString() },
       page: batch.page,
       screenshot: batch.screenshot ? att(batch.screenshot) : null,
+      round: batch.round,
+      scope: batch.scope,
       annotations: batch.annotations.map((a, i) => ({
-        number: i + 1,
+        number: a.number || i + 1,
         kind: a.kind,
         note: a.note || '',
         point: a.point,
         area: a.area,
         container: a.container,
         targets: a.targets,
+        nearest: a.nearest,
         attachments: (a.attachments || []).map(att),
         createdAt: a.created && new Date(a.created).toISOString(),
       })),

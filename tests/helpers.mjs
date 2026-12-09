@@ -111,11 +111,6 @@ export async function toastText(page, expected) {
   return (await t.innerText()).replace(/\s+/g, ' ');
 }
 
-export async function keepEditing(page) {
-  await ui(page, '.toast .btn').filter({ hasText: 'Keep editing' }).click();
-  await page.waitForFunction(() => window.__dialNotes.batch().annotations.length > 0);
-}
-
 export async function idbSummary(page) {
   return page.evaluate(
     () =>

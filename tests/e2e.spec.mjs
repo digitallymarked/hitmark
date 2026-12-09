@@ -8,7 +8,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { platform } from 'node:os';
-import { ui, ready, fakeCapture, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastText, keepEditing, idbSummary } from './helpers.mjs';
+import { ui, ready, fakeCapture, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastText, idbSummary } from './helpers.mjs';
 
 const COMPANION = 'http://127.0.0.1:4997';
 const TEST_HOME = process.env.DIAL_NOTES_TEST_HOME;
@@ -125,13 +125,28 @@ test('script tag: point, area and element notes with attachments; copy targets 1
   });
 
   let md = '';
-  await test.step('target 1: Copy for chat (text/plain + text/html with inline images)', async () => {
+  await test.step('target 1: Copy for chat (companion on: saves, absolute paths in text/plain, images inline in text/html)', async () => {
     await ui(page, '.send .go').click();
-    const text = await toastText(page, 'for chat');
+    const text = await toastText(page, 'Files saved to');
     log('toast:', text);
+    expect(text).toContain('Copied · Round 1');
+    expect(text).not.toContain('Keep editing');
     const clip = await clipboard(page);
     md = clip['text/plain'];
     expect(Object.keys(clip).sort()).toEqual(['text/html', 'text/plain']);
+    // Every attachment path in the plain text is absolute and exists in the test inbox.
+    const abs = [...md.matchAll(/`([^`]+\/attachments\/[\w.-]+)`/g)].map((m) => m[1]);
+    log('absolute paths in text/plain:', abs.length);
+    expect(abs.length).toBe(5);
+    for (const p of abs) {
+      expect(p.startsWith(join(TEST_HOME, 'inbox')), p).toBe(true);
+      expect(existsSync(p), p).toBe(true);
+    }
+    expect(md).not.toMatch(/`attachments\//);
+    expect(md).not.toContain('Attachments not included');
+    expect(md).toMatch(/^- Page: `http:\/\/127\.0\.0\.1:4997\/demo\/`$/m);
+    expect(md).toMatch(/Computed style: color #[0-9a-f]{6} · background #[0-9a-f]{6}/);
+    expect(clip['text/html']).toContain(`${dirname(dirname(abs[0]))}/attachments/`);
     for (const s of [
       'Route: `/demo/`',
       'Viewport: 1280×800',
@@ -141,7 +156,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
       `Where: page (${p2.x}, ${p2.y})`,
       'Price is too heavy',
       `Where: page x=${area.x} y=${area.y} w=${area.w} h=${area.h}`,
-      '`div.stats`',
+      '`#plan > div.stats`',
       'These stats need more breathing room',
       'Nav items need a visible focus ring',
       'Selector: `nav[data-testid="top-nav"] > ul > li:nth-of-type(1) > a`',
@@ -157,9 +172,12 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     const imgs = (clip['text/html'].match(/<img src="data:image\/(png|jpeg);base64,/g) || []).length;
     log(`html flavour: ${clip['text/html'].length} chars, ${imgs} inline images`);
     expect(imgs).toBe(4);
-    expect(await page.evaluate(() => window.__dialNotes.history().length)).toBe(1);
-    expect(await page.evaluate(() => window.__dialNotes.batch().annotations.length)).toBe(0);
-    await keepEditing(page);
+    // Copy never clears: all four pins stay, now in the quiet copied style.
+    expect(await page.evaluate(() => window.__dialNotes.history().length)).toBe(0);
+    expect(await page.evaluate(() => window.__dialNotes.batch().annotations.length)).toBe(4);
+    await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(4);
+    await expect(ui(page, '.pin[data-copied]')).toHaveCount(4);
+    expect(await page.evaluate(() => window.__dialNotes.round())).toEqual({ round: 1, copied: true, copies: 1 });
   });
 
   await test.step('target 5: Export .zip (E) is a valid archive', async () => {
@@ -174,7 +192,6 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     execFileSync('unzip', ['-tq', zipPath]); // CRC check; throws on corruption
     const notes = execFileSync('unzip', ['-p', zipPath, 'notes.md'], { encoding: 'utf8' });
     expect(notes).toContain('These stats need more breathing room');
-    await keepEditing(page);
   });
 
   await test.step('target 4: Copy image (annotated screenshot as PNG, keeps the batch)', async () => {
@@ -205,7 +222,6 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     // notes.md on disk uses relative paths that resolve from its folder
     for (const m of notes.matchAll(/`(attachments\/[\w.-]+)`/g)) expect(existsSync(join(dir, m[1])), m[1]).toBe(true);
     log('inbox dir:', dir);
-    await keepEditing(page);
   });
 
   await test.step('target 3: Copy files (macOS pasteboard file URLs, read back)', async () => {
@@ -236,7 +252,13 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     }
   });
 
-  await test.step('history keeps the copied batch; empty batch asks before copying', async () => {
+  await test.step('complete round (archive all) moves it to History; empty round asks before copying', async () => {
+    await page.keyboard.press('l');
+    await ui(page, '.panel-foot .btn').filter({ hasText: 'Complete round' }).click();
+    await expect(ui(page, '.confirm')).toHaveAttribute('data-open', '');
+    await ui(page, '.confirm .btn').filter({ hasText: 'Archive all' }).click();
+    await toastText(page, 'Round 1 archived · Round 2 started');
+    expect(await page.evaluate(() => window.__dialNotes.round().round)).toBe(2);
     await page.keyboard.press('l');
     await ui(page, '.tabs button').filter({ hasText: 'History' }).click();
     await expect(ui(page, '.panel .item')).toHaveCount(1);
@@ -247,7 +269,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
       window.__dialNotes.instance.renderGo();
     });
     await ui(page, '.send .go').click();
-    expect(await toastText(page, 'This batch is empty.')).toContain('Copy anyway');
+    expect(await toastText(page, 'This round has nothing to copy.')).toContain('Copy anyway');
   });
 
   await context.close();
@@ -284,7 +306,109 @@ test('companion offline shows a clear error and Copy for chat still works', asyn
   expect(await page.evaluate(() => window.__dialNotes.batch().annotations.length)).toBe(1); // nothing archived
   await page.evaluate(() => window.__dialNotes.copy('chat'));
   expect((await clipboard(page))['text/plain']).toContain('Heading is fine');
+  expect((await clipboard(page))['text/plain']).not.toContain('Attachments not included'); // nothing attached
+
+  // With an image attached, the offline plain text keeps relative paths and says so; the toast hints.
+  await ui(page, '.pin').filter({ hasText: /^1$/ }).click();
+  await pasteImage(page);
+  await waitThumbs(page, 1);
+  await save(page);
+  await page.evaluate(() => window.__dialNotes.copy('chat'));
+  const toast = await toastText(page, 'Image not included in plain-text paste - start companion or use Copy image/Export');
+  log('offline chat toast:', toast);
+  const clip = await clipboard(page);
+  expect(clip['text/plain']).toContain('**Attachments not included:**');
+  expect(clip['text/plain']).toContain('`attachments/01-a.png`');
+  expect(clip['text/plain']).not.toMatch(/`\/[^`]*attachments\//);
+  expect((clip['text/html'].match(/<img src="data:image\/png;base64,/g) || []).length).toBe(1);
   await context.close();
+});
+
+test("Mark's round: usage table area, footer links area, point on the background", async ({ browser }) => {
+  const context = await browser.newContext();
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: COMPANION });
+  const page = await context.newPage();
+  await page.goto('/demo/');
+  await ready(page);
+  const drag = async (r) => {
+    await page.mouse.move(r.x, r.y);
+    await page.mouse.down();
+    await page.mouse.move(r.x + r.w / 2, r.y + r.h / 2, { steps: 5 });
+    await page.mouse.move(r.x + r.w, r.y + r.h, { steps: 5 });
+    await page.mouse.up();
+  };
+  await page.keyboard.press('c');
+  const t = await page.locator('#usage table').boundingBox();
+  await drag({ x: Math.round(t.x - 6), y: Math.round(t.y - 6), w: Math.round(t.width + 12), h: Math.round(t.height + 12) });
+  await writeNote(page, 'Table rows feel cramped.');
+  await save(page);
+  await page.locator('footer').scrollIntoViewIfNeeded();
+  const a = await page.locator('footer a').nth(0).boundingBox();
+  const b = await page.locator('footer a').nth(1).boundingBox();
+  await drag({ x: Math.round(a.x - 4), y: Math.round(Math.min(a.y, b.y) - 4), w: Math.round(b.x + b.width - a.x + 8), h: Math.round(Math.max(a.height, b.height) + 8) });
+  await writeNote(page, 'Links need more contrast.');
+  await save(page);
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.mouse.click(81, 100);
+  await writeNote(page, 'This color and these fonts');
+  await pasteImage(page);
+  await waitThumbs(page, 1);
+  await save(page);
+  await page.keyboard.press('Escape');
+
+  const anns = await page.evaluate(() => window.__dialNotes.batch().annotations);
+  // Footer links: parallel, anchored selectors.
+  expect(anns[1].targets.map((x) => x.selector)).toEqual(['footer > a:nth-of-type(1)', 'footer > a:nth-of-type(2)']);
+  // Every selector in the batch is anchored and matches exactly one element.
+  const sels = anns.flatMap((x) => [...x.targets, ...(x.nearest ? [x.nearest] : []), ...(x.container ? [x.container] : [])].map((t) => t.selector));
+  const counts = await page.evaluate((ss) => ss.map((s) => document.querySelectorAll(s).length), sels);
+  log('selectors:', sels.join(' | '));
+  expect(counts.every((n) => n === 1), JSON.stringify(counts)).toBe(true);
+  for (const s of sels) expect(s, s).toMatch(/^(#|body|html|footer|nav|main|aside|header|section|form|[a-z0-9-]+\[data-)/);
+  // Point on the background: container target, nearest meaningful element, computed style.
+  const p = anns[2];
+  expect(p.targets[0]).toMatchObject({ tag: 'body', container: true });
+  expect(p.targets[0].text.length).toBeLessThanOrEqual(60);
+  expect(p.targets[0].style).toMatchObject({ background: '#fafafa', bgFrom: null, color: '#111111', fontSize: '15px' });
+  expect(p.nearest).toBeTruthy();
+  log('nearest:', p.nearest.selector, p.nearest.distance + 'px', JSON.stringify(p.nearest.style));
+  // Nearest text here is the nav logo; its transparent background resolves to the nav's.
+  expect(p.nearest.distance).toBeLessThanOrEqual(160);
+  expect(p.nearest.style.bgFrom).toBeTruthy();
+  expect(p.nearest.style.background).toMatch(/^#[0-9a-f]{6}$/);
+
+  const md = await page.evaluate(() => window.__dialNotes.getMarkdown());
+  expect(md).toContain('Text (container, truncated):');
+  expect(md).toContain('Nearest element (');
+  expect(md).toContain(`(from \`${p.nearest.style.bgFrom}\`)`);
+  expect(md).toContain('`footer > a:nth-of-type(2)` "Privacy"');
+  await context.close();
+});
+
+test('selector generator: siblings get parallel paths anchored on a stable ancestor', async ({ page }) => {
+  await page.goto('/demo/');
+  await ready(page);
+  const out = await page.evaluate(() => {
+    const sel = window.__dialNotes.selectorFor;
+    const one = [...document.querySelectorAll('footer a')].map(sel);
+    // A second footer makes `footer` ambiguous: both must re-anchor on <main> and stay parallel.
+    const f = document.createElement('footer');
+    f.innerHTML = '<div><p><a href="#a">One</a> <a href="#b">Two</a></p></div>';
+    document.querySelector('main').append(f);
+    const all = [...document.querySelectorAll('footer a')];
+    const two = all.map(sel);
+    return { one, two, unique: two.map((s, i) => document.querySelectorAll(s).length === 1 && document.querySelector(s) === all[i]) };
+  });
+  log('one footer:', out.one.join(' | '));
+  log('two footers:', out.two.join(' | '));
+  expect(out.one).toEqual(['footer > a:nth-of-type(1)', 'footer > a:nth-of-type(2)']);
+  expect(out.two).toEqual([
+    'main > footer:nth-of-type(1) > a:nth-of-type(1)',
+    'main > footer:nth-of-type(1) > a:nth-of-type(2)',
+    'main > footer:nth-of-type(2) > div > p > a:nth-of-type(1)',
+    'main > footer:nth-of-type(2) > div > p > a:nth-of-type(2)',
+  ]);
+  expect(out.unique).toEqual([true, true, true, true]);
 });
 
 test('bookmarklet injection into another localhost origin (CORS to companion)', async ({ browser, request }) => {
@@ -338,4 +462,113 @@ test('companion rejects non-localhost origins', async ({ request }) => {
   const ok = await request.get('/api/health', { headers: { Origin: 'http://localhost:3000' } });
   expect(ok.headers()['access-control-allow-origin']).toBe('http://localhost:3000');
   log('evil origin ->', bad.status(), '| localhost:3000 ACAO ->', ok.headers()['access-control-allow-origin']);
+});
+
+test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, resolve/undo, complete + carry, reloads', async ({ browser }) => {
+  const context = await browser.newContext();
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: COMPANION });
+  const page = await context.newPage();
+  await page.goto('/demo/');
+  await ready(page);
+  const note = async (sel, text, dx = 0) => {
+    const c = await center(page, sel);
+    await page.mouse.click(c.x + dx, c.y);
+    await writeNote(page, text);
+    await save(page);
+  };
+  await page.keyboard.press('c');
+  await note('h1', 'Heading weight.');
+  await note('.lede', 'Lede copy.');
+  await note('[data-testid=upgrade]', 'Button label.');
+  await page.keyboard.press('Escape');
+
+  await test.step('copy keeps every pin and marks them copied', async () => {
+    await page.evaluate(() => window.__dialNotes.copy('chat'));
+    expect(await toastText(page, 'Copied · Round 1')).not.toContain('Keep editing');
+    await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(3);
+    await expect(ui(page, '.pin[data-copied]')).toHaveCount(3);
+    await page.keyboard.press('l');
+    await expect(ui(page, '.panel-title span')).toContainText('Round 1 · copied');
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('a note added after the copy is "new since copy"; next copy offers only new / all', async () => {
+    await page.keyboard.press('c');
+    await note('.price', 'Price weight, new after copy.');
+    await page.keyboard.press('Escape');
+    await expect(ui(page, '.pin[data-new]')).toHaveCount(1);
+    await ui(page, '.send .go').click();
+    await expect(ui(page, '.confirm')).toHaveAttribute('data-open', '');
+    await expect(ui(page, '.confirm .btn.primary')).toHaveText('Copy only new (1)');
+    await ui(page, '.confirm .btn.primary').click();
+    await toastText(page, 'Copied · Round 1');
+    const md = (await clipboard(page))['text/plain'];
+    expect(md).toContain('Price weight, new after copy.');
+    expect(md).not.toContain('Heading weight.');
+    expect(md).toContain('## 4. ');
+    expect(md).toContain('only notes added since the last copy');
+    await expect(ui(page, '.pin[data-copied]')).toHaveCount(4);
+  });
+
+  await test.step('DOM mutation flags the changed target; a removed target detaches (never cleared)', async () => {
+    await page.evaluate(() => (document.querySelector('h1').textContent = 'Billing & plans'));
+    await expect(ui(page, '.pin[data-changed]')).toHaveCount(1, { timeout: 3000 });
+    await page.evaluate(() => document.querySelector('.lede').remove());
+    await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(3, { timeout: 3000 });
+    const anns = await page.evaluate(() => window.__dialNotes.batch().annotations.map((a) => ({ changed: !!a.changed, detached: !!a.detached })));
+    expect(anns).toEqual([{ changed: true, detached: false }, { changed: false, detached: true }, { changed: false, detached: false }, { changed: false, detached: false }]);
+    await page.keyboard.press('l');
+    await expect(ui(page, '.sec[data-sec=detached]')).toContainText('Detached');
+    await expect(ui(page, '.irow').filter({ hasText: 'Lede copy.' })).toHaveCount(1);
+    await expect(ui(page, '.irow').filter({ hasText: 'Heading weight.' }).locator('.tag[data-tone=changed]')).toHaveText('Changed, check it');
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('resolve from the popover, undo, and R on a focused pin', async () => {
+    await ui(page, '.pin').filter({ hasText: /^3/ }).click();
+    await ui(page, '.pop .btn').filter({ hasText: 'Resolve' }).click();
+    await toastText(page, 'Resolved note 3');
+    await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(2);
+    await ui(page, '.toast .btn').filter({ hasText: 'Undo' }).click();
+    await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(3);
+    await ui(page, '.pin').filter({ hasText: /^4/ }).focus();
+    await page.keyboard.press('r');
+    await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(2);
+    await page.keyboard.press('l');
+    await expect(ui(page, '.sec[data-sec=resolved]')).toContainText('Resolved (1)');
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('rounds persist across reloads', async () => {
+    await page.evaluate(() => window.__dialNotes.instance.flush());
+    await page.reload();
+    await ready(page);
+    expect(await page.evaluate(() => window.__dialNotes.round())).toEqual({ round: 1, copied: true, copies: 2 });
+    const st = await page.evaluate(() => window.__dialNotes.batch().annotations.map((a) => [!!a.resolved, !!a.copiedAt]));
+    expect(st).toEqual([[false, true], [false, true], [false, true], [true, true]]);
+    // The reload restored the removed .lede, so it re-attaches; the h1 "changed" flag is sticky.
+    await expect(ui(page, '.pin[data-copied]:not([data-hidden])')).toHaveCount(3);
+    await expect(ui(page, '.pin[data-changed]')).toHaveCount(1);
+  });
+
+  await test.step('complete round with unresolved notes: carry them into Round 2 (default)', async () => {
+    await page.keyboard.press('l');
+    await ui(page, '.panel-foot .btn').filter({ hasText: 'Complete round' }).click();
+    await expect(ui(page, '.confirm b')).toHaveText('Complete Round 1?');
+    await expect(ui(page, '.confirm .btn.primary')).toHaveText('Carry unresolved into next round');
+    await expect(ui(page, '.confirm .btn.primary')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await toastText(page, 'Round 1 archived · Round 2 started');
+    expect(await page.evaluate(() => window.__dialNotes.round())).toEqual({ round: 2, copied: false, copies: 0 });
+    const carried = await page.evaluate(() => window.__dialNotes.batch().annotations.map((a) => a.note));
+    expect(carried).toEqual(['Heading weight.', 'Lede copy.', 'Button label.']);
+    expect(await page.evaluate(() => window.__dialNotes.history().map((h) => [h.round, h.status, h.annotations.length, h.carried]))).toEqual([[1, 'round', 4, 3]]);
+    await page.reload();
+    await ready(page);
+    expect(await page.evaluate(() => window.__dialNotes.round().round)).toBe(2);
+    expect(await page.evaluate(() => window.__dialNotes.history().length)).toBe(1);
+    await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(3);
+    await expect(ui(page, '.pin[data-copied]')).toHaveCount(0);
+  });
+  await context.close();
 });

@@ -1,12 +1,12 @@
 # Dial Notes
 
-Point at UI, describe it, attach images, then copy one batch for an LLM.
+Point at UI, describe it, attach images, then copy the round for an LLM. Pins stay on the page until you resolve them.
 
-Dial Notes is a drop-in overlay for any localhost page or static HTML file. You drop numbered pins on exact points, drag rectangles over areas, or pick elements. Each note can carry pasted, dropped or captured images and short screen clips. Nothing is sent anywhere. When you're done, **Copy** puts the whole batch on your clipboard in the shape the target needs. It is copy-first and has no automatic sending.
+Dial Notes is a drop-in overlay for any localhost page or static HTML file. You drop numbered pins on exact points, drag rectangles over areas, or pick elements. Each note can carry pasted, dropped or captured images and short screen clips. Nothing is sent anywhere. When you're done, **Copy** puts the round on your clipboard in the shape the target needs. Copying never clears the screen: pins stay put, get flagged when the code under them changes, and leave when you resolve them or complete the round. It is copy-first and has no automatic sending.
 
 - One self-contained file, `dist/dial-notes.js` (~136 KB unminified, ~97 KB min). Zero runtime dependencies.
 - All UI lives in an open Shadow DOM with a `!important` `:host` reset. Host CSS can't get in and our CSS can't get out. The tests check both directions.
-- The look borrows DialKit's dense row panels and follows a Geist-like palette: hairlines, blur, 12–13px type and tabular numbers. Light and dark follow `prefers-color-scheme`. Springs run 150–300ms and are dropped under `prefers-reduced-motion`.
+- The look borrows DialKit's dense row panels and follows a Geist-like palette: hairlines, blur, 12–13px type and tabular numbers. The tool chrome is neutral grayscale (near-black primary in light, near-white in dark, gray focus rings with a 2px offset); red (`--dn-annotation*` tokens in `src/css.js`) is reserved for annotations: pins, area rectangles, page highlights. Light and dark follow `prefers-color-scheme`. Springs run 150–300ms and are dropped under `prefers-reduced-motion`.
 - The optional companion (`npm run serve`) is a zero-dependency Node server on port **4999**. It serves the script for the bookmarklet and handles the two targets that need the filesystem or the macOS pasteboard.
 
 ## Install / run
@@ -63,7 +63,16 @@ If you self-host the file (e.g. `public/dial-notes.js`), add `data-companion="ht
 
 Pins re-anchor to the element under them, so they follow scroll, resize and layout changes. If that element is gone, the pin falls back to its recorded page coordinates. Notes, attachments and the draft batch persist in **IndexedDB** per URL (origin + path + query) across reloads. Toolbar position and the chosen target are kept in localStorage.
 
-**Batches.** Everything you annotate goes into the current draft batch. A *finishing* copy (chat, paths, files, zip) marks it **copied**, archives it under **History**, and starts a fresh batch. The toast offers **Keep editing**, which reopens the batch. History batches keep their blobs and can be copied again with any target. Copying an empty batch asks first; nothing else asks for confirmation. **Clear** and **Delete** have Undo.
+**What the Markdown says about each element.** Every selector is anchored on a stable ancestor (id, `data-testid`-style attribute, or a landmark tag such as `footer`/`nav`/`main` when it is unique), siblings get parallel `:nth-of-type()` paths, and each one is checked with `querySelectorAll(...).length === 1`. Point and Element notes include a **Computed style** line (color, background resolved through transparent ancestors with the ancestor named, first font family, size/line-height, weight, letter-spacing); Area notes include it for the first 3 covered elements. A point on `body`/`html` or on a container larger than half the viewport is reported as a container (text cut to ~60 chars) plus the **Nearest element**: the closest text or leaf element, preferring anything within 24px and falling back to 160px with the distance stated. The page URL is in backticks so chat apps don't try to fetch it.
+
+**Rounds.** Everything you annotate goes into the current round (Round 1, 2, ...). The round, its notes and their states persist in IndexedDB across reloads.
+
+1. **Copy** (any target) leaves every pin and area in place and marks the round **copied**: pins switch to a quiet dimmed red with a small check, and the list shows *Round 1 · copied*. The toast just says *Copied · Round 1* (the target's summary goes underneath). You can keep adding notes; they are tagged **New since copy**, and the next copy asks **Copy only new** (default) or **Copy all**. Copies keep the pin numbers, so "note 5" means the same thing in chat and on the page.
+2. **Code changes come in.** On a page reload and on DOM mutations (HMR, re-renders; debounced 250ms), each note's anchor is compared with its fingerprint (selector + visible text + size; areas compare the text of the covered elements). Nothing is ever cleared automatically. A changed target gets a small amber **changed, check it** dot on its pin and a tag in the list; opening the note clears the flag. A target that can no longer be found moves to the list's **Detached** section with its note and attachments, and comes back if the element reappears.
+3. **Resolve** a note with the check button in its popover or list row, or **R** on a focused pin. The pin fades out (instantly under reduced motion) and the note moves under **Resolved**, with Undo in the toast and in the row.
+4. **Complete round** (list panel) archives the round to **History**, where it can be copied again with any target, and starts the next round with a short exit fade. If notes are still unresolved it asks: **Carry unresolved into next round** (default) or **Archive all**.
+
+**Clear** and **Delete** have Undo. Copying a round with nothing in it asks first.
 
 ### Keyboard
 
@@ -73,6 +82,7 @@ Pins re-anchor to the element under them, so they follow scroll, resize and layo
 | C (or P) | Point / area mode |
 | S (or V) | Element pick mode |
 | L | Notes & History panel |
+| R (on a focused pin) | Resolve that note |
 | ⌘⇧C / ⇧C | Run the chosen Copy target. Chrome may claim ⌘⇧C for DevTools; ⇧C always works. |
 | E | Export .zip |
 | ⌘↵ / Esc | Save / cancel the note |
@@ -86,10 +96,10 @@ Single-letter shortcuts only work while the toolbar is expanded and focus isn't 
 
 | Target | Needs | What lands where |
 | --- | --- | --- |
-| **Copy for chat** (default) | nothing | One clipboard item with `text/plain` (Markdown with `attachments/NN-x.png` refs) and `text/html` (the same content with every image inlined as a `data:` URI). Rich-paste targets get the pictures; plain fields get the text. |
+| **Copy for chat** (default) | nothing (companion optional) | One clipboard item with `text/plain` (Markdown) and `text/html` (the same content with every image inlined as a `data:` URI). Plain text cannot carry images, so when the companion is reachable the round is also saved to `~/.dial-notes/inbox/<stamp>-<slug>/` and the plain text points at the files by **absolute** path. Offline, the plain text keeps `attachments/NN-x.png` names, says in one line that the attachments were not included, and the toast hints *Image not included in plain-text paste - start companion or use Copy image/Export*. |
 | **Copy with file paths** | companion | Saves the batch to `~/.dial-notes/inbox/<stamp>-<slug>/` (`notes.md`, `batch.json`, `attachments/`) and copies Markdown with **absolute** paths, for local agents that read files. |
 | **Copy files** | companion on macOS | Saves the batch, then puts `notes.md` and every attachment on the system pasteboard as file URLs (`NSPasteboard writeObjects` via `osascript -l JavaScript`). The companion reads the pasteboard back to confirm. ⌘V in Finder or a chat app pastes the files. |
-| **Copy image** | nothing | One PNG: the annotated screenshot, or the first image. Each thumbnail also has its own copy button. The batch is not archived. |
+| **Copy image** | nothing | One PNG: the annotated screenshot, or the first image. Each thumbnail also has its own copy button. Does not mark the round as copied. |
 | **Export .zip** | nothing | Downloads `dial-notes-<slug>-<stamp>.zip` with `notes.md`, `batch.json` and `attachments/`. It uses a store-only zip writer with no dependencies (`src/zip.js`). |
 
 If a companion target is chosen while the companion is down, the menu shows *"Companion offline · npm run serve"* and running it shows a toast: *"Companion not running at http://127.0.0.1:4999. Start it with: npm run serve"*.
@@ -104,7 +114,7 @@ window.__dialNotes.registerTarget({
   label: 'Copy as Linear issue',
   description: 'Title + body',
   icon: 'copy',            // any name from src/icons.js
-  finishes: true,          // archive the batch to History on success
+  finishes: true,          // mark the round (and the notes sent) as copied; never clears it
   requires: null,          // or 'companion' / 'companion-mac'
   async run(ctx) {
     // Write to the clipboard BEFORE the first await (user-activation rule); values may be promises.
@@ -114,85 +124,75 @@ window.__dialNotes.registerTarget({
 });
 ```
 
-`ctx` gives you `batch`, `names` (attachment id → file name), `markdown(opts)`, `html(opts)`, `json(opts)`, `files()` (→ `[{ name, type, blob, att }]`), `getBlob(att)`, `clipboard.write(map)`, `companion.save({ pasteboard })`, `download(blob, name)`, `toPNG(blob)`, `pickImage()`, `slug` and `stamp`. For a built-in target, add a file next to `chat.js` and list it in `src/targets/index.js`.
+`ctx` gives you `batch` (the notes being copied; each has its pin `number`), `names` (attachment id → file name), `markdown(opts)`, `html(opts)`, `json(opts)`, `files()` (→ `[{ name, type, blob, att }]`), `getBlob(att)`, `clipboard.write(map)`, `companion.check()`, `companion.save({ pasteboard })`, `download(blob, name)`, `toPNG(blob)`, `pickImage()`, `slug` and `stamp`. For a built-in target, add a file next to `chat.js` and list it in `src/targets/index.js`.
 
 ## Example: copied Markdown
 
-This is the exact text/plain that the e2e test copied with **Copy for chat**. It is regenerated on every run in `$TMPDIR/dial-notes-test-home/test-output/copied-for-chat.md`.
+The exact `text/plain` from **Copy for chat** for a scripted replay of a real first round on `demo/index.html` (area over the `#usage` table, area over the footer Terms + Privacy links, a point on the page background at viewport (81, 100) with a pasted image), with the companion running on 4999. The attachment path is absolute because the companion saved the round to the inbox. The e2e suite writes its own copy to `$TMPDIR/dial-notes-test-home/test-output/copied-for-chat.md` on every run.
 
 ````markdown
 # UI feedback (Dial Notes)
 
 Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not. Attachments show what each note points at; open them before editing.
 
-- Page: http://127.0.0.1:4997/demo/
+- Page: `http://127.0.0.1:4999/demo/`
 - Route: `/demo/`
 - Title: Acme · Billing
 - Viewport: 1280×800 @1x, light scheme, scrolled to y=0
-- Annotations: 4 · Attachments: 5
-- Annotated screenshot (numbered pins match the list below): `attachments/annotated-screenshot.png`
+- Round: 1
+- Annotations: 3 · Attachments: 1
 
-## 1. Point on button "Upgrade to Team"
+## 1. Area covering 1 element inside #usage
 
-**Note:** Make "Upgrade to Team" the obvious primary action; it competes with Compare plans.
-
-- Type: Point
-- Where: page (222, 527) · viewport (222, 527)
-- Under the pointer:
-  - Selector: `button[data-testid="upgrade"]`
-  - Element: `<button class="btn btn-primary" data-testid="upgrade" type="button">`
-  - Text: "Upgrade to Team"
-  - Box: x=177 y=509 w=149 h=43 (CSS px, page coordinates)
-- Attachments:
-  - `attachments/01-a.png` (image/png, 160×100, pasted)
-  - `attachments/01-b.png` (image/png, 462×300, area capture)
-
-## 2. Point on div "$20 / month per seat"
-
-**Note:** Price is too heavy, drop it to 32px and align the "/ month" baseline.
-
-- Type: Point
-- Where: page (197, 295) · viewport (197, 295)
-- Under the pointer:
-  - Selector: `div.price`
-  - Element: `<div class="price">`
-  - Text: "$20 / month per seat"
-  - Box: x=177 y=265 w=488 h=60 (CSS px, page coordinates)
-- Attachments:
-  - `attachments/02-a.jpg` (image/jpeg, 90×60, dropped)
-
-## 3. Area covering 1 element inside #plan
-
-**Note:** These stats need more breathing room and a quieter label colour.
+**Note:** Invoice table: rows feel cramped and the amounts should right-align.
 
 - Type: Area
-- Where: page x=169 y=568 w=504 h=99 · viewport x=169 y=568
-- Inside: `#plan`
+- Where: page x=733 y=305 w=376 h=179 · viewport x=733 y=305
+- Inside: `#usage`
 - Covers 1 element:
-  - `div.stats` "4,812 Builds 182 GB Bandwidth 7 Seats used"
+  - `#usage > table` "Invoice Date Amount #1042 Nov 30 $140.00 #1031 …"
+    - Computed style: color #111111 · background #ffffff (from `#usage`) · font -apple-system 14px/21px weight 400 · letter-spacing normal
+
+## 2. Area covering 2 elements inside main
+
+**Note:** Terms and Privacy links need more contrast and a visible hover state.
+
+- Type: Area
+- Where: page x=269 y=729 w=100 h=24 · viewport x=269 y=729
+- Inside: `main`
+- Covers 2 elements:
+  - `footer > a:nth-of-type(1)` "Terms"
+    - Computed style: color #6b7280 · background #fafafa (from `body`) · font -apple-system 13px/19.5px weight 400 · letter-spacing normal
+  - `footer > a:nth-of-type(2)` "Privacy"
+    - Computed style: color #6b7280 · background #fafafa (from `body`) · font -apple-system 13px/19.5px weight 400 · letter-spacing normal
+
+## 3. Point on body (background), near a "Acme"
+
+**Note:** This color and these fonts
+
+- Type: Point
+- Where: page (81, 100) · viewport (81, 100)
+- Under the pointer:
+  - Selector: `body`
+  - Element: `<body>`
+  - Text (container, truncated): "Acme Overview Projects Billing Settings MM Billing Manage y…"
+  - Computed style: color #111111 · background #fafafa · font -apple-system 15px/22.5px weight 400 · letter-spacing normal
+  - Box: x=0 y=0 w=1280 h=871 (CSS px, page coordinates)
+- Nearest element (62px away, nothing within 24px):
+  - Selector: `nav[data-testid="top-nav"] > a.logo`
+  - Element: `<a class="logo" href="#">`
+  - Text: "Acme"
+  - Computed style: color #111111 · background #ffffff (from `nav[data-testid="top-nav"]`) · font -apple-system 15px/22.5px weight 700 · letter-spacing -0.3px
+  - Box: x=32 y=18 w=70 h=23 (CSS px, page coordinates)
 - Attachments:
-  - `attachments/03-a.webm` (video/webm, 536×131, 1.6s, screen recording)
+  - `/Users/markmarkov/.dial-notes/inbox/20261209-133922-acme-billing/attachments/03-a.png` (image/png, 320×200, pasted)
 
-## 4. Element a "Overview" (+1 more)
-
-**Note:** Nav items need a visible focus ring and more horizontal padding.
-
-- Type: Element
-- Element 1:
-  - Selector: `nav[data-testid="top-nav"] > ul > li:nth-of-type(1) > a`
-  - Element: `<a href="#">`
-  - Text: "Overview"
-  - Box: x=126 y=13 w=84 h=33 (CSS px, page coordinates)
-- Element 2:
-  - Selector: `a.active`
-  - Element: `<a class="active" href="#">`
-  - Text: "Billing"
-  - Box: x=295 y=13 w=63 h=33 (CSS px, page coordinates)
+Saved batch: `/Users/markmarkov/.dial-notes/inbox/20261209-133922-acme-billing/notes.md`
 ````
 
 ## Programmatic API
 
-`window.__dialNotes` exposes `open()`, `close()`, `toggle()`, `destroy()`, `batch()`, `history()`, `getMarkdown()`, `getJSON()`, `copy(targetId)`, `targets()`, `registerTarget(t)`, `setStreamProvider(fn)` (swap the capture source; the tests use a canvas stream), `lastResult` and `ready` (a promise).
+`window.__dialNotes` exposes `open()`, `close()`, `toggle()`, `destroy()`, `batch()`, `history()`, `getMarkdown()`, `getJSON()`, `copy(targetId, { scope: 'new' | 'all' })`, `round()`, `resolve(n)`, `completeRound()`, `checkTargets()`, `selectorFor(el)`, `targets()`, `registerTarget(t)`, `setStreamProvider(fn)` (swap the capture source; the tests use a canvas stream), `lastResult` and `ready` (a promise).
 
 ## Tests
 
@@ -212,7 +212,10 @@ npm run screenshots    # light/dark screenshots -> screenshots/
   - pasted and dropped images, a fake tab capture and a fake recording;
   - IndexedDB contents (draft batch and 5 blobs) and restore after a reload;
   - targets 1, 2, 3 (macOS), 4 and 5, including `unzip -l` / `unzip -t` on the zip, path resolution in the inbox, and an independent JXA read-back of the pasteboard;
-  - History, the empty-batch prompt and the offline-companion error;
+  - Copy for chat with the companion (absolute paths that exist) and offline (relative paths, the not-included line and toast hint);
+  - Mark's first round: area over `#usage`, area over the footer links (parallel `footer > a:nth-of-type(n)` selectors), a point on the page background (container text, nearest element, computed style), and `querySelectorAll(selector).length === 1` for every selector;
+  - the round lifecycle: pins persist after copy, new-since-copy and *Copy only new*, the changed flag after a DOM mutation, Detached, resolve + undo + R on a pin, Complete round with carry-over, and rounds across reloads;
+  - Complete round (archive all), History and the empty-round prompt, plus the offline-companion error;
   - bookmarklet injection into a different localhost origin (CORS);
   - 403 for non-localhost origins.
 - The **Copy files** test writes to the real macOS pasteboard; the test restores your previous text clipboard afterwards.
@@ -221,6 +224,7 @@ npm run screenshots    # light/dark screenshots -> screenshots/
 
 - **Capture/Record** need Chromium's `getDisplayMedia` and a secure context (localhost counts). Each new capture session shows Chrome's "Share this tab?" prompt; the stream stays alive for 90s so captures in a row don't prompt again. The headless tests use a fake canvas stream, so the real prompt path has not been exercised. During a recording the toolbar stays visible, so it appears in full-tab clips.
 - **Copy for chat** HTML flavour: whether images show up depends on the paste target's rich-text support. Videos are referenced by name only, never inlined. Images over 8 MB are not inlined.
+- Change detection compares selector, visible text and size, not position (sticky and scroll-linked elements move without code changes). A style-only change that keeps the size (e.g. colour) is not flagged. HMR is detected through the DOM mutations it causes; there is no bundler hook.
 - **Copy files** is macOS-only and has only been verified headless through the companion. Pasting into specific chat apps was not tested.
 - React component names come from `__reactFiber$` (best effort, minified in production), `data-component` or `data-sentry-component`. Vue 3 and Svelte dev builds are detected; this was not exercised in the tests because the demo is vanilla.
 - The companion accepts `Origin: null` (file:// pages) by default. Sandboxed iframes on any site also send `null`, so set `"allowFileOrigin": false` if that worries you.

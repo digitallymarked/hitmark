@@ -9,6 +9,7 @@ mkdirSync(SHOTS, { recursive: true });
 for (const scheme of ['light', 'dark']) {
   test(`screenshots (${scheme})`, async ({ browser }) => {
     const context = await browser.newContext({ colorScheme: scheme, viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4997' });
     const page = await context.newPage();
     await page.goto('/demo/');
     await ready(page);
@@ -78,6 +79,37 @@ for (const scheme of ['light', 'dark']) {
     await settle();
     await shot('collapsed', { clip: { x: 1280 - 120, y: 800 - 100, width: 120, height: 100 } });
     await page.keyboard.press('Alt+KeyD');
+
+    // Round states. Copied: pins stay, quiet red with a check.
+    await page.evaluate(() => window.__dialNotes.copy('chat'));
+    await expect(ui(page, '.pin[data-copied]')).toHaveCount(3);
+    await page.mouse.move(640, 760);
+    await page.waitForTimeout(2800); // let the toast go
+    await settle();
+    await shot('copied');
+    // Changed: the price text changes under note 3 (an HMR-style DOM edit); a removed lede would detach.
+    await page.evaluate(() => (document.querySelector('.price').firstChild.textContent = '$24 '));
+    await expect(ui(page, '.pin[data-changed]')).toHaveCount(1);
+    await page.keyboard.press('c');
+    await page.mouse.click(640, 140);
+    await writeNote(page, 'New since copy.');
+    await save(page);
+    await page.keyboard.press('Escape');
+    await page.mouse.move(640, 760);
+    await settle();
+    await shot('changed');
+    // Resolved: note 2 resolved, list shows the Resolved section.
+    await page.evaluate(() => window.__dialNotes.resolve(2));
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.__dialNotes.instance.hideToast());
+    await page.keyboard.press('l');
+    await settle();
+    await shot('resolved');
+    // Complete round confirm.
+    await ui(page, '.panel-foot .btn').filter({ hasText: 'Complete round' }).click();
+    await settle();
+    await shot('complete-round');
+    await page.keyboard.press('Escape');
     await context.close();
   });
 }

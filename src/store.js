@@ -49,7 +49,7 @@ export const getBatch = (id) => run('batches', 'readonly', (s) => s.get(id));
 export const deleteBatch = (id) => run('batches', 'readwrite', (s) => s.delete(id));
 export async function listHistory() {
   const all = (await run('batches', 'readonly', (s) => s.index('pageKey').getAll(pageKey()))) || [];
-  return all.filter((b) => b.status !== 'draft').sort((a, b) => (b.copiedAt || 0) - (a.copiedAt || 0));
+  return all.filter((b) => b.status !== 'draft').sort((a, b) => (b.completedAt || b.copiedAt || 0) - (a.completedAt || a.copiedAt || 0));
 }
 
 export const putBlob = (id, blob) => run('blobs', 'readwrite', (s) => s.put(blob, id));

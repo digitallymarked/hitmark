@@ -34,10 +34,11 @@
   --row: rgba(0, 0, 0, 0.04);
   --row-hover: rgba(0, 0, 0, 0.065);
   --row-on: rgba(0, 0, 0, 0.1);
-  --accent: #006bff;
-  --accent-fg: #ffffff;
-  --accent-soft: rgba(0, 107, 255, 0.09);
-  --accent-text: #005be0;
+  /* Interactive chrome is neutral (Geist-like grayscale); red is reserved for annotations. */
+  --primary: #171717;
+  --primary-fg: #ffffff;
+  --pressed: rgba(0, 0, 0, 0.12);
+  --ring-color: #737373; /* 4.74:1 on white offset, 3.78:1 next to the #171717 primary */
   --danger: #d93036;
   --danger-soft: rgba(217, 48, 54, 0.08);
   --rec: #e5484d;
@@ -45,12 +46,25 @@
   --chip-fg: #ffffff;
   --chip-fg2: #a1a1a1;
   --shadow: 0 1px 1px rgba(0, 0, 0, 0.02), 0 4px 8px -4px rgba(0, 0, 0, 0.06), 0 16px 32px -8px rgba(0, 0, 0, 0.1);
-  --ring: 0 0 0 1px var(--bg-solid), 0 0 0 3px rgba(0, 107, 255, 0.55);
+  --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
   --hl-margin: rgba(246, 166, 35, 0.22);
   --hl-border: rgba(255, 214, 102, 0.4);
   --hl-padding: rgba(80, 180, 110, 0.22);
-  --hl-content: rgba(0, 107, 255, 0.16);
-  --hl-line: rgba(0, 107, 255, 0.9);
+  /* Annotation colour: pins, area rectangles, on-page selection/hover highlights.
+     The tool chrome (toolbar, buttons, focus, menus, toasts) stays neutral gray.
+     --dn-annotation is the stroke (>=3:1 on light and dark pages); --dn-annotation-fill carries
+     white pin numbers (white on #d93036 = 4.74:1; #e5484d would be 3.91:1 and fail AA). */
+  --dn-annotation: #e5484d;
+  --dn-annotation-fill: #d93036;
+  --dn-annotation-hover: #c62a2f;
+  --dn-annotation-fg: #ffffff;
+  --dn-annotation-soft: rgba(229, 72, 77, 0.1);
+  --dn-annotation-faint: rgba(229, 72, 77, 0.05);
+  --dn-annotation-copied-bg: #f9dedf; /* quiet copied pin */
+  --dn-annotation-copied-fg: #b42318; /* 5.18:1 on the copied bg */
+  --dn-changed: #d97706; /* "changed, check it" dot */
+  --hl-content: rgba(229, 72, 77, 0.14);
+  --hl-line: rgba(229, 72, 77, 0.9);
   color-scheme: light;
 }
 
@@ -67,16 +81,27 @@
     --row: rgba(255, 255, 255, 0.06);
     --row-hover: rgba(255, 255, 255, 0.09);
     --row-on: rgba(255, 255, 255, 0.14);
-    --accent: #0a72ef;
-    --accent-soft: rgba(50, 145, 255, 0.16);
-    --accent-text: #52a8ff;
+    --primary: #ededed;
+    --primary-fg: #0a0a0a;
+    --pressed: rgba(255, 255, 255, 0.16);
+    --ring-color: #8f8f8f; /* 6.12:1 on the #0a0a0a offset, 5.1:1 on raised surfaces */
     --danger: #ff6166;
     --danger-soft: rgba(255, 97, 102, 0.12);
     --chip-bg: #ededed;
     --chip-fg: #0a0a0a;
     --chip-fg2: #5c5c5c;
     --shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 4px 8px -4px rgba(0, 0, 0, 0.4), 0 16px 32px -8px rgba(0, 0, 0, 0.55);
-    --ring: 0 0 0 1px var(--bg-solid), 0 0 0 3px rgba(50, 145, 255, 0.6);
+    --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
+    --dn-annotation: #ff6166;
+    --dn-annotation-fill: #d93036;
+    --dn-annotation-hover: #e5484d;
+    --dn-annotation-soft: rgba(255, 97, 102, 0.14);
+    --dn-annotation-faint: rgba(255, 97, 102, 0.06);
+    --dn-annotation-copied-bg: #3b1b1c;
+    --dn-annotation-copied-fg: #ff8589; /* 6.6:1 */
+    --dn-changed: #f5a524;
+    --hl-content: rgba(255, 97, 102, 0.16);
+    --hl-line: rgba(255, 97, 102, 0.9);
     color-scheme: dark;
   }
 }
@@ -121,6 +146,7 @@ kbd {
   transform-origin: var(--origin, bottom right);
   transition: opacity 120ms ease, transform 160ms var(--ease-out), visibility 0s linear 160ms;
 }
+.float:not([data-open]) { pointer-events: none; } /* a closing surface must not eat clicks during its fade */
 .float[data-open] {
   opacity: 1; visibility: visible;
   transform: translate(var(--x, 0px), var(--y, 0px)) scale(1);
@@ -162,10 +188,10 @@ kbd {
 @media (hover: hover) and (pointer: fine) { .tb:hover { background: var(--row-hover); color: var(--fg); } }
 .tb:active { transform: scale(0.94); }
 .tb:focus-visible, .grip:focus-visible, .dot:focus-visible, .send > button:focus-visible { box-shadow: var(--ring); }
-.tb[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
+.tb[aria-pressed="true"] { background: var(--pressed); color: var(--fg); }
 .badge {
   position: absolute; top: 1px; right: 1px; min-width: 15px; height: 15px; padding: 0 4px;
-  border-radius: 999px; background: var(--accent); color: var(--accent-fg);
+  border-radius: 999px; background: var(--primary); color: var(--primary-fg);
   font-size: 10px; line-height: 15px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 1.5px var(--bg-solid); pointer-events: none;
 }
@@ -175,7 +201,7 @@ kbd {
 .swap > .ic { position: absolute; inset: 0; transition: opacity 150ms ease, transform 200ms var(--ease-out); }
 .swap > .ic:last-child { opacity: 0; transform: scale(0.6); }
 .swap[data-done] > .ic:first-child { opacity: 0; transform: scale(0.6); }
-.swap[data-done] > .ic:last-child { opacity: 1; transform: scale(1); color: var(--accent-text); }
+.swap[data-done] > .ic:last-child { opacity: 1; transform: scale(1); color: var(--fg); }
 
 /* Send split button: primary action of the whole tool. */
 .send { display: flex; align-items: center; height: 32px; border-radius: 9px; background: var(--fg); color: var(--bg-solid); margin-left: 2px; }
@@ -224,29 +250,52 @@ kbd {
 .chip .sel { overflow: hidden; text-overflow: ellipsis; }
 .chip .dim { color: var(--chip-fg2); flex: none; font-variant-numeric: tabular-nums; }
 .drawing, .outline { position: fixed; left: 0; top: 0; pointer-events: none; }
-.drawing { display: none; border-radius: 4px; border: 1.5px dashed var(--accent); background: var(--accent-soft); }
+.drawing { display: none; border-radius: 4px; border: 1.5px dashed var(--dn-annotation); background: var(--dn-annotation-soft); }
 .drawing[data-on] { display: block; }
-.outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 4px var(--accent-soft); }
-.outline[data-soft] { box-shadow: 0 0 0 1.5px var(--accent); background: var(--accent-soft); }
-.outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--accent); background: rgba(0, 107, 255, 0.05); }
-.outline[data-mark][data-active] { border-style: solid; background: var(--accent-soft); }
+.outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--dn-annotation), 0 0 0 4px var(--dn-annotation-soft); }
+.outline[data-soft] { box-shadow: 0 0 0 1.5px var(--dn-annotation); background: var(--dn-annotation-soft); }
+.outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--dn-annotation); background: var(--dn-annotation-faint); }
+.outline[data-mark][data-active] { border-style: solid; background: var(--dn-annotation-soft); }
 
 /* ---------- Pins ---------- */
 .pin {
-  position: fixed; left: 0; top: 0; min-width: 22px; height: 22px; padding: 0 6px;
+  position: fixed; left: 0; top: 0; min-width: 18px; height: 18px; padding: 0 5px;
   display: grid; place-items: center; pointer-events: auto;
-  background: var(--accent); color: var(--accent-fg);
-  font: 600 11px/1 var(--font); font-variant-numeric: tabular-nums;
+  background: var(--dn-annotation-fill); color: var(--dn-annotation-fg);
+  font: 600 10px/1 var(--font); font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 1.5px var(--bg-solid), 0 2px 6px rgba(0, 0, 0, 0.22);
   transform: translate(var(--x), var(--y));
   border-radius: 999px;
-  transition: box-shadow 120ms ease;
+  transition: box-shadow 120ms ease, background-color 120ms ease;
 }
-/* Point pins: the sharp bottom-left corner sits exactly on the recorded point. */
+/* Point pins: a 6px tip dot sits exactly on the recorded point; the numbered body floats
+   8px up-right of it (sharp corner toward the tip) so it does not cover the text it marks. */
 .pin[data-kind="point"] { border-radius: 999px 999px 999px 3px; }
+.pin[data-kind="point"]::after {
+  content: ""; position: absolute; left: -11px; bottom: -11px; width: 6px; height: 6px; border-radius: 999px;
+  background: var(--dn-annotation-fill); box-shadow: 0 0 0 1.5px var(--bg-solid); pointer-events: none;
+}
+/* Hover: see through the body to what is underneath; the number stays legible. */
+@media (hover: hover) and (pointer: fine) {
+  .pin:hover:not([data-active]) { background: color-mix(in srgb, var(--dn-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
+}
 .pin > span { animation: pin-in 250ms var(--spring); display: block; }
-.pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 1.5px var(--bg-solid), 0 0 0 4px rgba(0,107,255,0.45), 0 2px 6px rgba(0,0,0,0.22); }
+.pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color), 0 2px 6px rgba(0,0,0,0.22); }
 .pin[data-hidden] { display: none; }
+.pin { gap: 2px; grid-auto-flow: column; }
+.pin .pc { display: none; width: 9px; height: 9px; }
+.pin .pc svg { width: 9px; height: 9px; display: block; stroke-width: 3; }
+/* Copied in this round: quiet, dimmed red with a check. */
+.pin[data-copied] { background: var(--dn-annotation-copied-bg); color: var(--dn-annotation-copied-fg); box-shadow: 0 0 0 1.5px var(--bg-solid), inset 0 0 0 1px var(--dn-annotation), 0 1px 3px rgba(0, 0, 0, 0.12); }
+.pin[data-copied] .pc { display: block; }
+.pin[data-copied][data-kind="point"]::after { background: var(--dn-annotation); opacity: 0.7; }
+/* Target changed since it was noted/copied: small amber dot on the pin's top-right. */
+.pin .cd { display: none; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--dn-changed); box-shadow: 0 0 0 1.5px var(--bg-solid); }
+.pin[data-changed] .cd { display: block; }
+/* Resolve / complete-round exits. */
+.pin, .outline[data-mark] { transition: box-shadow 120ms ease, background-color 120ms ease, opacity 180ms ease, scale 180ms var(--ease-out); }
+.pin[data-leaving], .outline[data-mark][data-leaving], .root[data-leaving] .pin, .root[data-leaving] .outline[data-mark] { opacity: 0; scale: 0.6; pointer-events: none; }
+.outline[data-mark][data-leaving], .root[data-leaving] .outline[data-mark] { scale: 1; }
 @keyframes pin-in { from { opacity: 0; scale: 0.6; } to { opacity: 1; scale: 1; } }
 
 /* ---------- Panels ---------- */
@@ -265,6 +314,9 @@ kbd {
 @media (hover: hover) and (pointer: fine) { .ib:hover { background: var(--row-hover); color: var(--fg); } }
 .ib:focus-visible { box-shadow: var(--ring); }
 .ib.sm { width: 22px; height: 22px; border-radius: 6px; }
+.ib.danger { color: var(--danger); }
+@media (hover: hover) and (pointer: fine) { .ib.danger:hover { background: var(--danger-soft); color: var(--danger); } }
+.ib[disabled] { opacity: 0.45; }
 .btn {
   height: 30px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;
   font-size: 12px; font-weight: 500; color: var(--fg); background: var(--row); white-space: nowrap;
@@ -312,7 +364,7 @@ kbd {
   transition: box-shadow 120ms ease;
 }
 .note::placeholder { color: var(--fg3); }
-.note:focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+.note:focus { box-shadow: inset 0 0 0 1px var(--ring-color); }
 
 /* Attachments */
 .thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -333,15 +385,15 @@ kbd {
 .drop { position: relative; }
 .drop[data-over]::after {
   content: "Drop images or videos"; position: absolute; inset: 0; border-radius: 8px; display: grid; place-items: center;
-  background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-weight: 500;
-  box-shadow: inset 0 0 0 1.5px var(--accent); pointer-events: none;
+  background: var(--row-on); color: var(--fg); font-size: 12px; font-weight: 500;
+  box-shadow: inset 0 0 0 1.5px var(--ring-color); pointer-events: none;
 }
 
 /* ---------- Popover ---------- */
 .pop { width: 340px; border-radius: 14px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 .pop-head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-left: 2px; }
 .num {
-  min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--accent-fg);
+  min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--primary); color: var(--primary-fg);
   font-size: 11px; font-weight: 600; line-height: 20px; text-align: center; flex: none; font-variant-numeric: tabular-nums;
 }
 .target { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -367,7 +419,7 @@ kbd {
   background: var(--row); transition: background-color 100ms ease;
 }
 @media (hover: hover) and (pointer: fine) { .item:hover { background: var(--row-hover); } }
-.item:focus-visible { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+.item:focus-visible { box-shadow: var(--ring); }
 .item .num { margin-top: 1px; }
 .item .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .item .meta .s { font: 11px/15px var(--mono); color: var(--fg3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -384,24 +436,42 @@ kbd {
 .shot .l span { display: block; font-size: 11px; color: var(--fg3); }
 
 /* Menu (send targets) */
-.menu { width: 288px; border-radius: 14px; padding: 4px; }
+.menu { width: 320px; border-radius: 14px; padding: 4px; }
 .menu-label { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 6px 8px 4px; }
 .mi { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 9px; color: var(--fg); text-align: left; }
 .mi > .ic { color: var(--fg2); align-self: flex-start; margin-top: 1px; }
 .mi .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .mi .t { font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
-.mi .d { color: var(--fg3); font-size: 11px; line-height: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mi .ck { width: 16px; height: 16px; flex: none; color: var(--accent-text); }
+.mi .d { color: var(--fg3); font-size: 11px; line-height: 14px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.mi .ck { width: 16px; height: 16px; flex: none; color: var(--fg); }
 .mi:focus-visible, .mi:hover { background: var(--row-hover); }
+.mi:focus-visible { box-shadow: inset 0 0 0 2px var(--ring-color); }
 .mi[disabled] { opacity: 0.45; }
 .msep { height: 1px; background: var(--line); margin: 4px 0; }
+
+/* Round state: tags in the list, section headings, confirm dialog. */
+.tag { display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border-radius: 5px; font-size: 10px; line-height: 16px; font-weight: 500; background: var(--row-on); color: var(--fg2); white-space: nowrap; }
+.tag[data-tone="changed"] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--dn-changed); }
+.tag[data-tone="changed"]::before { content: ""; width: 6px; height: 6px; border-radius: 9px; background: var(--dn-changed); }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.sec { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 10px 4px 4px; display: flex; align-items: center; gap: 6px; }
+.irow { display: flex; align-items: flex-start; gap: 4px; }
+.irow > .item { flex: 1; min-width: 0; }
+.irow > .ib { margin-top: 6px; flex: none; }
+.irow[data-resolved] .item { opacity: 0.7; }
+.irow[data-resolved] .num { background: var(--fg3); }
+.confirm { width: 320px; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+.confirm b { font-size: 13px; line-height: 18px; font-weight: 600; }
+.confirm p { margin: 0; font-size: 12px; line-height: 17px; color: var(--fg2); }
+.confirm .opts { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.confirm .opts .btn { justify-content: center; }
 
 /* ---------- Toast ---------- */
 .toast { display: flex; align-items: center; gap: 8px; min-height: 38px; max-width: min(460px, calc(100vw - 16px)); padding: 6px 6px 6px 12px; border-radius: 12px; font-size: 12px; line-height: 16px; }
 .toast:not(:has(.btn)) { padding-right: 12px; }
 .toast .msg { flex: 1; min-width: 0; }
 .toast .msg small { display: block; color: var(--fg3); font: 11px/15px var(--mono); overflow-wrap: anywhere; }
-.toast .ic { color: var(--accent-text); }
+.toast .ic { color: var(--fg); }
 .toast[data-tone="error"] .ic { color: var(--danger); }
 .toast .btn { height: 26px; padding: 0 8px; }
 
@@ -413,6 +483,7 @@ kbd {
   .float[data-open] { transition: opacity 120ms ease, visibility 0s; }
   .toolbar[data-snapping] { transition: none; }
   .pin > span { animation: none; }
+  .pin, .outline[data-mark] { transition: none; }
   .rec-dot { animation: none; }
   .tb, .btn, .act, .send > button, .swap > .ic { transition: none; }
   .tb:active, .btn:active, .act:active, .send > button:active { transform: none; }
@@ -530,6 +601,8 @@ kbd {
     }
     return seg;
   }
+  var LANDMARKS = /* @__PURE__ */ new Set(["header", "nav", "main", "footer", "aside", "form", "dialog", "section", "article"]);
+  var LANDMARK_ROLES = /* @__PURE__ */ new Set(["banner", "navigation", "main", "contentinfo", "complementary", "form", "dialog", "region", "search", "toolbar", "tablist", "menu", "menubar", "listbox", "grid", "table"]);
   function anchorFor(el, doc) {
     if (el.id && !GENERATED_ID.test(el.id) && isUnique(doc, "#" + esc(el.id), el)) return "#" + esc(el.id);
     for (const a of ["data-testid", "data-test-id", "data-test", "data-cy", "data-qa", "data-component"]) {
@@ -539,6 +612,17 @@ kbd {
         if (isUnique(doc, s, el)) return s;
       }
     }
+    const tag = el.localName;
+    const role = el.getAttribute("role");
+    if (LANDMARKS.has(tag) || role && LANDMARK_ROLES.has(role)) {
+      const cands = [tag];
+      const cls = stableClasses(el).slice(0, 2);
+      if (cls.length) cands.push(tag + cls.map((c) => "." + esc(c)).join(""));
+      if (role) cands.push(`${tag}[role="${attrStr(role)}"]`);
+      const label = el.getAttribute("aria-label");
+      if (label && label.length <= 60) cands.push(`${tag}[aria-label="${attrStr(label)}"]`);
+      for (const s of cands) if (isUnique(doc, s, el)) return s;
+    }
     return null;
   }
   function robustSelector(el) {
@@ -546,35 +630,105 @@ kbd {
     const doc = el.ownerDocument;
     if (el === doc.documentElement) return "html";
     if (el === doc.body) return "body";
-    if (el.id && !GENERATED_ID.test(el.id) && isUnique(doc, "#" + esc(el.id), el)) return "#" + esc(el.id);
+    const own = anchorFor(el, doc);
+    if (own) return own;
     for (const a of TEST_ATTRS) {
+      if (a === "role" && LANDMARK_ROLES.has(el.getAttribute("role"))) continue;
       const v = el.getAttribute(a);
       if (v && v.length <= 60) {
         const s = `${el.localName}[${a}="${attrStr(v)}"]`;
         if (isUnique(doc, s, el)) return s;
       }
     }
-    const meaningful = (s) => /[#.[]/.test(s);
-    const parts = [];
-    let cur = el;
-    let firstUnique = null;
-    for (let depth = 0; cur && cur.nodeType === 1 && cur !== doc.documentElement; depth++) {
-      if (cur !== el) {
-        const anchor = anchorFor(cur, doc);
-        if (anchor) {
-          const s2 = [anchor, ...parts].join(" > ");
-          if (isUnique(doc, s2, el)) return s2;
-        }
+    const parts = [segment(el)];
+    for (let cur = el.parentElement; cur && cur !== doc.documentElement; cur = cur.parentElement) {
+      const anchor = cur === doc.body ? "body" : anchorFor(cur, doc);
+      if (anchor) {
+        const s = [anchor, ...parts].join(" > ");
+        if (isUnique(doc, s, el)) return s;
       }
       parts.unshift(cur === doc.body ? "body" : segment(cur));
-      const s = parts.join(" > ");
-      if (isUnique(doc, s, el)) {
-        firstUnique ||= s;
-        if (meaningful(s) || depth >= 4) return s;
-      }
-      cur = cur.parentElement;
     }
-    return firstUnique || parts.join(" > ");
+    const full = ["html", ...parts].join(" > ");
+    return full;
+  }
+  var hex2 = (n) => Math.round(n).toString(16).padStart(2, "0");
+  function parseColor(c) {
+    const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(c || "");
+    if (!m) return null;
+    let a = m[4] == null ? 1 : m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+    return { r: +m[1], g: +m[2], b: +m[3], a };
+  }
+  function colorStr(c) {
+    const p = parseColor(c);
+    if (!p) return c || "";
+    if (p.a >= 1) return `#${hex2(p.r)}${hex2(p.g)}${hex2(p.b)}`;
+    return `rgba(${p.r}, ${p.g}, ${p.b}, ${+p.a.toFixed(2)})`;
+  }
+  var firstFamily = (f) => (String(f || "").split(",")[0] || "").trim().replace(/^["']|["']$/g, "");
+  function styleOf(el) {
+    if (!el || el.nodeType !== 1) return null;
+    const cs = getComputedStyle(el);
+    const out = {
+      color: colorStr(cs.color),
+      background: null,
+      bgFrom: null,
+      fontFamily: firstFamily(cs.fontFamily),
+      fontSize: cs.fontSize,
+      lineHeight: cs.lineHeight,
+      fontWeight: cs.fontWeight,
+      letterSpacing: cs.letterSpacing
+    };
+    for (let n = el; n; n = n.parentElement) {
+      const ns = n === el ? cs : getComputedStyle(n);
+      const p = parseColor(ns.backgroundColor);
+      const img = ns.backgroundImage && ns.backgroundImage !== "none";
+      if (p && p.a > 0 || img) {
+        out.background = p && p.a > 0 ? colorStr(ns.backgroundColor) : "none";
+        if (img) out.backgroundImage = /gradient/.test(ns.backgroundImage) ? "gradient" : "image";
+        if (n !== el) out.bgFrom = robustSelector(n);
+        break;
+      }
+    }
+    if (!out.background) out.background = "transparent", out.bgFrom = "canvas (no ancestor sets a background; browser default)";
+    return out;
+  }
+  var vpArea = () => innerWidth * innerHeight;
+  function isContainer(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const doc = el.ownerDocument;
+    if (el === doc.body || el === doc.documentElement) return true;
+    const r = el.getBoundingClientRect();
+    return r.width * r.height > 0.5 * vpArea();
+  }
+  var distTo = (r, x, y) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+  var LEAF = /^(img|svg|video|canvas|input|textarea|select|button|picture|iframe|hr|progress|meter)$/;
+  function nearestMeaningful(x, y, { near = 24, far = 160, skip = () => false, root = document.body } = {}) {
+    let best = null;
+    const consider = (el, r) => {
+      if (!r.width || !r.height || skip(el) || isContainer(el)) return;
+      const d = distTo(r, x, y);
+      if (d <= far && (!best || d < best.distance)) best = { el, distance: Math.round(d) };
+    };
+    const box = { left: x - far, right: x + far, top: y - far, bottom: y + far };
+    const hits = (r) => r.right >= box.left && r.left <= box.right && r.bottom >= box.top && r.top <= box.bottom;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) => node.nodeType === 1 && (skip(node) || /^(script|style|template|noscript|head)$/.test(node.localName)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    });
+    const range = document.createRange();
+    let n = 0;
+    for (let node = walker.nextNode(); node && n < 8e3; node = walker.nextNode(), n++) {
+      if (node.nodeType === 3) {
+        if (!node.data.trim() || !node.parentElement) continue;
+        range.selectNodeContents(node);
+        for (const r of range.getClientRects()) if (hits(r)) consider(node.parentElement, r);
+      } else if (LEAF.test(node.localName)) {
+        const r = node.getBoundingClientRect();
+        if (hits(r)) consider(node, r);
+      }
+    }
+    if (best) best.within = best.distance <= near;
+    return best;
   }
   function visibleText(el, max = 80) {
     let t = "";
@@ -653,22 +807,27 @@ kbd {
     const r = el.getBoundingClientRect();
     return { x: Math.round(r.x), y: Math.round(r.y + window.scrollY), w: Math.round(r.width), h: Math.round(r.height) };
   }
-  function describe(el) {
+  function describe(el, { style = false } = {}) {
     const attrs = {};
     for (const a of ["data-testid", "data-test", "data-cy", "role", "aria-label", "href", "type", "name"]) {
       const v = el.getAttribute(a);
       if (v) attrs[a] = v.length > 80 ? v.slice(0, 79) + "\u2026" : v;
     }
-    return {
+    const container = isContainer(el);
+    const out = {
       selector: robustSelector(el),
       tag: el.localName,
       id: el.id || "",
       classes: [...el.classList],
       attrs,
-      text: visibleText(el),
+      // Containers (body/html, or more than half the viewport) get a short text sample only.
+      text: visibleText(el, container ? 60 : 80),
       component: componentInfo(el),
       box: boxOf(el)
     };
+    if (container) out.container = true;
+    if (style) out.style = styleOf(el);
+    return out;
   }
   function resolve(selector) {
     if (!selector) return null;
@@ -703,7 +862,8 @@ kbd {
   function assignNames(batch) {
     const names = /* @__PURE__ */ new Map();
     batch.annotations.forEach((a, i) => {
-      (a.attachments || []).forEach((att, j) => names.set(att.id, `${pad(i + 1)}-${String.fromCharCode(97 + j % 26)}${j >= 26 ? Math.floor(j / 26) : ""}.${extFor(att.type, att.name)}`));
+      const num = a.number || i + 1;
+      (a.attachments || []).forEach((att, j) => names.set(att.id, `${pad(num)}-${String.fromCharCode(97 + j % 26)}${j >= 26 ? Math.floor(j / 26) : ""}.${extFor(att.type, att.name)}`));
     });
     if (batch.screenshot) names.set(batch.screenshot.id, SCREENSHOT_NAME);
     return names;
@@ -738,21 +898,38 @@ kbd {
   function title(a) {
     const t = a.targets[0];
     const what = t ? `${t.component?.name ? t.component.name + " \xB7 " : ""}${t.tag}${t.text ? " " + quote(t.text, 48) : ""}` : "page";
-    if (a.kind === "point") return `Point on ${what}`;
+    if (a.kind === "point") {
+      const n = a.nearest;
+      if (t && t.container && n) return `Point on ${t.tag} (background), near ${n.tag}${n.text ? " " + quote(n.text, 40) : ""}`;
+      return `Point on ${t && t.container ? t.tag + " (background)" : what}`;
+    }
     if (a.kind === "area") return `Area covering ${a.targets.length} element${a.targets.length === 1 ? "" : "s"}${a.container ? ` inside ${a.container.selector}` : ""}`;
     return `Element ${what}${a.targets.length > 1 ? ` (+${a.targets.length - 1} more)` : ""}`;
+  }
+  function styleRuns(s) {
+    if (!s) return null;
+    const runs = [`Computed style: color ${s.color} \xB7 background ${s.background}`];
+    if (s.backgroundImage) runs.push(` + ${s.backgroundImage}`);
+    if (s.bgFrom) {
+      if (/^canvas/.test(s.bgFrom)) runs.push(` (${s.bgFrom})`);
+      else runs.push(" (from ", { code: s.bgFrom }, ")");
+    }
+    runs.push(` \xB7 font ${s.fontFamily} ${s.fontSize}/${s.lineHeight} weight ${s.fontWeight} \xB7 letter-spacing ${s.letterSpacing}`);
+    return runs;
   }
   function targetBullets(t, opts = {}) {
     const out = [];
     out.push(["Selector: ", { code: t.selector }]);
     out.push(["Element: ", { code: elementTag(t) }]);
-    if (t.text) out.push([`Text: ${quote(t.text, 80)}`]);
+    if (t.text) out.push([t.container ? `Text (container, truncated): ${quote(t.text, 60)}` : `Text: ${quote(t.text, 80)}`]);
+    const st = styleRuns(t.style);
+    if (st) out.push(st);
     const c = componentLine(t.component);
     if (c) out.push(["Component: ", ...c]);
     if (t.box && !opts.noBox) out.push([`Box: x=${t.box.x} y=${t.box.y} w=${t.box.w} h=${t.box.h} (CSS px, page coordinates)`]);
     return out;
   }
-  function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inlineImages = false } = {}) {
+  function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inlineImages = false, attachmentsMissing = false } = {}) {
     const names = assignNames(batch);
     const meta = batch.page || {};
     const B = [];
@@ -764,16 +941,19 @@ kbd {
       ]
     });
     const head = [];
-    if (meta.url) head.push([`Page: ${meta.url}`]);
+    if (meta.url) head.push(["Page: ", { code: meta.url }]);
     if (meta.route) head.push(["Route: ", { code: meta.route }]);
     if (meta.title) head.push([`Title: ${meta.title}`]);
     if (meta.viewport) head.push([`Viewport: ${meta.viewport.width}\xD7${meta.viewport.height} @${meta.viewport.dpr}x, ${meta.colorScheme || "light"} scheme, scrolled to y=${meta.scroll ? meta.scroll.y : 0}`]);
+    if (batch.round) head.push([`Round: ${batch.round}${batch.scope === "new" ? " \xB7 only notes added since the last copy (earlier notes were sent before)" : ""}`]);
     head.push([`Annotations: ${batch.annotations.length} \xB7 Attachments: ${nAtt}`]);
     if (batch.screenshot) head.push(["Annotated screenshot (numbered pins match the list below): ", { code: pathFor(names.get(batch.screenshot.id)) }]);
     B.push({ ul: head });
+    if (attachmentsMissing && nAtt)
+      B.push({ p: [{ b: "Attachments not included:" }, ` this plain-text copy only names the ${nAtt === 1 ? "file" : "files"} below (relative paths); the ${nAtt === 1 ? "image is" : "images are"} not attached. Ask for them, or re-send with the companion running, Copy image, or Export .zip.`] });
     if (batch.screenshot && inlineImages) B.push({ img: names.get(batch.screenshot.id), alt: "Annotated screenshot" });
     batch.annotations.forEach((a, i) => {
-      B.push({ h: 2, text: `${i + 1}. ${title(a)}` });
+      B.push({ h: 2, text: `${a.number || i + 1}. ${title(a)}` });
       const note = (a.note || "").trim();
       B.push({ note: note || null });
       const L = [];
@@ -784,6 +964,8 @@ kbd {
         if (t) {
           L.push(["Under the pointer:", { sub: targetBullets(t) }]);
         }
+        const n = a.nearest;
+        if (n) L.push([`Nearest element (${n.distance}px away${n.within ? "" : ", nothing within 24px"}):`, { sub: targetBullets(n) }]);
       } else if (a.kind === "area" && a.area) {
         const r = a.area;
         L.push([`Where: page x=${r.x} y=${r.y} w=${r.w} h=${r.h} \xB7 viewport x=${r.vx} y=${r.vy}`]);
@@ -791,7 +973,14 @@ kbd {
         if (a.targets.length) {
           L.push([
             `Covers ${a.targets.length} element${a.targets.length === 1 ? "" : "s"}:`,
-            { sub: a.targets.map((t) => [{ code: t.selector }, t.text ? ` ${quote(t.text, 48)}` : "", t.component?.name ? ` \xB7 ${t.component.name}` : ""]) }
+            {
+              sub: a.targets.map((t) => {
+                const runs = [{ code: t.selector }, t.text ? ` ${quote(t.text, 48)}` : "", t.component?.name ? ` \xB7 ${t.component.name}` : ""];
+                const st = styleRuns(t.style);
+                if (st) runs.push({ sub: [st] });
+                return runs;
+              })
+            }
           ]);
         }
       } else {
@@ -809,7 +998,7 @@ kbd {
       }
       B.push({ ul: L });
       if (inlineImages) {
-        for (const att of atts) if ((att.type || "").startsWith("image/")) B.push({ img: names.get(att.id), alt: `Annotation ${i + 1} attachment` });
+        for (const att of atts) if ((att.type || "").startsWith("image/")) B.push({ img: names.get(att.id), alt: `Annotation ${a.number || i + 1} attachment` });
       }
     });
     return { blocks: B, names };
@@ -878,14 +1067,17 @@ kbd {
         batch: { id: batch.id, created: batch.created && new Date(batch.created).toISOString() },
         page: batch.page,
         screenshot: batch.screenshot ? att(batch.screenshot) : null,
+        round: batch.round,
+        scope: batch.scope,
         annotations: batch.annotations.map((a, i) => ({
-          number: i + 1,
+          number: a.number || i + 1,
           kind: a.kind,
           note: a.note || "",
           point: a.point,
           area: a.area,
           container: a.container,
           targets: a.targets,
+          nearest: a.nearest,
           attachments: (a.attachments || []).map(att),
           createdAt: a.created && new Date(a.created).toISOString()
         }))
@@ -943,7 +1135,7 @@ kbd {
   var deleteBatch = (id) => run("batches", "readwrite", (s) => s.delete(id));
   async function listHistory() {
     const all = await run("batches", "readonly", (s) => s.index("pageKey").getAll(pageKey())) || [];
-    return all.filter((b) => b.status !== "draft").sort((a, b) => (b.copiedAt || 0) - (a.copiedAt || 0));
+    return all.filter((b) => b.status !== "draft").sort((a, b) => (b.completedAt || b.copiedAt || 0) - (a.completedAt || a.copiedAt || 0));
   }
   var putBlob = (id, blob) => run("blobs", "readwrite", (s) => s.put(blob, id));
   var getBlob = (id) => run("blobs", "readonly", (s) => s.get(id));
@@ -1101,6 +1293,7 @@ kbd {
 
   // src/targets/chat.js
   var MAX_INLINE = 8 * 1024 * 1024;
+  var OFFLINE_HINT = (n) => `${n === 1 ? "Image" : "Images"} not included in plain-text paste - start companion or use Copy image/Export`;
   var toDataURI = (blob) => new Promise((resolve2, reject) => {
     const r = new FileReader();
     r.onload = () => resolve2(r.result);
@@ -1110,11 +1303,24 @@ kbd {
   var chat_default = {
     id: "chat",
     label: "Copy for chat",
-    description: "Markdown + inline images (rich paste)",
+    description: "Markdown + inline images; saves files if companion runs",
     icon: "copy",
     finishes: true,
     async run(ctx) {
-      const md = ctx.markdown();
+      const nAtt = ctx.names.size;
+      const saved = (async () => {
+        const c = await ctx.companion.check();
+        if (!c || !c.ok) return { offline: true };
+        try {
+          return await ctx.companion.save();
+        } catch (e) {
+          return { error: e };
+        }
+      })();
+      const absFor = (dir) => (n2) => `${dir}/attachments/${n2}`;
+      const text = saved.then(
+        (r2) => r2.markdownAbs ? r2.markdownAbs : ctx.markdown({ attachmentsMissing: nAtt > 0 })
+      );
       let inlined = 0;
       const html = (async () => {
         const uris = /* @__PURE__ */ new Map();
@@ -1124,11 +1330,18 @@ kbd {
             inlined++;
           }
         }
-        return new Blob([ctx.html({ srcFor: (name) => uris.get(name) })], { type: "text/html" });
+        const r2 = await saved;
+        return new Blob([ctx.html({ srcFor: (name) => uris.get(name), pathFor: r2.dir ? absFor(r2.dir) : void 0 })], { type: "text/html" });
       })();
-      await ctx.clipboard.write({ "text/plain": new Blob([md], { type: "text/plain" }), "text/html": html });
+      await ctx.clipboard.write({ "text/plain": text.then((s) => new Blob([s], { type: "text/plain" })), "text/html": html });
+      const r = await saved;
       const n = ctx.batch.annotations.length;
-      return { message: `Copied ${n} annotation${n === 1 ? "" : "s"} for chat`, detail: inlined ? `${inlined} image${inlined === 1 ? "" : "s"} inline in the rich-text copy` : "Text only (no images attached)" };
+      const message = `Copied ${n} annotation${n === 1 ? "" : "s"} for chat`;
+      const inl = inlined ? ` \xB7 ${inlined} image${inlined === 1 ? "" : "s"} inline in rich text` : "";
+      if (r.dir) return { message, detail: `Files saved to ${r.dir}${inl}`, saved: r.dir };
+      if (!nAtt) return { message, detail: r.error ? `Companion save failed: ${r.error.message}` : "Text only (no images attached)" };
+      const images = ctx.batch.annotations.reduce((s, a) => s + (a.attachments || []).filter((x) => (x.type || "").startsWith("image/")).length, 0) + (ctx.batch.screenshot ? 1 : 0);
+      return { message, detail: `${OFFLINE_HINT(images || nAtt)}${r.error ? ` (companion save failed: ${r.error.message})` : ""}`, warn: true };
     }
   };
 
@@ -1305,7 +1518,9 @@ kbd {
       capturedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
   }
-  var newDraft = () => ({ id: draftId(), pageKey: pageKey(), status: "draft", created: Date.now(), annotations: [], screenshot: null });
+  var newDraft = (round = 1) => ({ id: draftId(), pageKey: pageKey(), status: "draft", round, created: Date.now(), annotations: [], screenshot: null });
+  var isOpen = (a) => !a.resolved;
+  var isNewSinceCopy = (b, a) => !!b.copiedAt && !a.copiedAt;
   var allAtts = (batch) => [...batch.annotations.flatMap((a) => a.attachments || []), ...batch.screenshot ? [batch.screenshot] : []];
   var stamp = (d = /* @__PURE__ */ new Date()) => {
     const p = (n) => String(n).padStart(2, "0");
@@ -1337,13 +1552,15 @@ kbd {
     async load() {
       try {
         const saved = await getBatch(draftId());
-        if (saved) this.batch = saved;
         this.history = await listHistory();
+        if (saved) this.batch = saved;
+        this.batch.round ||= 1 + this.history.reduce((m, b) => Math.max(m, b.round || 0), 0);
       } catch (e) {
         console.warn("[dial-notes] IndexedDB unavailable; notes will not persist.", e);
       }
       this.persist(false);
       this.schedule();
+      requestAnimationFrame(() => this.checkTargets());
     }
     // ================================================================ DOM
     build() {
@@ -1373,6 +1590,7 @@ kbd {
         saveUI(this.ui);
       });
       this.popDelete = h("button", { class: "btn danger", type: "button" }, icon("trash"), "Delete");
+      this.popResolve = h("button", { class: "btn", type: "button", title: "Mark as done (R on a focused pin)" }, icon("check"), "Resolve");
       this.popSave = h("button", { class: "btn primary", type: "button" }, "Save", h("kbd", null, `${modKey}\u21B5`));
       this.pop = h(
         "div",
@@ -1388,15 +1606,16 @@ kbd {
         this.popThumbs,
         h("div", { class: "actions" }, this.actCapture, this.actRecord, this.actAttach),
         this.pinsSeg.el,
-        h("div", { class: "pop-foot" }, this.popDelete, h("span", { class: "grow" }), this.popSave)
+        h("div", { class: "pop-foot" }, this.popDelete, this.popResolve, h("span", { class: "grow" }), this.popSave)
       );
       this.lCount = h("span");
       this.tabBatch = h("button", { type: "button", role: "tab", "aria-selected": "true" }, "Batch");
       this.tabHist = h("button", { type: "button", role: "tab", "aria-selected": "false" }, icon("history"), "History");
       this.lBody = h("div", { class: "panel-body" });
       this.lFootInfo = h("span", { class: "grow", style: { fontSize: "12px", color: "var(--fg3)", paddingLeft: "4px" } });
-      this.lClear = h("button", { class: "btn danger", type: "button" }, icon("trash"), "Clear");
+      this.lClear = h("button", { class: "ib danger", type: "button", "aria-label": "Clear round", title: "Clear round (undo available)" }, icon("trash"));
       this.lShot = h("button", { class: "btn", type: "button", title: "Capture the viewport with numbered pins" }, icon("camera"), "Screenshot");
+      this.lComplete = h("button", { class: "btn primary", type: "button", title: "Archive this round to History and start the next one" }, icon("check"), "Complete round");
       this.list = h(
         "div",
         { class: "surface float panel", role: "dialog", "aria-label": "Annotations" },
@@ -1408,10 +1627,10 @@ kbd {
         ),
         h("div", { style: { padding: "0 8px" } }, h("div", { class: "tabs", role: "tablist" }, this.tabBatch, this.tabHist)),
         this.lBody,
-        h("div", { class: "panel-foot" }, this.lClear, this.lFootInfo, this.lShot)
+        h("div", { class: "panel-foot" }, this.lClear, this.lFootInfo, this.lShot, this.lComplete)
       );
       this.menuList = h("div", { role: "menu", "aria-label": "Copy targets" });
-      this.menu = h("div", { class: "surface float menu" }, h("div", { class: "menu-label" }, "Finish with"), this.menuList);
+      this.menu = h("div", { class: "surface float menu" }, h("div", { class: "menu-label" }, "Copy the round with"), this.menuList);
       const tb = (name, ic, label, keys) => h("button", { class: "tb", type: "button", "aria-label": label, "data-tip": label, "data-keys": keys || "", "data-action": name }, ic);
       this.listBadge = h("span", { class: "badge" });
       this.dotBadge = h("span", { class: "badge" });
@@ -1449,6 +1668,7 @@ kbd {
       );
       this.tip = h("div", { class: "tip", role: "tooltip" });
       this.toast = h("div", { class: "surface float toast", role: "status", "aria-live": "polite" });
+      this.confirmEl = h("div", { class: "surface float confirm", role: "alertdialog", "aria-modal": "false" });
       this.live = h("div", { class: "sr", "aria-live": "polite" });
       this.root = h(
         "div",
@@ -1465,6 +1685,7 @@ kbd {
         this.menu,
         this.toolbar,
         this.toast,
+        this.confirmEl,
         this.tip,
         this.live,
         this.fileInput
@@ -1506,7 +1727,11 @@ kbd {
       on(window, "scroll", () => this.schedule(), { capture: true, passive: true });
       on(window, "resize", () => (this.placeToolbar(), this.schedule()));
       on(window, "pointerdown", (e) => this.onOutside(e), true);
-      this.mo = new MutationObserver(() => this.schedule());
+      this.mo = new MutationObserver(() => {
+        this.schedule();
+        clearTimeout(this.checkT);
+        this.checkT = setTimeout(() => this.checkTargets(), 250);
+      });
       this.mo.observe(document.body || document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
       this.toolbar.addEventListener("click", (e) => {
         const b = e.target.closest("[data-action]");
@@ -1564,6 +1789,7 @@ kbd {
       this.pop.querySelector("[data-close]").addEventListener("click", () => this.closeActive(true));
       this.popSave.addEventListener("click", () => this.closeActive(true));
       this.popDelete.addEventListener("click", () => this.active && this.deleteAnn(this.active.ann));
+      this.popResolve.addEventListener("click", () => this.active && this.resolveAnn(this.active.ann));
       this.popNote.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
@@ -1613,6 +1839,7 @@ kbd {
       this.tabHist.addEventListener("click", () => this.setTab("history"));
       this.lClear.addEventListener("click", () => this.clearBatch());
       this.lShot.addEventListener("click", () => this.captureScreenshot());
+      this.lComplete.addEventListener("click", () => this.completeRound());
       this.lBody.addEventListener("keydown", (e) => {
         const items = [...this.lBody.querySelectorAll(".item")];
         const i = items.indexOf(this.shadow.activeElement);
@@ -1832,7 +2059,11 @@ kbd {
         const el = this.elementAt(o.x, o.y);
         ann.point = { x: Math.round(o.x + scrollX), y: Math.round(o.y + scrollY), vx: Math.round(o.x), vy: Math.round(o.y) };
         if (el) {
-          ann.targets = [describe(el)];
+          ann.targets = [describe(el, { style: true })];
+          if (isContainer(el)) {
+            const near = nearestMeaningful(o.x, o.y, { skip: (n) => n === this.host || n.localName === "dial-notes" });
+            if (near) ann.nearest = { ...describe(near.el, { style: true }), distance: near.distance, within: near.within };
+          }
           const r = el.getBoundingClientRect();
           ann.anchor = { selector: ann.targets[0].selector, dx: Math.round(o.x - r.left), dy: Math.round(o.y - r.top) };
           ann._anchor = el;
@@ -1847,9 +2078,9 @@ kbd {
           ann.anchor = { selector: ann.container.selector, dx: Math.round(r.left - cr.left), dy: Math.round(r.top - cr.top) };
           ann._anchor = container;
         }
-        ann.targets = covered.map((el) => describe(el));
+        ann.targets = covered.map((el, i) => describe(el, { style: i < 3 }));
       } else {
-        ann.targets = o.elements.map((el) => describe(el));
+        ann.targets = o.elements.map((el) => describe(el, { style: true }));
         ann._els = o.elements;
       }
       return ann;
@@ -1973,6 +2204,7 @@ kbd {
       return true;
     }
     escape() {
+      if (this.confirmEl.hasAttribute("data-open")) return this.closeConfirm(), true;
       if (this.panel) return this.togglePanel(null), true;
       if (this.active) return this.closeActive(false), true;
       if (this.selection.length) return this.selection = [], this.schedule(), true;
@@ -2006,6 +2238,7 @@ kbd {
     changed(ann) {
       if (ann.draft && (ann.note.trim() || ann.attachments.length)) {
         delete ann.draft;
+        ann.fp = this.fingerprint(ann);
         this.batch.annotations.push(ann);
       }
       this.persist();
@@ -2016,9 +2249,12 @@ kbd {
         clearTimeout(this.saveT);
         this.saveT = setTimeout(() => this.flush(), 150);
       }
-      const n = this.batch.annotations.length;
+      const n = this.batch.annotations.filter(isOpen).length;
       this.listBadge.textContent = n ? String(n) : "";
       this.dotBadge.textContent = n ? String(n) : "";
+      const state = `Round ${this.batch.round || 1}${this.batch.copiedAt ? " \xB7 copied" : ""}`;
+      this.btn.list.dataset.tip = `Notes & history \xB7 ${state}`;
+      this.toolbar.dataset.round = state;
       if (this.panel === "list") this.renderList();
     }
     flush() {
@@ -2047,7 +2283,7 @@ kbd {
       const n = b.annotations.length;
       this.closeActive(true, true);
       this.togglePanel(null);
-      this.batch = newDraft();
+      this.batch = newDraft(b.round || 1);
       this.persist();
       this.flush();
       this.schedule();
@@ -2061,6 +2297,161 @@ kbd {
       this.persist();
       this.flush();
       this.schedule();
+    }
+    // ================================================================ Rounds: fingerprints, resolve, complete
+    // The element an annotation is anchored to (point target, area container, picked element).
+    targetEl(ann) {
+      if (ann.kind === "element") return this.elementsOf(ann)[0] || null;
+      return this.anchorOf(ann) || (ann.kind === "area" && ann.targets[0] ? resolve(ann.targets[0].selector) : null);
+    }
+    // Anchor fingerprint: selector + visible text + size. Position is left out on purpose:
+    // sticky headers and scroll-linked layouts move without the code changing.
+    fingerprint(ann) {
+      const el = this.targetEl(ann);
+      const sel = ann.anchor?.selector || ann.targets[0]?.selector;
+      if (!el || !sel) return sel ? { sel, missing: true } : null;
+      if (ann.kind === "area") return { sel, text: this.areaText(ann), w: null, h: null, vw: innerWidth };
+      const r = el.getBoundingClientRect();
+      return { sel, text: isContainer(el) ? null : visibleText(el, 80), w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth };
+    }
+    areaText(ann) {
+      return ann.targets.map((t) => {
+        const el = resolve(t.selector);
+        return el ? visibleText(el, 80) : "\u2205";
+      }).join(" | ");
+    }
+    // Never clears anything: flags `changed` (sticky until the note is opened or resolved) and
+    // `detached` (target gone; the note moves to the list's Detached section until it comes back).
+    checkTargets() {
+      if (!this.batch) return;
+      let dirty = false;
+      for (const a of this.batch.annotations) {
+        if (a.resolved || !a.fp || a.fp.missing) continue;
+        const el = resolve(a.fp.sel);
+        const detached = !el;
+        if (!!a.detached !== detached) {
+          a.detached = detached || void 0;
+          dirty = true;
+        }
+        if (!el || a.changed) continue;
+        const r = el.getBoundingClientRect();
+        const text = a.fp.text == null ? null : a.kind === "area" ? this.areaText(a) : visibleText(el, 80);
+        const sized = a.fp.w != null && a.fp.vw === innerWidth && (Math.abs(Math.round(r.width) - a.fp.w) > 1 || Math.abs(Math.round(r.height) - a.fp.h) > 1);
+        if (text !== a.fp.text || sized) {
+          a.changed = Date.now();
+          dirty = true;
+        }
+      }
+      if (dirty) {
+        this.persist();
+        this.schedule();
+      }
+    }
+    resolveAnn(ann, { silent } = {}) {
+      if (!ann || ann.draft || ann.resolved) return;
+      if (this.active?.ann === ann) this.closeActive(true, true);
+      const i = this.batch.annotations.indexOf(ann);
+      const pin = this.pins.querySelector(`[data-id="${ann.id}"]`);
+      const hadFocus = pin && this.shadow.activeElement === pin;
+      ann._leaving = true;
+      this.schedule();
+      const done = () => {
+        delete ann._leaving;
+        ann.resolved = Date.now();
+        delete ann.changed;
+        this.persist();
+        this.flush();
+        this.schedule();
+        if (hadFocus) requestAnimationFrame(() => (this.pins.querySelector(".pin:not([data-hidden])") || this.btn.list).focus({ preventScroll: true }));
+      };
+      if (prefersReducedMotion()) done();
+      else setTimeout(done, 190);
+      this.announce(`Note ${i + 1} resolved`);
+      if (!silent) this.showToast({ msg: `Resolved note ${i + 1}`, undo: () => this.unresolveAnn(ann) });
+    }
+    unresolveAnn(ann) {
+      delete ann.resolved;
+      delete ann._leaving;
+      ann.fp = this.fingerprint(ann);
+      this.persist();
+      this.flush();
+      this.schedule();
+    }
+    completeRound() {
+      const b = this.batch;
+      if (!b.annotations.length && !b.screenshot) return this.showToast({ msg: "Nothing in this round yet" });
+      const open = b.annotations.filter(isOpen);
+      if (!open.length) return this.finishRound(false);
+      this.confirm({
+        title: `Complete Round ${b.round || 1}?`,
+        body: `${plural(open.length, "note")} ${open.length === 1 ? "is" : "are"} not resolved.`,
+        options: [
+          { label: "Carry unresolved into next round", primary: true, fn: () => this.finishRound(true) },
+          { label: "Archive all", fn: () => this.finishRound(false) },
+          { label: "Cancel", ghost: true }
+        ]
+      });
+    }
+    // Archive the round to History (re-copyable) and start the next one, with a short exit fade.
+    async finishRound(carry) {
+      this.closeActive(true, true);
+      this.togglePanel(null);
+      this.flush();
+      const b = this.snapshot();
+      const n = b.round || 1;
+      const at = Date.now();
+      const open = b.annotations.filter(isOpen);
+      const archived = { ...b, id: `r_${at}_${uid()}`, status: "round", round: n, completedAt: at, copiedAt: b.copiedAt || null, copies: b.copies || [], carried: carry ? open.length : 0 };
+      this.root.setAttribute("data-leaving", "");
+      await new Promise((r) => setTimeout(r, prefersReducedMotion() ? 0 : 200));
+      await putBatch(archived);
+      this.history.unshift(archived);
+      const next = newDraft(n + 1);
+      if (carry)
+        next.annotations = open.map((a) => {
+          const c = { ...a };
+          for (const k of ["copiedAt", "changed", "detached", "resolved"]) delete c[k];
+          return c;
+        });
+      this.batch = next;
+      for (const a of next.annotations) a.fp = this.fingerprint(a);
+      this.persist();
+      await this.flush();
+      this.root.removeAttribute("data-leaving");
+      this.schedule();
+      this.showToast({ msg: `Round ${n} archived \xB7 Round ${n + 1} started`, detail: carry && open.length ? `${plural(open.length, "unresolved note")} carried over` : "Find it under History", ok: true });
+    }
+    confirm({ title: title2, body, options }) {
+      this.hideToast();
+      this.togglePanel(null);
+      const prev = this.shadow.activeElement || document.activeElement;
+      const btns = options.map((o) => {
+        const b = h("button", { class: `btn${o.primary ? " primary" : ""}${o.ghost ? " ghost" : ""}`, type: "button" }, o.label);
+        b.addEventListener("click", () => {
+          this.closeConfirm();
+          o.fn?.();
+        });
+        return b;
+      });
+      this.confirmEl.replaceChildren(h("b", { id: "dn-confirm-t" }, title2), body ? h("p", null, body) : null, h("div", { class: "opts" }, btns));
+      this.confirmEl.setAttribute("aria-labelledby", "dn-confirm-t");
+      this.confirmEl.setAttribute("data-open", "");
+      const cw = this.confirmEl.offsetWidth;
+      const ch = this.confirmEl.offsetHeight;
+      const { x, y, w, h: tbh, corner } = this.tb;
+      const cx = corner[1] === "r" ? x + w - cw : x;
+      const cy = corner[0] === "b" ? y - ch - 8 : y + tbh + 8;
+      this.setXY(this.confirmEl, clamp(cx, 8, innerWidth - cw - 8), clamp(cy, 8, innerHeight - ch - 8));
+      this.confirmEl.style.setProperty("--origin", corner[0] === "b" ? "bottom right" : "top right");
+      this.confirmPrev = prev;
+      (btns.find((b) => b.classList.contains("primary")) || btns[0]).focus({ preventScroll: true });
+    }
+    closeConfirm() {
+      this.confirmEl.removeAttribute("data-open");
+      if (this.confirmEl.contains(this.shadow.activeElement)) {
+        this.shadow.activeElement.blur();
+        if (this.confirmPrev && this.confirmPrev.isConnected && this.confirmPrev.focus) this.confirmPrev.focus({ preventScroll: true });
+      }
     }
     // ================================================================ Attachments
     async addFiles(ann, files, source) {
@@ -2264,6 +2655,13 @@ kbd {
       this.popSub.title = sub;
       this.popNote.value = ann.note || "";
       this.popDelete.style.visibility = ann.draft ? "hidden" : "visible";
+      this.popResolve.style.display = ann.draft || ann.resolved ? "none" : "";
+      if (ann.changed) {
+        delete ann.changed;
+        ann.fp = this.fingerprint(ann);
+        this.popSub.textContent = `Target changed, check it \xB7 ${sub}`;
+        this.persist();
+      }
       this.renderThumbs(ann);
       this.autosize();
       this.pop.setAttribute("data-open", "");
@@ -2356,13 +2754,15 @@ kbd {
     }
     renderList() {
       const b = this.batch;
-      const n = b.annotations.length;
+      const open = b.annotations.filter((a) => !a.resolved);
+      const n = open.length;
       const nAtt = allAtts(b).length;
-      this.lCount.textContent = `${plural(n, "note")} \xB7 ${plural(nAtt, "file")} in this batch`;
+      const nNew = open.filter((a) => isNewSinceCopy(b, a)).length;
+      this.lCount.textContent = `Round ${b.round || 1}${b.copiedAt ? " \xB7 copied" : ""} \xB7 ${plural(n, "note")}${nNew ? ` \xB7 ${nNew} new since copy` : ""} \xB7 ${plural(nAtt, "file")}`;
       this.lFootInfo.textContent = "";
-      this.lClear.style.display = this.tab === "batch" ? "" : "none";
-      this.lShot.style.display = this.tab === "batch" ? "" : "none";
-      this.lClear.disabled = !n && !b.screenshot;
+      for (const el of [this.lClear, this.lShot, this.lComplete]) el.style.display = this.tab === "batch" ? "" : "none";
+      this.lClear.disabled = !b.annotations.length && !b.screenshot;
+      this.lComplete.disabled = !b.annotations.length && !b.screenshot;
       if (this.tab === "history") return this.renderHistory();
       const nodes = [];
       if (b.screenshot) {
@@ -2377,54 +2777,80 @@ kbd {
         });
         nodes.push(h("div", { class: "shot" }, this.thumb(s, {}), h("span", { class: "l" }, "Annotated screenshot", h("span", null, `${s.width}\xD7${s.height} \xB7 pins included`)), copy, rm));
       }
-      if (!n) {
+      if (!b.annotations.length) {
         nodes.push(
           h(
             "div",
             { class: "empty" },
             h("b", null, "Point, describe, copy"),
-            "Notes collect here until you copy the batch.",
+            "Notes collect here. Copying keeps them on the page until you resolve them or complete the round.",
             h(
               "div",
               { class: "steps" },
               h("div", { class: "row" }, h("span", { class: "n" }, "1"), "Point at a spot or drag an area", h("kbd", null, "C")),
               h("div", { class: "row" }, h("span", { class: "n" }, "2"), "Describe it, paste or capture images", h("kbd", null, `${modKey}V`)),
-              h("div", { class: "row" }, h("span", { class: "n" }, "3"), "Copy the batch for chat", h("kbd", null, `${modKey}\u21E7C`))
+              h("div", { class: "row" }, h("span", { class: "n" }, "3"), "Copy the round for chat", h("kbd", null, `${modKey}\u21E7C`))
             )
           )
         );
       } else {
-        b.annotations.forEach((a, i) => {
-          const found = a.kind === "element" ? this.elementsOf(a).length > 0 : true;
+        const row = (a, i) => {
           const t = a.targets[0];
           const where = a.kind === "point" ? `Point ${a.point.x},${a.point.y}${t ? " \xB7 " + t.selector : ""}` : a.kind === "area" ? `Area ${a.area.w}\xD7${a.area.h} \xB7 ${plural(a.targets.length, "element")}` : (t.component?.name ? t.component.name + " \xB7 " : "") + t.selector;
+          const tags = [];
+          if (a.resolved) tags.push(h("span", { class: "tag" }, "Resolved"));
+          else {
+            if (a.changed) tags.push(h("span", { class: "tag", "data-tone": "changed" }, "Changed, check it"));
+            if (isNewSinceCopy(b, a)) tags.push(h("span", { class: "tag" }, "New since copy"));
+            else if (a.copiedAt) tags.push(h("span", { class: "tag" }, "Copied"));
+          }
           const item = h(
             "button",
-            { class: "item", type: "button", "data-id": a.id, "data-detached": found ? null : "" },
+            { class: "item", type: "button", "data-id": a.id, "data-detached": a.detached ? "" : null },
             h("span", { class: "num" }, String(i + 1)),
             h(
               "span",
               { class: "meta" },
               h("span", { class: a.note ? "n" : "n muted" }, a.note || "No note"),
               h("span", { class: "s" }, where),
+              tags.length ? h("span", { class: "tags" }, tags) : null,
               a.attachments.length ? h("span", { class: "thumbs sm" }, a.attachments.slice(0, 6).map((att) => this.thumb(att, { small: true }))) : null
             )
           );
-          item.addEventListener("click", () => this.focusAnn(a));
-          nodes.push(item);
-        });
+          if (!a.resolved && !a.detached) item.addEventListener("click", () => this.focusAnn(a));
+          else item.addEventListener("click", () => this.openPopDetached(a));
+          const act = a.resolved ? h("button", { class: "ib sm", type: "button", "aria-label": `Undo resolve of note ${i + 1}`, title: "Undo resolve", "data-unresolve": a.id }, icon("undo")) : h("button", { class: "ib sm", type: "button", "aria-label": `Resolve note ${i + 1}`, title: "Resolve", "data-resolve": a.id }, icon("check"));
+          act.addEventListener("click", (e) => {
+            e.stopPropagation();
+            a.resolved ? this.unresolveAnn(a) : this.resolveAnn(a);
+          });
+          return h("div", { class: "irow", "data-resolved": a.resolved ? "" : null }, item, act);
+        };
+        const idx = new Map(b.annotations.map((a, i) => [a, i]));
+        const active = b.annotations.filter((a) => !a.resolved && !a.detached);
+        const detached = b.annotations.filter((a) => !a.resolved && a.detached);
+        const resolved = b.annotations.filter((a) => a.resolved);
+        nodes.push(...active.map((a) => row(a, idx.get(a))));
+        if (detached.length) nodes.push(h("div", { class: "sec", "data-sec": "detached" }, `Detached \xB7 target not found (${detached.length})`), ...detached.map((a) => row(a, idx.get(a))));
+        if (resolved.length) nodes.push(h("div", { class: "sec", "data-sec": "resolved" }, `Resolved (${resolved.length})`), ...resolved.map((a) => row(a, idx.get(a))));
       }
       this.lBody.replaceChildren(...nodes);
     }
+    // Detached / resolved notes have no pin: open the popover centred so the note stays editable.
+    openPopDetached(ann) {
+      this.togglePanel(null);
+      this.openPop(ann);
+    }
     renderHistory() {
       if (!this.history.length) {
-        this.lBody.replaceChildren(h("div", { class: "empty" }, h("b", null, "No copied batches yet"), "Each copy archives the batch here so you can copy it again later."));
+        this.lBody.replaceChildren(h("div", { class: "empty" }, h("b", null, "No completed rounds yet"), "Complete round archives the round here so you can copy it again later."));
         return;
       }
       const target = getTarget(this.ui.target);
       this.lBody.replaceChildren(
         ...this.history.map((hb) => {
-          const last = (hb.copies || [])[hb.copies.length - 1];
+          const copies = hb.copies || [];
+          const last = copies[copies.length - 1];
           const again = h("button", { class: "btn", type: "button", title: `Run \u201C${target.label}\u201D on this batch` }, icon("resend"), "Copy");
           again.addEventListener("click", (e) => {
             e.stopPropagation();
@@ -2435,7 +2861,8 @@ kbd {
             e.stopPropagation();
             this.history = this.history.filter((x) => x !== hb);
             await deleteBatch(hb.id);
-            deleteBlobs(allAtts(hb).map((a) => a.id));
+            const inUse = new Set([...allAtts(this.batch), ...this.history.flatMap(allAtts)].map((a) => a.id));
+            deleteBlobs(allAtts(hb).map((a) => a.id).filter((id) => !inUse.has(id)));
             this.renderList();
           });
           return h(
@@ -2444,9 +2871,14 @@ kbd {
             h(
               "span",
               { class: "meta" },
-              h("span", { class: "n" }, `${plural(hb.annotations.length, "note")} \xB7 ${plural(allAtts(hb).length, "file")}`),
+              h("span", { class: "n" }, `${hb.round ? `Round ${hb.round} \xB7 ` : ""}${plural(hb.annotations.length, "note")} \xB7 ${plural(allAtts(hb).length, "file")}`),
               h("span", { class: "s" }, hb.page?.route || ""),
-              h("span", { class: "status" }, h("i"), `Copied ${last ? `\xB7 ${last.label}` : ""} \xB7 ${fmtTime(hb.copiedAt)}${hb.copies.length > 1 ? ` \xB7 ${hb.copies.length}\xD7` : ""}`)
+              h(
+                "span",
+                { class: "status" },
+                h("i"),
+                hb.completedAt ? `Completed \xB7 ${fmtTime(hb.completedAt)}${copies.length ? ` \xB7 copied ${copies.length}\xD7` : " \xB7 never copied"}${hb.carried ? ` \xB7 ${hb.carried} carried` : ""}` : `Copied ${last ? `\xB7 ${last.label}` : ""} \xB7 ${fmtTime(hb.copiedAt)}${copies.length > 1 ? ` \xB7 ${copies.length}\xD7` : ""}`
+              )
             ),
             again,
             del
@@ -2533,7 +2965,7 @@ kbd {
         files: () => filesP ||= Promise.all(atts.map(async (att) => ({ name: names.get(att.id), type: att.type, att, blob: await getBlob(att.id) }))).then((fs) => fs.filter((f) => f.blob)),
         getBlob: (att) => getBlob(att.id),
         clipboard: { write: (map) => this.clipboardWrite(map) },
-        companion: { url: this.companionUrl, save: (o) => this.companionSave(batch, ctx, o) },
+        companion: { url: this.companionUrl, check: () => this.checkCompanion(), save: (o) => this.companionSave(batch, ctx, o) },
         download,
         toPNG,
         pickImage: () => {
@@ -2592,16 +3024,38 @@ kbd {
       if (!target || this.busy) return;
       const isDraft = batch === this.batch;
       if (isDraft && this.active) this.closeActive(true, true);
-      if (target.finishes && !batch.annotations.length && !batch.screenshot && !opts.force) {
-        this.showToast({ msg: "This batch is empty.", action: { label: "Copy anyway", fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
+      let payload = batch;
+      let chosen = null;
+      if (isDraft) {
+        batch.page = pageMeta();
+        const open = batch.annotations.filter(isOpen);
+        const fresh = open.filter((a) => isNewSinceCopy(batch, a));
+        let scope = opts.scope || "all";
+        if (target.finishes && !opts.scope && fresh.length && fresh.length < open.length) {
+          this.confirm({
+            title: `Copy Round ${batch.round || 1} again`,
+            body: `${plural(fresh.length, "note")} added since the last copy.`,
+            options: [
+              { label: `Copy only new (${fresh.length})`, primary: true, fn: () => this.runTarget(target, batch, { ...opts, scope: "new" }) },
+              { label: `Copy all (${open.length})`, fn: () => this.runTarget(target, batch, { ...opts, scope: "all" }) },
+              { label: "Cancel", ghost: true }
+            ]
+          });
+          return;
+        }
+        chosen = scope === "new" ? fresh : open;
+        const number = new Map(batch.annotations.map((a, i) => [a, i + 1]));
+        payload = { ...batch, scope, annotations: chosen.map((a) => ({ ...a, number: number.get(a) })) };
+      }
+      if (target.finishes && !payload.annotations.length && !payload.screenshot && !opts.force) {
+        this.showToast({ msg: "This round has nothing to copy.", action: { label: "Copy anyway", fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
         return;
       }
-      if (isDraft) batch.page = pageMeta();
       this.busy = true;
       this.send.setAttribute("data-busy", "");
       let res;
       try {
-        res = await target.run(this.makeContext(batch));
+        res = await target.run(this.makeContext(payload));
       } catch (e) {
         this.showToast({ msg: `${target.label} failed`, detail: e.message || String(e), error: true });
         return;
@@ -2609,44 +3063,34 @@ kbd {
         this.busy = false;
         this.send.removeAttribute("data-busy");
       }
-      const entry = { target: target.id, label: target.label, at: Date.now(), detail: res?.detail || "" };
-      let undo = null;
+      const entry = { target: target.id, label: target.label, at: Date.now(), detail: res?.detail || "", scope: payload.scope, n: payload.annotations.length };
+      let msg = res?.message || "Done";
       if (target.finishes) {
-        if (isDraft) undo = await this.archive(entry);
-        else {
-          batch.copies = [...batch.copies || [], entry];
-          batch.copiedAt = entry.at;
+        batch.copies = [...batch.copies || [], entry];
+        batch.copiedAt = entry.at;
+        if (isDraft) {
+          for (const a of chosen) {
+            a.copiedAt = entry.at;
+            a.fp = this.fingerprint(a);
+            delete a.changed;
+          }
+          msg = `Copied \xB7 Round ${batch.round || 1}`;
+          this.persist();
+          await this.flush();
+          this.schedule();
+        } else {
           await putBatch(batch);
-          if (this.panel === "list") this.renderList();
+          msg = `Copied \xB7 Round ${batch.round || "?"} (History)`;
         }
+        if (this.panel === "list") this.renderList();
       }
       this.goIcon.setAttribute("data-done", "");
       clearTimeout(this.goT);
       this.goT = setTimeout(() => this.goIcon.removeAttribute("data-done"), 1600);
       this.lastResult = { target: target.id, ...res };
-      this.showToast({ msg: res?.message || "Done", detail: res?.detail, ok: true, undo, undoLabel: "Keep editing" });
+      const detail = target.finishes ? [res?.message, res?.detail].filter(Boolean).join(" \xB7 ") : res?.detail;
+      this.showToast({ msg, detail, ok: true });
       return res;
-    }
-    // Copied batches move to History; a fresh draft starts. Returns an undo that reopens it as the draft.
-    async archive(entry) {
-      const b = this.snapshot();
-      const archived = { ...b, id: `b_${Date.now()}_${uid()}`, status: "copied", copiedAt: entry.at, copies: [entry] };
-      await putBatch(archived);
-      this.history.unshift(archived);
-      this.batch = newDraft();
-      await deleteBatch(this.batch.id);
-      this.persist(false);
-      this.schedule();
-      return async () => {
-        this.history = this.history.filter((x) => x !== archived);
-        await deleteBatch(archived.id);
-        this.batch = { ...archived, id: draftId(), status: "draft" };
-        delete this.batch.copiedAt;
-        delete this.batch.copies;
-        this.persist();
-        await this.flush();
-        this.schedule();
-      };
     }
     // ================================================================ Layout loop
     schedule() {
@@ -2706,13 +3150,17 @@ kbd {
     drawOutlines() {
       const marks = [];
       for (const a of this.batch.annotations.concat(this.active?.ann.draft ? [this.active.ann] : [])) {
+        if (a.resolved || a.detached) continue;
         if (a.kind === "area" || this.forceMarks && a.kind === "element") {
           const g = this.geom(a);
-          if (g) marks.push([g, this.active?.ann === a]);
+          if (g) marks.push([g, this.active?.ann === a, a._leaving]);
         }
       }
       sync(this.marks, marks.length, () => h("div", { class: "outline", "data-mark": "" }));
-      marks.forEach(([g, on], i) => place(this.marks.children[i], g, on));
+      marks.forEach(([g, on, leaving], i) => {
+        place(this.marks.children[i], g, on);
+        this.marks.children[i].toggleAttribute("data-leaving", !!leaving);
+      });
       const els = [...this.selection];
       if (this.active && this.active.ann.kind === "element") els.push(...this.elementsOf(this.active.ann));
       if (this.hoverPin && this.hoverPin.kind !== "area") els.push(...this.elementsOf(this.hoverPin));
@@ -2728,12 +3176,18 @@ kbd {
     drawPins() {
       const anns = this.batch.annotations.slice();
       if (this.active?.ann.draft) anns.push(this.active.ann);
-      const want = new Map(anns.map((a, i) => [a.id, [a, i]]));
+      const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => (!a.resolved || a._leaving) && !a.detached));
       for (const pin of [...this.pins.children]) if (!want.has(pin.dataset.id)) pin.remove();
       for (const [id, [ann, i]] of want) {
         let pin = this.pins.querySelector(`[data-id="${id}"]`);
         if (!pin) {
-          pin = h("button", { class: "pin", type: "button", role: "listitem", "data-id": id, "data-kind": ann.kind }, h("span"));
+          pin = h("button", { class: "pin", type: "button", role: "listitem", "data-id": id, "data-kind": ann.kind }, h("span"), h("span", { class: "pc", "aria-hidden": "true" }, icon("check")), h("i", { class: "cd", "aria-hidden": "true" }));
+          pin.addEventListener("keydown", (e) => {
+            if (e.code !== "KeyR" || e.metaKey || e.ctrlKey || e.altKey) return;
+            e.preventDefault();
+            e.stopPropagation();
+            this.resolveAnn(this.batch.annotations.find((x2) => x2.id === id));
+          });
           pin.addEventListener("pointerdown", (e) => e.stopPropagation());
           pin.addEventListener("click", () => {
             const a = this.batch.annotations.find((x2) => x2.id === id);
@@ -2744,7 +3198,13 @@ kbd {
           this.pins.append(pin);
         }
         pin.firstChild.textContent = String(i + 1);
-        pin.setAttribute("aria-label", `Note ${i + 1}${ann.note ? ": " + ann.note.slice(0, 60) : ""}`);
+        const copied = !!ann.copiedAt && !isNewSinceCopy(this.batch, ann);
+        pin.toggleAttribute("data-copied", copied);
+        pin.toggleAttribute("data-changed", !!ann.changed);
+        pin.toggleAttribute("data-new", isNewSinceCopy(this.batch, ann));
+        pin.toggleAttribute("data-leaving", !!ann._leaving);
+        pin.title = ann.changed ? "Changed, check it" : copied ? "Copied" : "";
+        pin.setAttribute("aria-label", `Note ${i + 1}${copied ? " (copied)" : ""}${ann.changed ? " (changed, check it)" : ""}${ann.note ? ": " + ann.note.slice(0, 60) : ""}. Press R to resolve.`);
         pin.toggleAttribute("data-active", this.active?.ann === ann);
         const g = this.geom(ann);
         const visible = g && g.y + g.h > -24 && g.y < innerHeight + 24 && g.x + g.w > -24 && g.x < innerWidth + 24;
@@ -2753,17 +3213,17 @@ kbd {
         let x;
         let y;
         if (ann.kind === "point") {
-          x = g.x;
-          y = g.y - 22;
+          x = g.x + 8;
+          y = g.y - 8 - 18;
         } else if (ann.kind === "area") {
-          x = g.x - 11;
-          y = g.y - 11;
+          x = g.x - 9;
+          y = g.y - 9;
         } else {
-          x = g.x + g.w - 11;
-          y = g.y - 11;
+          x = g.x + g.w - 9;
+          y = g.y - 9;
         }
-        pin.style.setProperty("--x", `${Math.round(clamp(x, 2, innerWidth - 26))}px`);
-        pin.style.setProperty("--y", `${Math.round(clamp(y, 2, innerHeight - 24))}px`);
+        pin.style.setProperty("--x", `${Math.round(clamp(x, 2, innerWidth - 22))}px`);
+        pin.style.setProperty("--y", `${Math.round(clamp(y, 2, innerHeight - 20))}px`);
       }
     }
     // ================================================================ Toast
@@ -2912,7 +3372,11 @@ kbd {
       history: () => instance.history,
       getMarkdown: () => toMarkdown({ ...instance.batch, page: instance.batch.page || pageMetaSafe() }),
       getJSON: () => toJSON(instance.batch),
-      copy: (targetId) => instance.runTarget(getTargets().find((t) => t.id === (targetId || instance.ui.target))),
+      copy: (targetId, opts) => instance.runTarget(getTargets().find((t) => t.id === (targetId || instance.ui.target)), void 0, opts),
+      round: () => ({ round: instance.batch.round, copied: !!instance.batch.copiedAt, copies: (instance.batch.copies || []).length }),
+      resolve: (n) => instance.resolveAnn(instance.batch.annotations[n - 1]),
+      completeRound: () => instance.completeRound(),
+      checkTargets: () => instance.checkTargets(),
       targets: getTargets,
       registerTarget: (t) => {
         const off = registerTarget(t);
@@ -2921,6 +3385,7 @@ kbd {
       },
       setStreamProvider,
       getBlob,
+      selectorFor: (el) => robustSelector(el),
       get lastResult() {
         return instance.lastResult;
       }

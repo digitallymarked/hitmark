@@ -5,6 +5,7 @@ import { registerTarget, getTargets } from './targets/index.js';
 import { setStreamProvider } from './capture.js';
 import { getBlob } from './store.js';
 import { toMarkdown, toJSON } from './format.js';
+import { robustSelector } from './inspect.js';
 
 const VERSION = '0.2.0';
 const DEFAULT_COMPANION = 'http://127.0.0.1:4999';
@@ -45,7 +46,11 @@ function mount() {
     history: () => instance.history,
     getMarkdown: () => toMarkdown({ ...instance.batch, page: instance.batch.page || pageMetaSafe() }),
     getJSON: () => toJSON(instance.batch),
-    copy: (targetId) => instance.runTarget(getTargets().find((t) => t.id === (targetId || instance.ui.target))),
+    copy: (targetId, opts) => instance.runTarget(getTargets().find((t) => t.id === (targetId || instance.ui.target)), undefined, opts),
+    round: () => ({ round: instance.batch.round, copied: !!instance.batch.copiedAt, copies: (instance.batch.copies || []).length }),
+    resolve: (n) => instance.resolveAnn(instance.batch.annotations[n - 1]),
+    completeRound: () => instance.completeRound(),
+    checkTargets: () => instance.checkTargets(),
     targets: getTargets,
     registerTarget: (t) => {
       const off = registerTarget(t);
@@ -54,6 +59,7 @@ function mount() {
     },
     setStreamProvider,
     getBlob,
+    selectorFor: (el) => robustSelector(el),
     get lastResult() {
       return instance.lastResult;
     },

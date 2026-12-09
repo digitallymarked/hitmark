@@ -1,6 +1,12 @@
 // Default target: Markdown as text/plain plus an HTML flavour with images inlined as data URIs,
 // so rich editors (chat apps, docs) receive the pictures and plain fields receive the text.
+//
+// Plain-text pastes cannot carry images. So when the companion is reachable, the batch is also
+// saved to ~/.dial-notes/inbox/<batch>/ and the text/plain flavour points at the saved files by
+// ABSOLUTE path (a local agent can open them). When it is offline, the text keeps relative paths
+// and says plainly that the attachments were not included.
 const MAX_INLINE = 8 * 1024 * 1024;
+const OFFLINE_HINT = (n) => `${n === 1 ? 'Image' : 'Images'} not included in plain-text paste - start companion or use Copy image/Export`;
 
 const toDataURI = (blob) =>
   new Promise((resolve, reject) => {
@@ -13,11 +19,25 @@ const toDataURI = (blob) =>
 export default {
   id: 'chat',
   label: 'Copy for chat',
-  description: 'Markdown + inline images (rich paste)',
+  description: 'Markdown + inline images; saves files if companion runs',
   icon: 'copy',
   finishes: true,
   async run(ctx) {
-    const md = ctx.markdown();
+    const nAtt = ctx.names.size;
+    // Resolves to the companion's save result, or { offline } / { error } (never rejects).
+    const saved = (async () => {
+      const c = await ctx.companion.check();
+      if (!c || !c.ok) return { offline: true };
+      try {
+        return await ctx.companion.save();
+      } catch (e) {
+        return { error: e };
+      }
+    })();
+    const absFor = (dir) => (n) => `${dir}/attachments/${n}`;
+    const text = saved.then((r) =>
+      r.markdownAbs ? r.markdownAbs : ctx.markdown({ attachmentsMissing: nAtt > 0 }),
+    );
     let inlined = 0;
     const html = (async () => {
       const uris = new Map();
@@ -27,10 +47,18 @@ export default {
           inlined++;
         }
       }
-      return new Blob([ctx.html({ srcFor: (name) => uris.get(name) })], { type: 'text/html' });
+      const r = await saved;
+      return new Blob([ctx.html({ srcFor: (name) => uris.get(name), pathFor: r.dir ? absFor(r.dir) : undefined })], { type: 'text/html' });
     })();
-    await ctx.clipboard.write({ 'text/plain': new Blob([md], { type: 'text/plain' }), 'text/html': html });
+    // Must start inside the click: pass promises, no await before this call.
+    await ctx.clipboard.write({ 'text/plain': text.then((s) => new Blob([s], { type: 'text/plain' })), 'text/html': html });
+    const r = await saved;
     const n = ctx.batch.annotations.length;
-    return { message: `Copied ${n} annotation${n === 1 ? '' : 's'} for chat`, detail: inlined ? `${inlined} image${inlined === 1 ? '' : 's'} inline in the rich-text copy` : 'Text only (no images attached)' };
+    const message = `Copied ${n} annotation${n === 1 ? '' : 's'} for chat`;
+    const inl = inlined ? ` · ${inlined} image${inlined === 1 ? '' : 's'} inline in rich text` : '';
+    if (r.dir) return { message, detail: `Files saved to ${r.dir}${inl}`, saved: r.dir };
+    if (!nAtt) return { message, detail: r.error ? `Companion save failed: ${r.error.message}` : 'Text only (no images attached)' };
+    const images = ctx.batch.annotations.reduce((s, a) => s + (a.attachments || []).filter((x) => (x.type || '').startsWith('image/')).length, 0) + (ctx.batch.screenshot ? 1 : 0);
+    return { message, detail: `${OFFLINE_HINT(images || nAtt)}${r.error ? ` (companion save failed: ${r.error.message})` : ''}`, warn: true };
   },
 };
