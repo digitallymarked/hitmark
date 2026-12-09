@@ -7,6 +7,17 @@
 const SPRING =
   'linear(0, 0.067, 0.215, 0.393, 0.565, 0.714, 0.832, 0.918, 0.976, 1.012, 1.031, 1.038, 1.037, 1.032, 1.026, 1.019, 1.013, 1.008, 1.004, 1.002, 1)';
 
+// Toolbar collapse/expand springs (m=1), sampled at 60fps (scratch/springgen/gen.mjs).
+// Open:  k=600, c=40 (zeta 0.82): 90% at 125ms, 99% at 168ms, max 1.011, settles by 350ms.
+const SPRING_OPEN =
+  'linear(0, 0.069, 0.216, 0.386, 0.547, 0.683, 0.792, 0.872, 0.928, 0.966, 0.989, 1.002, 1.009, 1.011, 1.011, 1.009, 1.008, 1.006, 1.004, 1.003, 1.002, 1)';
+// Close: k=1000, c=54 (zeta 0.85): 90% at 101ms, 99% at 144ms, max 1.005, settles by 267ms.
+const SPRING_CLOSE =
+  'linear(0, 0.106, 0.31, 0.516, 0.686, 0.811, 0.896, 0.948, 0.979, 0.995, 1.002, 1.005, 1.005, 1.004, 1.003, 1.002, 1)';
+// Indicator pop: k=1100, c=42 (zeta 0.63): 7.4% overshoot, settles by 333ms.
+const SPRING_POP =
+  'linear(0, 0.123, 0.373, 0.631, 0.838, 0.975, 1.048, 1.074, 1.071, 1.054, 1.034, 1.017, 1.005, 0.998, 0.995, 0.994, 0.995, 0.997, 0.998, 0.999, 1)';
+
 export const css = /* css */ `
 :host {
   all: initial !important;
@@ -24,6 +35,10 @@ export const css = /* css */ `
   --font: Geist, "Geist Sans", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: "Geist Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   --spring: ${SPRING};
+  --spring-open: ${SPRING_OPEN};
+  --spring-close: ${SPRING_CLOSE};
+  --spring-pop: ${SPRING_POP};
+  --ghost: rgba(0, 0, 0, 0.12);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
   --bg: rgba(255, 255, 255, 0.86);
@@ -90,6 +105,7 @@ export const css = /* css */ `
     --ring-color: #8f8f8f; /* 6.12:1 on the #0a0a0a offset, 5.1:1 on raised surfaces */
     --danger: #ff6166;
     --danger-soft: rgba(255, 97, 102, 0.12);
+    --ghost: rgba(255, 255, 255, 0.16);
     --chip-bg: #ededed;
     --chip-fg: #0a0a0a;
     --chip-fg2: #5c5c5c;
@@ -165,18 +181,65 @@ kbd {
 .root[data-recording] .chip, .root[data-recording] .hl, .root[data-recording] .pop, .root[data-recording] .tip { visibility: hidden !important; transition: none !important; }
 
 /* ---------- Toolbar ---------- */
+/* Layout box = the fully open pill, always; it never moves on collapse/expand. What you see is
+   .tbar-shell (the surface) and .tbar-clip (the controls), which animate the same inset between the pill and a
+   36px circle around the glyph. Hit-testing follows both (pointer-events only on them; clip-path clips hits). */
 .toolbar {
-  position: fixed; left: 0; top: 0;
-  display: flex; align-items: center; gap: 2px;
-  height: 44px; padding: 5px; border-radius: 14px;
+  position: fixed; left: 0; top: 0; height: 44px;
+  display: flex;
   transform: translate(var(--x, 0px), var(--y, 0px));
-  touch-action: none;
+  touch-action: none; pointer-events: none;
 }
 .toolbar[data-snapping] { transition: transform 300ms var(--spring); }
-.toolbar[data-dragging] { box-shadow: var(--shadow), 0 24px 48px -12px rgba(0,0,0,0.18); }
-.toolbar[data-collapsed] { border-radius: 999px; padding: 5px; }
-.toolbar[data-collapsed] > :not(.dot) { display: none; }
-.toolbar:not([data-collapsed]) > .dot { display: none; }
+.tbar-shell {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 14px;
+  transition-property: top, right, bottom, left, border-radius;
+  transition-duration: 350ms; transition-timing-function: var(--spring-open);
+}
+.tbar-clip {
+  position: relative; display: flex; align-items: center; gap: 2px; height: 44px; padding: 6px;
+  pointer-events: auto;
+  clip-path: inset(0px 0px 0px 0px round 14px);
+  transition: clip-path 350ms var(--spring-open);
+}
+.tbar-tools { display: flex; align-items: center; gap: 2px; }
+.toolbar[data-collapsed] .tbar-shell { top: 4px; bottom: 4px; border-radius: 18px; transition-duration: 267ms; transition-timing-function: var(--spring-close); }
+.toolbar[data-collapsed][data-side="l"] .tbar-shell { left: 4px; right: calc(100% - 40px); }
+.toolbar[data-collapsed][data-side="r"] .tbar-shell { left: calc(100% - 40px); right: 4px; }
+.toolbar[data-collapsed] .tbar-clip { transition: clip-path 267ms var(--spring-close); }
+.toolbar[data-collapsed][data-side="l"] .tbar-clip { clip-path: inset(4px calc(100% - 40px) 4px 4px round 18px); }
+.toolbar[data-collapsed][data-side="r"] .tbar-clip { clip-path: inset(4px 4px 4px calc(100% - 40px) round 18px); }
+/* Controls vanish at once on collapse (no transition), and are clip-revealed on expand. */
+.toolbar[data-collapsed] .tbar-tools { visibility: hidden; }
+.toolbar[data-instant] .tbar-shell, .toolbar[data-instant] .tbar-clip, .toolbar[data-instant] .tbar-ind { transition: none !important; }
+.toolbar[data-dragging] .tbar-shell { box-shadow: var(--shadow), 0 24px 48px -12px rgba(0,0,0,0.18); }
+.toolbar[data-collapsed]:has(.dot:focus-visible) .tbar-shell { box-shadow: var(--ring), var(--shadow); }
+.toolbar[data-collapsed] .dot:focus-visible { box-shadow: none; }
+
+/* Ghost: the collapse button's hover circle, left behind while the pill springs shut. */
+.tbar-ghost {
+  position: absolute; left: var(--gx, 0px); top: var(--gy, 0px); width: 32px; height: 32px;
+  border-radius: 999px; background: var(--ghost); pointer-events: none; opacity: 0;
+}
+.tbar-ghost[data-on] { animation: dn-ghost 240ms ease forwards; }
+@keyframes dn-ghost { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(0.7); } }
+
+/* Indicator: unresolved notes in this round, on the collapsed circle's top-right. Annotation red. */
+.tbar-ind {
+  position: absolute; top: 0; left: 27px; pointer-events: none;
+  opacity: 0; transform: scale(0);
+}
+.toolbar[data-side="r"] .tbar-ind { left: calc(100% - 17px); }
+.toolbar[data-collapsed][data-has-open] .tbar-ind {
+  opacity: 1; transform: scale(1);
+  transition: transform 333ms var(--spring-pop) 150ms, opacity 60ms linear 150ms;
+}
+.tbar-ind .badge {
+  position: relative; top: 0; right: auto; display: block;
+  min-width: 16px; height: 16px; line-height: 16px; padding: 0 4px;
+  background: var(--dn-annotation-fill); color: var(--dn-annotation-fg);
+  box-shadow: 0 0 0 1.5px var(--bg-solid);
+}
 .sep { width: 1px; height: 18px; background: var(--line2); margin: 0 3px; flex: none; }
 .grip { width: 18px; height: 32px; display: grid; place-items: center; color: var(--fg3); cursor: grab; border-radius: 8px; }
 .grip:active { cursor: grabbing; }
@@ -190,13 +253,25 @@ kbd {
 .tb:focus-visible, .grip:focus-visible, .dot:focus-visible, .send > button:focus-visible { box-shadow: var(--ring); }
 .tb[aria-pressed="true"] { background: var(--pressed); color: var(--fg); }
 .badge {
-  position: absolute; top: 1px; right: 1px; min-width: 15px; height: 15px; padding: 0 4px;
+  position: absolute; overflow: hidden; top: 1px; right: 1px; min-width: 15px; height: 15px; padding: 0 4px;
   border-radius: 999px; background: var(--primary); color: var(--primary-fg);
   font-size: 10px; line-height: 15px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 1.5px var(--bg-solid); pointer-events: none;
 }
 .badge:empty { display: none; }
-.dot { width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; color: var(--fg); position: relative; }
+.badge .digit { display: block; }
+.badge .digit[data-out] { position: absolute; inset: 0; text-align: center; animation: dn-roll-out 240ms var(--ease-out) forwards; }
+.badge .digit[data-in] { animation: dn-roll-in 280ms var(--ease-out); }
+@keyframes dn-roll-out { to { transform: translateY(calc(-100% * var(--dir, 1))); filter: blur(3px); opacity: 0; } }
+@keyframes dn-roll-in { from { transform: translateY(calc(100% * var(--dir, 1))); filter: blur(3px); opacity: 0; } }
+.dot {
+  width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; color: var(--fg); position: relative; flex: none;
+  transition: background-color 120ms ease, transform 160ms var(--ease-out);
+}
+.dot::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; } /* fills the 36px circle */
+@media (hover: hover) and (pointer: fine) { .dot:hover { background: var(--row-hover); } }
+.dot:active { transform: scale(0.94); }
+.tb[data-action="collapse"] { border-radius: 999px; }
 .swap { position: relative; width: 16px; height: 16px; }
 .swap > .ic { position: absolute; inset: 0; transition: opacity 150ms ease, transform 200ms var(--ease-out); }
 .swap > .ic:last-child { opacity: 0; transform: scale(0.6); }
@@ -478,6 +553,11 @@ kbd {
   .float { transition: opacity 120ms ease, visibility 0s linear 120ms; }
   .float[data-open] { transition: opacity 120ms ease, visibility 0s; }
   .toolbar[data-snapping] { transition: none; }
+  .tbar-shell, .tbar-clip, .toolbar[data-collapsed] .tbar-shell, .toolbar[data-collapsed] .tbar-clip, .toolbar[data-collapsed][data-has-open] .tbar-ind { transition: none; }
+  .tbar-ghost[data-on], .badge .digit[data-out], .badge .digit[data-in] { animation: none; }
+  .badge .digit[data-out] { display: none; }
+  .dot { transition: none; }
+  .dot:active { transform: none; }
   .pin > span { animation: none; }
   .pin, .outline[data-mark] { transition: none; }
   .rec-dot { animation: none; }

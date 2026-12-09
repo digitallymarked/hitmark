@@ -19,7 +19,8 @@
     "test": "node scripts/build.mjs && playwright test",
     "test:e2e": "node scripts/build.mjs && playwright test tests/e2e.spec.mjs",
     "test:leak": "node scripts/build.mjs && playwright test tests/leak.spec.mjs",
-    "screenshots": "node scripts/build.mjs && playwright test tests/screenshots.spec.mjs"
+    "screenshots": "node scripts/build.mjs && playwright test tests/screenshots.spec.mjs",
+    "motion": "node scripts/build.mjs && node scripts/record-motion.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

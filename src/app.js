@@ -8,6 +8,9 @@ import { grabFrame, startRecording, stopStream } from './capture.js';
 import { getTargets, getTarget } from './targets/index.js';
 
 const MARGIN = 16;
+// Collapsed circle: DOT_SIZE px, inset DOT_INSET px inside the 44px toolbar box, concentric with the 32px glyph button.
+const DOT_INSET = 4;
+const DOT_SIZE = 36;
 const uid = () => Math.random().toString(36).slice(2, 10);
 const MODES = { point: 'Point', element: 'Element' };
 const KIND_LABEL = { point: 'Point', area: 'Area', element: 'Element' };
@@ -168,11 +171,13 @@ export class DialNotes {
     this.recStop = h('button', { type: 'button' }, icon('stop'), 'Stop');
     this.recbar = h('div', { class: 'recbar', role: 'status' }, h('span', { class: 'rec-dot' }), this.recTime, this.recStop);
     this.grip = h('button', { class: 'grip', type: 'button', 'aria-label': 'Move toolbar (drag, or arrow keys)', 'data-tip': 'Drag to move' }, icon('grip'));
-    this.dot = h('button', { class: 'dot', type: 'button', 'aria-label': 'Open Dial Notes', 'data-tip': 'Dial Notes', 'data-keys': '⌥ D' }, icon('logo'), this.dotBadge);
-    this.toolbar = h(
+    // Collapse/expand (after the Next.js dev-tools badge): the glyph circle stays put at the snapped
+    // corner; .shell (the surface) and .clip (clip-path over the controls) animate the same inset from
+    // the circle to the full pill, so controls are revealed by the moving edge, never scaled or faded.
+    this.dot = h('button', { class: 'dot', type: 'button', 'aria-label': 'Open Dial Notes', 'aria-expanded': 'true', 'data-tip': 'Dial Notes', 'data-keys': '⌥ D' }, icon('logo'));
+    this.tools = h(
       'div',
-      { class: 'surface toolbar', role: 'toolbar', 'aria-label': 'Dial Notes' },
-      this.dot,
+      { class: 'tbar-tools' },
       this.grip,
       this.btn.point,
       this.btn.element,
@@ -183,6 +188,11 @@ export class DialNotes {
       this.send,
       this.btn.collapse,
     );
+    this.shell = h('div', { class: 'surface tbar-shell' });
+    this.clipEl = h('div', { class: 'tbar-clip' }, this.dot, this.tools);
+    this.ghost = h('span', { class: 'tbar-ghost', 'aria-hidden': 'true' });
+    this.ind = h('span', { class: 'tbar-ind', 'aria-hidden': 'true' }, this.dotBadge);
+    this.toolbar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Dial Notes' }, this.shell, this.clipEl, this.ghost, this.ind);
     this.tip = h('div', { class: 'tip', role: 'tooltip' });
     this.toast = h('div', { class: 'surface float toast', role: 'status', 'aria-live': 'polite' });
     this.confirmEl = h('div', { class: 'surface float confirm', role: 'alertdialog', 'aria-modal': 'false' });
@@ -195,7 +205,8 @@ export class DialNotes {
       this.pop, this.list, this.menu, this.toolbar, this.toast, this.confirmEl, this.tip, this.live, this.fileInput,
     );
     shadow.append(this.root);
-    if (this.ui.collapsed) this.toolbar.setAttribute('data-collapsed', '');
+    this.setSide((this.ui.corner || 'br')[1]);
+    this.applyCollapsed(!!this.ui.collapsed, true);
     this.renderGo();
     (document.documentElement || document.body).appendChild(host);
   }
@@ -225,15 +236,15 @@ export class DialNotes {
       if (a === 'point' || a === 'element') this.toggleMode(a);
       else if (a === 'list') this.togglePanel('list');
       else if (a === 'clear') this.clearBatch();
-      else if (a === 'collapse') this.setCollapsed(true);
+      else if (a === 'collapse') this.setCollapsed(true, b);
     });
     this.go.addEventListener('click', () => this.runTarget(getTarget(this.ui.target)));
     this.more.addEventListener('click', () => this.togglePanel('menu'));
     this.recStop.addEventListener('click', () => this.toggleRecord());
-    this.dot.addEventListener('click', () => !this.dragMoved && this.setCollapsed(false));
+    this.dot.addEventListener('click', () => !this.dragMoved && this.setCollapsed(!this.ui.collapsed));
     this.toolbar.addEventListener('keydown', (e) => {
       if (e.target === this.grip || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-      const items = [...this.toolbar.querySelectorAll('button')].filter((b) => b.offsetParent !== null);
+      const items = [...this.toolbar.querySelectorAll('button')].filter((b) => b.offsetParent !== null && !b.closest('[inert]'));
       const i = items.indexOf(this.shadow.activeElement);
       if (i < 0) return;
       e.preventDefault();
@@ -363,11 +374,14 @@ export class DialNotes {
   bindDrag(handle) {
     handle.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      const r = this.toolbar.getBoundingClientRect();
-      const start = { x: e.clientX, y: e.clientY, ox: r.left, oy: r.top };
+      // Drag the visible shape (the circle when collapsed, the pill when open), not the layout box.
+      const v = this.visRect();
+      const start = { x: e.clientX, y: e.clientY, vx: v.x, vy: v.y };
+      let last = null;
       this.dragMoved = false;
       handle.setPointerCapture(e.pointerId);
       const move = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
         const dx = ev.clientX - start.x;
         const dy = ev.clientY - start.y;
         if (!this.dragMoved && Math.hypot(dx, dy) < 4) return;
@@ -378,21 +392,33 @@ export class DialNotes {
           this.toolbar.setAttribute('data-dragging', '');
           this.togglePanel(null);
         }
-        this.setXY(this.toolbar, clamp(start.ox + dx, 4, innerWidth - r.width - 4), clamp(start.oy + dy, 4, innerHeight - r.height - 4));
+        const vx = clamp(start.vx + dx, 4, innerWidth - v.w - 4);
+        const vy = clamp(start.vy + dy, 4, innerHeight - v.h - 4);
+        // The collapsed circle flips its anchor side live, so the pill always grows toward the interior.
+        if (this.ui.collapsed) this.setSide(vx + v.w / 2 < innerWidth / 2 ? 'l' : 'r');
+        const o = this.visOffset();
+        this.setXY(this.toolbar, vx - o.x, vy - o.y);
+        last = { x: vx, y: vy };
       };
-      const up = () => {
-        handle.removeEventListener('pointermove', move);
-        handle.removeEventListener('pointerup', up);
-        handle.removeEventListener('pointercancel', up);
+      // Chrome can start a native drag of a page link/image under the toolbar, which cancels the pointer.
+      const noDrag = (ev) => ev.preventDefault();
+      const up = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        removeEventListener('dragstart', noDrag, true);
+        removeEventListener('pointermove', move, true);
+        removeEventListener('pointerup', up, true);
+        removeEventListener('pointercancel', up, true);
         if (!this.dragMoved) return;
         this.toolbar.removeAttribute('data-dragging');
-        const tr = this.toolbar.getBoundingClientRect();
-        this.setCorner((tr.top + tr.height / 2 < innerHeight / 2 ? 't' : 'b') + (tr.left + tr.width / 2 < innerWidth / 2 ? 'l' : 'r'));
+        const p = last || { x: start.vx, y: start.vy };
+        this.setCorner((p.y + v.h / 2 < innerHeight / 2 ? 't' : 'b') + (p.x + v.w / 2 < innerWidth / 2 ? 'l' : 'r'));
         setTimeout(() => (this.dragMoved = false), 0);
       };
-      handle.addEventListener('pointermove', move);
-      handle.addEventListener('pointerup', up);
-      handle.addEventListener('pointercancel', up);
+      // On window, not the handle: flipping sides re-parents the glyph, which drops pointer capture.
+      addEventListener('dragstart', noDrag, true);
+      addEventListener('pointermove', move, true);
+      addEventListener('pointerup', up, true);
+      addEventListener('pointercancel', up, true);
     });
   }
 
@@ -409,17 +435,52 @@ export class DialNotes {
       clearTimeout(this.snapT);
       this.snapT = setTimeout(() => this.toolbar.removeAttribute('data-snapping'), 320);
     }
+    this.setSide(corner[1]);
     this.placeToolbar();
+  }
+
+  // The glyph sits at the corner end; the collapse button at the interior end (where the pill grows to).
+  // DOM order follows, so Tab and arrow keys match what you see.
+  setSide(side) {
+    if (this.side === side) return;
+    this.side = side;
+    this.toolbar.dataset.side = side;
+    if (side === 'l') (this.clipEl.prepend(this.dot), this.tools.append(this.btn.collapse));
+    else (this.clipEl.append(this.dot), this.tools.prepend(this.btn.collapse));
+    this.instant();
+  }
+
+  // Apply the current state with transitions off (first paint, side flips), then re-enable them.
+  instant() {
+    this.toolbar.setAttribute('data-instant', '');
+    getComputedStyle(this.shell).left; // flush styles while transitions are off
+    getComputedStyle(this.clipEl).clipPath;
+    this.toolbar.removeAttribute('data-instant');
+  }
+
+  // Offset of the visible shape inside the toolbar's (constant, fully expanded) layout box.
+  visOffset() {
+    if (!this.ui.collapsed) return { x: 0, y: 0, w: this.toolbar.offsetWidth, h: this.toolbar.offsetHeight };
+    const w = this.toolbar.offsetWidth;
+    return { x: this.side === 'l' ? DOT_INSET : w - DOT_INSET - DOT_SIZE, y: DOT_INSET, w: DOT_SIZE, h: DOT_SIZE };
+  }
+
+  visRect() {
+    const r = this.toolbar.getBoundingClientRect();
+    const o = this.visOffset();
+    return { x: r.left + o.x, y: r.top + o.y, w: o.w, h: o.h };
   }
 
   placeToolbar() {
     const w = this.toolbar.offsetWidth;
     const th = this.toolbar.offsetHeight;
     const c = this.ui.corner || 'br';
+    // The layout box is anchored, never the visible shape, so the glyph does not move on collapse/expand.
     const x = c[1] === 'l' ? MARGIN : innerWidth - w - MARGIN;
     const y = c[0] === 't' ? MARGIN : innerHeight - th - MARGIN;
     this.setXY(this.toolbar, x, y);
-    this.tb = { x, y, w, h: th, corner: c };
+    const o = this.visOffset();
+    this.tb = { x: x + o.x, y: y + o.y, w: o.w, h: o.h, corner: c };
     if (this.panel === 'list') this.placeNear(this.list);
     if (this.panel === 'menu') this.placeNear(this.menu, this.send);
   }
@@ -742,7 +803,8 @@ export class DialNotes {
     if (this.active && !this.mode) this.closeActive(true); // clicking the page keeps the note: the safer guess
   }
 
-  setCollapsed(c) {
+  setCollapsed(c, from) {
+    if (c === !!this.ui.collapsed) return;
     this.ui.collapsed = c;
     saveUI(this.ui);
     if (c) {
@@ -750,11 +812,59 @@ export class DialNotes {
       this.togglePanel(null);
       this.setMode(null);
       this.hideTip();
+      // The collapse button's hover circle stays behind as a fading ghost while the pill springs shut.
+      if (from === this.btn.collapse && from.matches(':hover') && !prefersReducedMotion()) this.dropGhost(from);
     }
-    this.toolbar.toggleAttribute('data-collapsed', c);
+    this.applyCollapsed(c);
     this.placeToolbar();
     this.schedule();
     (c ? this.dot : this.btn.point).focus({ preventScroll: true });
+  }
+
+  applyCollapsed(c, instant) {
+    this.toolbar.toggleAttribute('data-collapsed', c);
+    this.tools.inert = c;
+    this.dot.setAttribute('aria-expanded', String(!c));
+    this.dot.setAttribute('aria-label', c ? 'Open Dial Notes' : 'Collapse Dial Notes');
+    this.dot.dataset.tip = c ? 'Dial Notes' : 'Collapse';
+    if (instant) this.instant();
+  }
+
+  dropGhost(btn) {
+    const r = btn.getBoundingClientRect();
+    const t = this.toolbar.getBoundingClientRect();
+    const g = this.ghost;
+    g.style.setProperty('--gx', `${r.left - t.left}px`);
+    g.style.setProperty('--gy', `${r.top - t.top}px`);
+    g.removeAttribute('data-on');
+    void g.offsetWidth; // restart the animation
+    g.setAttribute('data-on', '');
+    g.addEventListener('animationend', () => g.removeAttribute('data-on'), { once: true });
+  }
+
+  // Counts roll vertically with a blur: the old value leaves upward, the new one rises from below
+  // (reversed when the count goes down). The badge width follows.
+  setCount(el, n) {
+    const next = n ? String(n) : '';
+    const prev = el.dataset.n || '';
+    if (prev === next) return;
+    el.dataset.n = next;
+    if (!next) return el.replaceChildren();
+    const num = h('span', { class: 'digit' }, next);
+    const old = el.querySelector('.digit:not([data-out])');
+    const visible = el.isConnected && el.offsetParent !== null && getComputedStyle(el).visibility === 'visible';
+    if (!prev || !old || !visible || prefersReducedMotion()) return el.replaceChildren(num);
+    const w0 = el.offsetWidth;
+    el.querySelectorAll('.digit[data-out]').forEach((x) => x.remove());
+    el.style.setProperty('--dir', n > Number(prev) ? '1' : '-1');
+    old.removeAttribute('data-in');
+    old.setAttribute('data-out', '');
+    num.setAttribute('data-in', '');
+    num.addEventListener('animationend', () => num.removeAttribute('data-in'), { once: true });
+    el.append(num);
+    const w1 = el.offsetWidth;
+    if (w0 !== w1) el.animate([{ width: `${w0}px` }, { width: `${w1}px` }], { duration: 220, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+    old.addEventListener('animationend', () => old.remove(), { once: true });
   }
 
   // ================================================================ Batch & annotations
@@ -774,8 +884,9 @@ export class DialNotes {
       this.saveT = setTimeout(() => this.flush(), 150);
     }
     const n = this.batch.annotations.filter(isOpen).length;
-    this.listBadge.textContent = n ? String(n) : '';
-    this.dotBadge.textContent = n ? String(n) : '';
+    this.setCount(this.listBadge, n);
+    this.setCount(this.dotBadge, n);
+    this.toolbar.toggleAttribute('data-has-open', n > 0);
     const state = `Round ${this.batch.round || 1}${this.batch.copiedAt ? ' · copied' : ''}`;
     this.btn.list.dataset.tip = `Notes & history · ${state}`;
     this.toolbar.dataset.round = state;

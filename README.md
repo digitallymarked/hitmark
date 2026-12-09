@@ -78,7 +78,7 @@ Pins re-anchor to the element under them, so they follow scroll, resize and layo
 
 | Key | Action |
 | --- | --- |
-| ⌥D | Show / collapse toolbar (collapses to a dot) |
+| ⌥D | Show / collapse the toolbar. It folds into a 36px circle at its corner (also: click the circle, or the – button). A red count on the circle means the round still has unresolved notes. Drag the circle to move it. |
 | C (or P) | Point / area mode |
 | S (or V) | Element pick mode |
 | L | Notes & History panel |
@@ -88,7 +88,7 @@ Pins re-anchor to the element under them, so they follow scroll, resize and layo
 | ⌘↵ / Esc | Save / cancel the note |
 | Esc | Close panel → close note → clear selection → leave mode |
 | ↑ ↓ / ⌘⌫ | Move through / delete notes in the list |
-| Grip + arrow keys | Move the toolbar between corners. You can also drag it; it snaps to the nearest corner. |
+| Grip + arrow keys | Move the toolbar between corners. You can also drag it (grip or the Dial Notes glyph); it snaps to the nearest corner. |
 
 Single-letter shortcuts only work while the toolbar is expanded and focus isn't in a text field.
 

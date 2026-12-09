@@ -2,6 +2,9 @@
 (() => {
   // src/css.js
   var SPRING = "linear(0, 0.067, 0.215, 0.393, 0.565, 0.714, 0.832, 0.918, 0.976, 1.012, 1.031, 1.038, 1.037, 1.032, 1.026, 1.019, 1.013, 1.008, 1.004, 1.002, 1)";
+  var SPRING_OPEN = "linear(0, 0.069, 0.216, 0.386, 0.547, 0.683, 0.792, 0.872, 0.928, 0.966, 0.989, 1.002, 1.009, 1.011, 1.011, 1.009, 1.008, 1.006, 1.004, 1.003, 1.002, 1)";
+  var SPRING_CLOSE = "linear(0, 0.106, 0.31, 0.516, 0.686, 0.811, 0.896, 0.948, 0.979, 0.995, 1.002, 1.005, 1.005, 1.004, 1.003, 1.002, 1)";
+  var SPRING_POP = "linear(0, 0.123, 0.373, 0.631, 0.838, 0.975, 1.048, 1.074, 1.071, 1.054, 1.034, 1.017, 1.005, 0.998, 0.995, 0.994, 0.995, 0.997, 0.998, 0.999, 1)";
   var css = (
     /* css */
     `
@@ -21,6 +24,10 @@
   --font: Geist, "Geist Sans", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: "Geist Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   --spring: ${SPRING};
+  --spring-open: ${SPRING_OPEN};
+  --spring-close: ${SPRING_CLOSE};
+  --spring-pop: ${SPRING_POP};
+  --ghost: rgba(0, 0, 0, 0.12);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
   --bg: rgba(255, 255, 255, 0.86);
@@ -87,6 +94,7 @@
     --ring-color: #8f8f8f; /* 6.12:1 on the #0a0a0a offset, 5.1:1 on raised surfaces */
     --danger: #ff6166;
     --danger-soft: rgba(255, 97, 102, 0.12);
+    --ghost: rgba(255, 255, 255, 0.16);
     --chip-bg: #ededed;
     --chip-fg: #0a0a0a;
     --chip-fg2: #5c5c5c;
@@ -162,18 +170,65 @@ kbd {
 .root[data-recording] .chip, .root[data-recording] .hl, .root[data-recording] .pop, .root[data-recording] .tip { visibility: hidden !important; transition: none !important; }
 
 /* ---------- Toolbar ---------- */
+/* Layout box = the fully open pill, always; it never moves on collapse/expand. What you see is
+   .tbar-shell (the surface) and .tbar-clip (the controls), which animate the same inset between the pill and a
+   36px circle around the glyph. Hit-testing follows both (pointer-events only on them; clip-path clips hits). */
 .toolbar {
-  position: fixed; left: 0; top: 0;
-  display: flex; align-items: center; gap: 2px;
-  height: 44px; padding: 5px; border-radius: 14px;
+  position: fixed; left: 0; top: 0; height: 44px;
+  display: flex;
   transform: translate(var(--x, 0px), var(--y, 0px));
-  touch-action: none;
+  touch-action: none; pointer-events: none;
 }
 .toolbar[data-snapping] { transition: transform 300ms var(--spring); }
-.toolbar[data-dragging] { box-shadow: var(--shadow), 0 24px 48px -12px rgba(0,0,0,0.18); }
-.toolbar[data-collapsed] { border-radius: 999px; padding: 5px; }
-.toolbar[data-collapsed] > :not(.dot) { display: none; }
-.toolbar:not([data-collapsed]) > .dot { display: none; }
+.tbar-shell {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 14px;
+  transition-property: top, right, bottom, left, border-radius;
+  transition-duration: 350ms; transition-timing-function: var(--spring-open);
+}
+.tbar-clip {
+  position: relative; display: flex; align-items: center; gap: 2px; height: 44px; padding: 6px;
+  pointer-events: auto;
+  clip-path: inset(0px 0px 0px 0px round 14px);
+  transition: clip-path 350ms var(--spring-open);
+}
+.tbar-tools { display: flex; align-items: center; gap: 2px; }
+.toolbar[data-collapsed] .tbar-shell { top: 4px; bottom: 4px; border-radius: 18px; transition-duration: 267ms; transition-timing-function: var(--spring-close); }
+.toolbar[data-collapsed][data-side="l"] .tbar-shell { left: 4px; right: calc(100% - 40px); }
+.toolbar[data-collapsed][data-side="r"] .tbar-shell { left: calc(100% - 40px); right: 4px; }
+.toolbar[data-collapsed] .tbar-clip { transition: clip-path 267ms var(--spring-close); }
+.toolbar[data-collapsed][data-side="l"] .tbar-clip { clip-path: inset(4px calc(100% - 40px) 4px 4px round 18px); }
+.toolbar[data-collapsed][data-side="r"] .tbar-clip { clip-path: inset(4px 4px 4px calc(100% - 40px) round 18px); }
+/* Controls vanish at once on collapse (no transition), and are clip-revealed on expand. */
+.toolbar[data-collapsed] .tbar-tools { visibility: hidden; }
+.toolbar[data-instant] .tbar-shell, .toolbar[data-instant] .tbar-clip, .toolbar[data-instant] .tbar-ind { transition: none !important; }
+.toolbar[data-dragging] .tbar-shell { box-shadow: var(--shadow), 0 24px 48px -12px rgba(0,0,0,0.18); }
+.toolbar[data-collapsed]:has(.dot:focus-visible) .tbar-shell { box-shadow: var(--ring), var(--shadow); }
+.toolbar[data-collapsed] .dot:focus-visible { box-shadow: none; }
+
+/* Ghost: the collapse button's hover circle, left behind while the pill springs shut. */
+.tbar-ghost {
+  position: absolute; left: var(--gx, 0px); top: var(--gy, 0px); width: 32px; height: 32px;
+  border-radius: 999px; background: var(--ghost); pointer-events: none; opacity: 0;
+}
+.tbar-ghost[data-on] { animation: dn-ghost 240ms ease forwards; }
+@keyframes dn-ghost { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(0.7); } }
+
+/* Indicator: unresolved notes in this round, on the collapsed circle's top-right. Annotation red. */
+.tbar-ind {
+  position: absolute; top: 0; left: 27px; pointer-events: none;
+  opacity: 0; transform: scale(0);
+}
+.toolbar[data-side="r"] .tbar-ind { left: calc(100% - 17px); }
+.toolbar[data-collapsed][data-has-open] .tbar-ind {
+  opacity: 1; transform: scale(1);
+  transition: transform 333ms var(--spring-pop) 150ms, opacity 60ms linear 150ms;
+}
+.tbar-ind .badge {
+  position: relative; top: 0; right: auto; display: block;
+  min-width: 16px; height: 16px; line-height: 16px; padding: 0 4px;
+  background: var(--dn-annotation-fill); color: var(--dn-annotation-fg);
+  box-shadow: 0 0 0 1.5px var(--bg-solid);
+}
 .sep { width: 1px; height: 18px; background: var(--line2); margin: 0 3px; flex: none; }
 .grip { width: 18px; height: 32px; display: grid; place-items: center; color: var(--fg3); cursor: grab; border-radius: 8px; }
 .grip:active { cursor: grabbing; }
@@ -187,13 +242,25 @@ kbd {
 .tb:focus-visible, .grip:focus-visible, .dot:focus-visible, .send > button:focus-visible { box-shadow: var(--ring); }
 .tb[aria-pressed="true"] { background: var(--pressed); color: var(--fg); }
 .badge {
-  position: absolute; top: 1px; right: 1px; min-width: 15px; height: 15px; padding: 0 4px;
+  position: absolute; overflow: hidden; top: 1px; right: 1px; min-width: 15px; height: 15px; padding: 0 4px;
   border-radius: 999px; background: var(--primary); color: var(--primary-fg);
   font-size: 10px; line-height: 15px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 1.5px var(--bg-solid); pointer-events: none;
 }
 .badge:empty { display: none; }
-.dot { width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; color: var(--fg); position: relative; }
+.badge .digit { display: block; }
+.badge .digit[data-out] { position: absolute; inset: 0; text-align: center; animation: dn-roll-out 240ms var(--ease-out) forwards; }
+.badge .digit[data-in] { animation: dn-roll-in 280ms var(--ease-out); }
+@keyframes dn-roll-out { to { transform: translateY(calc(-100% * var(--dir, 1))); filter: blur(3px); opacity: 0; } }
+@keyframes dn-roll-in { from { transform: translateY(calc(100% * var(--dir, 1))); filter: blur(3px); opacity: 0; } }
+.dot {
+  width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; color: var(--fg); position: relative; flex: none;
+  transition: background-color 120ms ease, transform 160ms var(--ease-out);
+}
+.dot::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; } /* fills the 36px circle */
+@media (hover: hover) and (pointer: fine) { .dot:hover { background: var(--row-hover); } }
+.dot:active { transform: scale(0.94); }
+.tb[data-action="collapse"] { border-radius: 999px; }
 .swap { position: relative; width: 16px; height: 16px; }
 .swap > .ic { position: absolute; inset: 0; transition: opacity 150ms ease, transform 200ms var(--ease-out); }
 .swap > .ic:last-child { opacity: 0; transform: scale(0.6); }
@@ -475,6 +542,11 @@ kbd {
   .float { transition: opacity 120ms ease, visibility 0s linear 120ms; }
   .float[data-open] { transition: opacity 120ms ease, visibility 0s; }
   .toolbar[data-snapping] { transition: none; }
+  .tbar-shell, .tbar-clip, .toolbar[data-collapsed] .tbar-shell, .toolbar[data-collapsed] .tbar-clip, .toolbar[data-collapsed][data-has-open] .tbar-ind { transition: none; }
+  .tbar-ghost[data-on], .badge .digit[data-out], .badge .digit[data-in] { animation: none; }
+  .badge .digit[data-out] { display: none; }
+  .dot { transition: none; }
+  .dot:active { transform: none; }
   .pin > span { animation: none; }
   .pin, .outline[data-mark] { transition: none; }
   .rec-dot { animation: none; }
@@ -1497,6 +1569,8 @@ kbd {
 
   // src/app.js
   var MARGIN = 16;
+  var DOT_INSET = 4;
+  var DOT_SIZE = 36;
   var uid = () => Math.random().toString(36).slice(2, 10);
   var MODES = { point: "Point", element: "Element" };
   var KIND_LABEL = { point: "Point", area: "Area", element: "Element" };
@@ -1640,11 +1714,10 @@ kbd {
       this.recStop = h("button", { type: "button" }, icon("stop"), "Stop");
       this.recbar = h("div", { class: "recbar", role: "status" }, h("span", { class: "rec-dot" }), this.recTime, this.recStop);
       this.grip = h("button", { class: "grip", type: "button", "aria-label": "Move toolbar (drag, or arrow keys)", "data-tip": "Drag to move" }, icon("grip"));
-      this.dot = h("button", { class: "dot", type: "button", "aria-label": "Open Dial Notes", "data-tip": "Dial Notes", "data-keys": "\u2325 D" }, icon("logo"), this.dotBadge);
-      this.toolbar = h(
+      this.dot = h("button", { class: "dot", type: "button", "aria-label": "Open Dial Notes", "aria-expanded": "true", "data-tip": "Dial Notes", "data-keys": "\u2325 D" }, icon("logo"));
+      this.tools = h(
         "div",
-        { class: "surface toolbar", role: "toolbar", "aria-label": "Dial Notes" },
-        this.dot,
+        { class: "tbar-tools" },
         this.grip,
         this.btn.point,
         this.btn.element,
@@ -1655,6 +1728,11 @@ kbd {
         this.send,
         this.btn.collapse
       );
+      this.shell = h("div", { class: "surface tbar-shell" });
+      this.clipEl = h("div", { class: "tbar-clip" }, this.dot, this.tools);
+      this.ghost = h("span", { class: "tbar-ghost", "aria-hidden": "true" });
+      this.ind = h("span", { class: "tbar-ind", "aria-hidden": "true" }, this.dotBadge);
+      this.toolbar = h("div", { class: "toolbar", role: "toolbar", "aria-label": "Dial Notes" }, this.shell, this.clipEl, this.ghost, this.ind);
       this.tip = h("div", { class: "tip", role: "tooltip" });
       this.toast = h("div", { class: "surface float toast", role: "status", "aria-live": "polite" });
       this.confirmEl = h("div", { class: "surface float confirm", role: "alertdialog", "aria-modal": "false" });
@@ -1680,7 +1758,8 @@ kbd {
         this.fileInput
       );
       shadow.append(this.root);
-      if (this.ui.collapsed) this.toolbar.setAttribute("data-collapsed", "");
+      this.setSide((this.ui.corner || "br")[1]);
+      this.applyCollapsed(!!this.ui.collapsed, true);
       this.renderGo();
       (document.documentElement || document.body).appendChild(host);
     }
@@ -1707,15 +1786,15 @@ kbd {
         if (a === "point" || a === "element") this.toggleMode(a);
         else if (a === "list") this.togglePanel("list");
         else if (a === "clear") this.clearBatch();
-        else if (a === "collapse") this.setCollapsed(true);
+        else if (a === "collapse") this.setCollapsed(true, b);
       });
       this.go.addEventListener("click", () => this.runTarget(getTarget(this.ui.target)));
       this.more.addEventListener("click", () => this.togglePanel("menu"));
       this.recStop.addEventListener("click", () => this.toggleRecord());
-      this.dot.addEventListener("click", () => !this.dragMoved && this.setCollapsed(false));
+      this.dot.addEventListener("click", () => !this.dragMoved && this.setCollapsed(!this.ui.collapsed));
       this.toolbar.addEventListener("keydown", (e) => {
         if (e.target === this.grip || e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-        const items = [...this.toolbar.querySelectorAll("button")].filter((b) => b.offsetParent !== null);
+        const items = [...this.toolbar.querySelectorAll("button")].filter((b) => b.offsetParent !== null && !b.closest("[inert]"));
         const i = items.indexOf(this.shadow.activeElement);
         if (i < 0) return;
         e.preventDefault();
@@ -1834,11 +1913,13 @@ kbd {
     bindDrag(handle) {
       handle.addEventListener("pointerdown", (e) => {
         if (e.button !== 0) return;
-        const r = this.toolbar.getBoundingClientRect();
-        const start = { x: e.clientX, y: e.clientY, ox: r.left, oy: r.top };
+        const v = this.visRect();
+        const start = { x: e.clientX, y: e.clientY, vx: v.x, vy: v.y };
+        let last = null;
         this.dragMoved = false;
         handle.setPointerCapture(e.pointerId);
         const move = (ev) => {
+          if (ev.pointerId !== e.pointerId) return;
           const dx = ev.clientX - start.x;
           const dy = ev.clientY - start.y;
           if (!this.dragMoved && Math.hypot(dx, dy) < 4) return;
@@ -1849,21 +1930,30 @@ kbd {
             this.toolbar.setAttribute("data-dragging", "");
             this.togglePanel(null);
           }
-          this.setXY(this.toolbar, clamp(start.ox + dx, 4, innerWidth - r.width - 4), clamp(start.oy + dy, 4, innerHeight - r.height - 4));
+          const vx = clamp(start.vx + dx, 4, innerWidth - v.w - 4);
+          const vy = clamp(start.vy + dy, 4, innerHeight - v.h - 4);
+          if (this.ui.collapsed) this.setSide(vx + v.w / 2 < innerWidth / 2 ? "l" : "r");
+          const o = this.visOffset();
+          this.setXY(this.toolbar, vx - o.x, vy - o.y);
+          last = { x: vx, y: vy };
         };
-        const up = () => {
-          handle.removeEventListener("pointermove", move);
-          handle.removeEventListener("pointerup", up);
-          handle.removeEventListener("pointercancel", up);
+        const noDrag = (ev) => ev.preventDefault();
+        const up = (ev) => {
+          if (ev.pointerId !== e.pointerId) return;
+          removeEventListener("dragstart", noDrag, true);
+          removeEventListener("pointermove", move, true);
+          removeEventListener("pointerup", up, true);
+          removeEventListener("pointercancel", up, true);
           if (!this.dragMoved) return;
           this.toolbar.removeAttribute("data-dragging");
-          const tr = this.toolbar.getBoundingClientRect();
-          this.setCorner((tr.top + tr.height / 2 < innerHeight / 2 ? "t" : "b") + (tr.left + tr.width / 2 < innerWidth / 2 ? "l" : "r"));
+          const p = last || { x: start.vx, y: start.vy };
+          this.setCorner((p.y + v.h / 2 < innerHeight / 2 ? "t" : "b") + (p.x + v.w / 2 < innerWidth / 2 ? "l" : "r"));
           setTimeout(() => this.dragMoved = false, 0);
         };
-        handle.addEventListener("pointermove", move);
-        handle.addEventListener("pointerup", up);
-        handle.addEventListener("pointercancel", up);
+        addEventListener("dragstart", noDrag, true);
+        addEventListener("pointermove", move, true);
+        addEventListener("pointerup", up, true);
+        addEventListener("pointercancel", up, true);
       });
     }
     setXY(el, x, y) {
@@ -1878,7 +1968,36 @@ kbd {
         clearTimeout(this.snapT);
         this.snapT = setTimeout(() => this.toolbar.removeAttribute("data-snapping"), 320);
       }
+      this.setSide(corner[1]);
       this.placeToolbar();
+    }
+    // The glyph sits at the corner end; the collapse button at the interior end (where the pill grows to).
+    // DOM order follows, so Tab and arrow keys match what you see.
+    setSide(side) {
+      if (this.side === side) return;
+      this.side = side;
+      this.toolbar.dataset.side = side;
+      if (side === "l") this.clipEl.prepend(this.dot), this.tools.append(this.btn.collapse);
+      else this.clipEl.append(this.dot), this.tools.prepend(this.btn.collapse);
+      this.instant();
+    }
+    // Apply the current state with transitions off (first paint, side flips), then re-enable them.
+    instant() {
+      this.toolbar.setAttribute("data-instant", "");
+      getComputedStyle(this.shell).left;
+      getComputedStyle(this.clipEl).clipPath;
+      this.toolbar.removeAttribute("data-instant");
+    }
+    // Offset of the visible shape inside the toolbar's (constant, fully expanded) layout box.
+    visOffset() {
+      if (!this.ui.collapsed) return { x: 0, y: 0, w: this.toolbar.offsetWidth, h: this.toolbar.offsetHeight };
+      const w = this.toolbar.offsetWidth;
+      return { x: this.side === "l" ? DOT_INSET : w - DOT_INSET - DOT_SIZE, y: DOT_INSET, w: DOT_SIZE, h: DOT_SIZE };
+    }
+    visRect() {
+      const r = this.toolbar.getBoundingClientRect();
+      const o = this.visOffset();
+      return { x: r.left + o.x, y: r.top + o.y, w: o.w, h: o.h };
     }
     placeToolbar() {
       const w = this.toolbar.offsetWidth;
@@ -1887,7 +2006,8 @@ kbd {
       const x = c[1] === "l" ? MARGIN : innerWidth - w - MARGIN;
       const y = c[0] === "t" ? MARGIN : innerHeight - th - MARGIN;
       this.setXY(this.toolbar, x, y);
-      this.tb = { x, y, w, h: th, corner: c };
+      const o = this.visOffset();
+      this.tb = { x: x + o.x, y: y + o.y, w: o.w, h: o.h, corner: c };
       if (this.panel === "list") this.placeNear(this.list);
       if (this.panel === "menu") this.placeNear(this.menu, this.send);
     }
@@ -2187,7 +2307,8 @@ kbd {
       if (this.panel) this.togglePanel(null);
       if (this.active && !this.mode) this.closeActive(true);
     }
-    setCollapsed(c) {
+    setCollapsed(c, from) {
+      if (c === !!this.ui.collapsed) return;
       this.ui.collapsed = c;
       saveUI(this.ui);
       if (c) {
@@ -2195,11 +2316,55 @@ kbd {
         this.togglePanel(null);
         this.setMode(null);
         this.hideTip();
+        if (from === this.btn.collapse && from.matches(":hover") && !prefersReducedMotion()) this.dropGhost(from);
       }
-      this.toolbar.toggleAttribute("data-collapsed", c);
+      this.applyCollapsed(c);
       this.placeToolbar();
       this.schedule();
       (c ? this.dot : this.btn.point).focus({ preventScroll: true });
+    }
+    applyCollapsed(c, instant) {
+      this.toolbar.toggleAttribute("data-collapsed", c);
+      this.tools.inert = c;
+      this.dot.setAttribute("aria-expanded", String(!c));
+      this.dot.setAttribute("aria-label", c ? "Open Dial Notes" : "Collapse Dial Notes");
+      this.dot.dataset.tip = c ? "Dial Notes" : "Collapse";
+      if (instant) this.instant();
+    }
+    dropGhost(btn) {
+      const r = btn.getBoundingClientRect();
+      const t = this.toolbar.getBoundingClientRect();
+      const g = this.ghost;
+      g.style.setProperty("--gx", `${r.left - t.left}px`);
+      g.style.setProperty("--gy", `${r.top - t.top}px`);
+      g.removeAttribute("data-on");
+      void g.offsetWidth;
+      g.setAttribute("data-on", "");
+      g.addEventListener("animationend", () => g.removeAttribute("data-on"), { once: true });
+    }
+    // Counts roll vertically with a blur: the old value leaves upward, the new one rises from below
+    // (reversed when the count goes down). The badge width follows.
+    setCount(el, n) {
+      const next = n ? String(n) : "";
+      const prev = el.dataset.n || "";
+      if (prev === next) return;
+      el.dataset.n = next;
+      if (!next) return el.replaceChildren();
+      const num = h("span", { class: "digit" }, next);
+      const old = el.querySelector(".digit:not([data-out])");
+      const visible = el.isConnected && el.offsetParent !== null && getComputedStyle(el).visibility === "visible";
+      if (!prev || !old || !visible || prefersReducedMotion()) return el.replaceChildren(num);
+      const w0 = el.offsetWidth;
+      el.querySelectorAll(".digit[data-out]").forEach((x) => x.remove());
+      el.style.setProperty("--dir", n > Number(prev) ? "1" : "-1");
+      old.removeAttribute("data-in");
+      old.setAttribute("data-out", "");
+      num.setAttribute("data-in", "");
+      num.addEventListener("animationend", () => num.removeAttribute("data-in"), { once: true });
+      el.append(num);
+      const w1 = el.offsetWidth;
+      if (w0 !== w1) el.animate([{ width: `${w0}px` }, { width: `${w1}px` }], { duration: 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+      old.addEventListener("animationend", () => old.remove(), { once: true });
     }
     // ================================================================ Batch & annotations
     changed(ann) {
@@ -2217,8 +2382,9 @@ kbd {
         this.saveT = setTimeout(() => this.flush(), 150);
       }
       const n = this.batch.annotations.filter(isOpen).length;
-      this.listBadge.textContent = n ? String(n) : "";
-      this.dotBadge.textContent = n ? String(n) : "";
+      this.setCount(this.listBadge, n);
+      this.setCount(this.dotBadge, n);
+      this.toolbar.toggleAttribute("data-has-open", n > 0);
       const state = `Round ${this.batch.round || 1}${this.batch.copiedAt ? " \xB7 copied" : ""}`;
       this.btn.list.dataset.tip = `Notes & history \xB7 ${state}`;
       this.toolbar.dataset.round = state;
