@@ -20,7 +20,17 @@ for (const scheme of ['light', 'dark']) {
     // Toolbar alone.
     const tb = await ui(page, '.toolbar').boundingBox();
     await settle();
-    await shot('toolbar', { clip: { x: tb.x - 24, y: tb.y - 24, width: tb.width + 48, height: tb.height + 48 } });
+    const tbClip = { clip: { x: tb.x - 24, y: tb.y - 24, width: tb.width + 48, height: tb.height + 48 } };
+    await shot('toolbar', tbClip);
+    // Toolbar with each mode active.
+    for (const [key, mode] of [['c', 'point'], ['s', 'element']]) {
+      await page.keyboard.press(key);
+      await expect(ui(page, `.toolbar [aria-pressed=true]`)).toHaveCount(1);
+      await settle();
+      await shot(`toolbar-${mode}`, tbClip);
+      await page.keyboard.press('Escape');
+      await expect(ui(page, `.toolbar [aria-pressed=true]`)).toHaveCount(0);
+    }
 
     // Element inspect: box-model highlight + selector chip.
     await page.keyboard.press('s');
