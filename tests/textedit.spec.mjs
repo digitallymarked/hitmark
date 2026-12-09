@@ -31,12 +31,30 @@ async function clickText(page, sel, fx = 0.25) {
   await expect(page.locator('dial-notes-edit')).toHaveCount(1);
 }
 
+// After a commit: nothing of ours opens or takes focus. The popover and panels stay closed and
+// hidden, focus is back on the page, and Edit text mode is still on for the next piece of text.
+async function committedQuietly(page) {
+  await expect(page.locator('dial-notes-edit')).toHaveCount(0);
+  await expect(ui(page, '.pop')).not.toHaveAttribute('data-open', '');
+  await expect(ui(page, '.pop')).toBeHidden();
+  await expect(ui(page, '.panel[data-open]')).toHaveCount(0);
+  await expect(ui(page, '.tb[data-action=text]')).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => [document.activeElement === document.body, !!document.querySelector('dial-notes').shadowRoot.activeElement])).toEqual([true, false]);
+}
+
+// Open a note's popover from its pin (in Edit text mode the pin stays clickable).
+async function openFromPin(page, i = 0) {
+  const b = await ui(page, '.pin').nth(i).boundingBox();
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
+}
+
 async function editH2(page, append = ' (billed yearly)') {
   await clickText(page, '.plan-head h2', 0.8);
   await page.keyboard.press('ArrowRight'); // collapse the word selection to its end ("plan" is last)
   await page.keyboard.type(append);
   await page.keyboard.press('Enter');
-  await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
+  await committedQuietly(page);
 }
 
 test('edit text: hover hint, click-to-edit, Enter commits a Text edit with before/after, marker, copy diff, re-edit updates', async ({ browser }) => {
@@ -81,13 +99,31 @@ test('edit text: hover hint, click-to-edit, Enter commits a Text edit with befor
     await page.keyboard.press('Enter');
   });
 
-  await test.step('commit: text stays changed, markup intact, red pin + marker, popover opens', async () => {
-    await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
+  await test.step('commit: text stays changed, markup intact, red pin + marker, no popover, still in Edit text', async () => {
+    await committedQuietly(page);
     expect(await page.evaluate(() => document.querySelector('.plan-head h2').outerHTML)).toBe('<h2 style="margin:0;font-size:18px;color:var(--muted)">Pro plan (billed yearly)</h2>');
     const [a] = await anns(page);
     log('edit:', JSON.stringify(a.edit));
     expect(a.kind).toBe('text');
     expect(a.edit).toMatchObject({ attr: null, before: 'Pro plan', after: 'Pro plan (billed yearly)', nodeBefore: 'Pro plan', nodeAfter: 'Pro plan (billed yearly)', segment: { before: 'Pro plan', after: 'Pro plan (billed yearly)' } });
+    await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(1);
+    await expect.poll(() => ui(page, '.emarks .emark').first().evaluate((el) => [getComputedStyle(el).borderBottomStyle, getComputedStyle(el).borderBottomColor])).toEqual(['dashed', 'rgb(229, 72, 77)']);
+    // A beat later nothing has opened on its own either.
+    await page.waitForTimeout(400);
+    await committedQuietly(page);
+  });
+
+  await test.step('the next click edits another piece of text straight away', async () => {
+    await clickText(page, 'h1');
+    expect(await page.evaluate(() => [document.activeElement.localName, document.activeElement.parentElement.localName])).toEqual(['dial-notes-edit', 'h1']);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dial-notes-edit')).toHaveCount(0);
+    expect(await anns(page)).toHaveLength(1);
+    await expect(ui(page, '.tb[data-action=text]')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  await test.step('clicking the pin opens the popover with the diff and Revert', async () => {
+    await openFromPin(page);
     await expect(ui(page, '.pop .target b')).toHaveText('Text edit on h2 “Pro plan”');
     await expect(ui(page, '.pop .pdiff .del')).toContainText('Pro plan');
     await expect(ui(page, '.pop .pdiff .ins')).toContainText('Pro plan (billed yearly)');
@@ -106,7 +142,7 @@ test('edit text: hover hint, click-to-edit, Enter commits a Text edit with befor
     await writeNote(page, 'Say the billing period up front.');
     await save(page);
     expect((await anns(page))[0].note).toBe('Say the billing period up front.');
-    // Saved and closed: a dashed annotation-red underline + faint tint stays on the edited text.
+    // Saved and closed: the dashed annotation-red underline stays on the edited text.
     await expect.poll(() => ui(page, '.emarks .emark').first().evaluate((el) => [getComputedStyle(el).borderBottomStyle, getComputedStyle(el).borderBottomColor])).toEqual(['dashed', 'rgb(229, 72, 77)']);
   });
 
@@ -149,25 +185,28 @@ test('edit text: hover hint, click-to-edit, Enter commits a Text edit with befor
     expect(json.annotations[0]).toMatchObject({ kind: 'text', edit: { before: 'Pro plan', after: 'Pro plan (billed yearly)' } });
   });
 
-  await test.step('editing the same element again updates the same annotation', async () => {
+  await test.step('editing the same element again updates the same annotation, still without a popover', async () => {
     await clickText(page, '.plan-head h2', 0.2);
     expect(await page.locator('dial-notes-edit').textContent()).toBe('Pro plan (billed yearly)');
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('Pro plan, billed yearly');
     await page.keyboard.press('Enter');
-    await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
+    await committedQuietly(page);
     const all = await anns(page);
     expect(all).toHaveLength(1);
     expect(all[0].note).toBe('Say the billing period up front.');
     expect(all[0].edit).toMatchObject({ before: 'Pro plan', after: 'Pro plan, billed yearly', segment: { before: 'Pro plan', after: 'Pro plan, billed yearly' } });
-    await save(page);
   });
 
-  await test.step('the list shows the Text edit with its change', async () => {
+  await test.step('the list shows the Text edit; its entry opens the popover with Revert', async () => {
     await page.keyboard.press('Escape');
     await page.keyboard.press('l');
     await expect(ui(page, '.item').first()).toContainText('“Pro plan” → “Pro plan, billed yearly”');
     await expect(ui(page, '.item').first()).toContainText('Text edit · #plan > div.plan-head > h2');
+    await ui(page, '.item').first().click();
+    await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
+    await expect(ui(page, '.pop .pdiff .ins')).toContainText('Pro plan, billed yearly');
+    await expect(ui(page, '.pop .btn').filter({ hasText: 'Revert' })).toBeVisible();
   });
   expect(errors).toEqual([]);
   await context.close();
@@ -202,11 +241,10 @@ test('edit text: Esc cancels, click outside commits, links and buttons never fir
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('Workspaces');
     await page.keyboard.press('Enter');
-    await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
+    await committedQuietly(page);
     expect(await link.count()).toBe(0);
     expect(await page.locator('nav a', { hasText: 'Workspaces' }).getAttribute('href')).toBe('#');
     expect(await page.evaluate(() => [location.hash, window.__fired])).toEqual(['', []]);
-    await save(page);
   });
 
   await test.step('button text: no click handler fires; click outside commits and is swallowed', async () => {
@@ -214,12 +252,10 @@ test('edit text: Esc cancels, click outside commits, links and buttons never fir
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('Upgrade now');
     await page.mouse.click(1200, 700); // outside: commits
-    await expect(page.locator('dial-notes-edit')).toHaveCount(0);
-    await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
+    await committedQuietly(page);
     expect(await page.locator('[data-testid=upgrade]').textContent()).toBe('Upgrade now');
     expect(await page.evaluate(() => window.__fired)).toEqual([]);
     expect((await anns(page)).map((a) => a.edit.after)).toEqual(['Workspaces', 'Upgrade now']);
-    await save(page);
   });
 
   await test.step('keyboard only: arrows pick an element, Enter edits all of its text', async () => {
@@ -231,8 +267,9 @@ test('edit text: Esc cancels, click outside commits, links and buttons never fir
     expect(await page.evaluate(() => String(getSelection()))).toBe('Billing');
     await page.keyboard.type('Plans & billing');
     await page.keyboard.press('Enter');
+    await committedQuietly(page);
     expect(await page.locator('h1').textContent()).toBe('Plans & billing');
-    await save(page);
+    expect(await anns(page)).toHaveLength(3);
   });
   expect(errors).toEqual([]);
   await context.close();
@@ -242,7 +279,6 @@ test('edit text: revert + undo, persistence and re-apply after reload, source fi
   const { context, page, errors } = await setup(browser);
   await page.keyboard.press('t');
   await editH2(page);
-  await save(page);
   await page.keyboard.press('Escape');
 
   await test.step('reload re-applies the edit where the page still shows the before text', async () => {
@@ -326,17 +362,16 @@ test('edit text: input placeholder and value edits are recorded as attribute cha
   expect(await page.evaluate(() => [document.activeElement.id, document.activeElement.value, String(getSelection()) || document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd)])).toEqual(['invite-email', 'Email address', 'Email address']);
   await page.keyboard.type('Teammate email');
   await page.keyboard.press('Enter');
-  await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
+  await committedQuietly(page);
   expect(await page.evaluate(() => { const i = document.querySelector('#invite-email'); return [i.value, i.placeholder]; })).toEqual(['', 'Teammate email']);
   expect(await page.evaluate(() => window.__submits || 0)).toBe(0);
-  await save(page);
 
   const s = await center(page, '#seats');
   await page.mouse.click(s.x, s.y);
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('12 seats');
   await page.keyboard.press('Enter');
-  await save(page);
+  await committedQuietly(page);
   const all = await anns(page);
   expect(all.map((a) => [a.edit.attr, a.edit.before, a.edit.after])).toEqual([
     ['placeholder', 'Email address', 'Teammate email'],
@@ -369,7 +404,7 @@ test('edit text: mixed children keep their markup; raw whitespace round-trips; l
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('© 2026 Acme Corp. ·');
     await page.keyboard.press('Enter');
-    await save(page);
+    await committedQuietly(page);
     const after = await page.evaluate(() => document.querySelector('footer').innerHTML);
     expect(after).toBe(before.replace('Acme Inc.', 'Acme Corp.'));
     const [a] = await anns(page);
@@ -393,7 +428,7 @@ test('edit text: mixed children keep their markup; raw whitespace round-trips; l
     expect(await page.evaluate(() => String(getSelection()))).toBe('quick');
     await page.keyboard.type('slow');
     await page.keyboard.press('Enter');
-    await save(page);
+    await committedQuietly(page);
     const a = (await anns(page))[1];
     expect(a.edit.nodeBefore).toBe(`\n      ${long}\n    `);
     expect(a.edit.nodeAfter).toBe(`\n      ${long.replace('quick', 'slow')}\n    `);

@@ -2208,7 +2208,7 @@ kbd {
       this.setMode(this.mode === mode ? null : mode);
     }
     setMode(mode) {
-      if (this.editing && mode !== "text") this.commitEdit({ open: false });
+      if (this.editing && mode !== "text") this.commitEdit();
       if (this.mode !== mode) this.selection = [];
       this.mode = mode;
       for (const k of Object.keys(MODES)) this.btn[k].setAttribute("aria-pressed", String(k === mode));
@@ -3034,7 +3034,7 @@ kbd {
     // Wrap the trimmed core of ONE text node in a plaintext-only editing host. Leading/trailing
     // whitespace stays outside, so the raw text (and the original node object) round-trips exactly.
     beginTextEdit(node, a, b) {
-      if (this.editing) this.commitEdit({ open: false });
+      if (this.editing) this.commitEdit();
       this.closeActive(true, true);
       const el = node.parentElement;
       const D = node.data;
@@ -3069,7 +3069,7 @@ kbd {
     }
     // Inputs: edit the value in place; a placeholder is edited as a temporary value, then written back.
     beginFieldEdit(field) {
-      if (this.editing) this.commitEdit({ open: false });
+      if (this.editing) this.commitEdit();
       this.closeActive(true, true);
       const attr = fieldAttr(field);
       const existing = this.textAnnFor(field, null, attr);
@@ -3131,7 +3131,7 @@ kbd {
         return;
       }
       if (e.type !== "pointerdown") return;
-      if (path.includes(this.host)) return void this.commitEdit({ open: false });
+      if (path.includes(this.host)) return void this.commitEdit();
       e.preventDefault();
       e.stopImmediatePropagation();
       this.swallow = true;
@@ -3171,7 +3171,10 @@ kbd {
       this.announce("Edit cancelled");
       this.schedule();
     }
-    commitEdit({ open = true } = {}) {
+    // Commit never opens the popover: the edit is recorded (pin + red marker) and the user stays in
+    // Edit text mode with focus on the page, ready for the next piece of text. The note, diff and
+    // Revert live behind the pin / list entry.
+    commitEdit() {
       const ed = this.editing;
       if (!ed) return;
       const raw = this.endEditDom(ed, true);
@@ -3230,7 +3233,6 @@ kbd {
       this.schedule();
       const n = this.batch.annotations.indexOf(ann) + 1;
       this.announce(`Text edit saved as note ${n}`);
-      if (open) this.openPop(ann);
     }
     // The unresolved text annotation already recorded for this text node / field, if any.
     textAnnFor(el, node, attr) {

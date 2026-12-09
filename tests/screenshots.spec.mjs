@@ -143,8 +143,15 @@ for (const scheme of ['light', 'dark']) {
     await page.keyboard.type(' (billed yearly)');
     await settle();
     await shot('edit-caret', { ...card, caret: 'initial' });
-    // Committed: red marker + pin, popover with the diff and Revert.
+    // Committed: red marker + pin appear quietly; no popover, still in Edit text mode.
     await page.keyboard.press('Enter');
+    await page.mouse.move(1000, 120);
+    await settle();
+    await expect(ui(page, '.pop')).not.toHaveAttribute('data-open', '');
+    await shot('edit-committed', card);
+    // The pin opens the popover with the diff and Revert.
+    const pin = await ui(page, '.pin').first().boundingBox();
+    await page.mouse.click(pin.x + pin.width / 2, pin.y + pin.height / 2);
     await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
     await writeNote(page, 'Say the billing period up front.');
     await page.mouse.move(1000, 120);
