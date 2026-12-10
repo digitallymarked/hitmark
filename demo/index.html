@@ -32,6 +32,14 @@
     .features { list-style: none; padding: 0; margin: 20px 0 24px; display: grid; gap: 10px; }
     .features li { display: flex; gap: 10px; align-items: center; font-size: 14px; }
     .features li::before { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--ok); opacity: .9; flex: none; }
+    .payment { margin: 0 0 24px; }
+    .payment-label { display: block; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+    .pm-row { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; font-size: 14px; }
+    .pm-brand { flex: none; width: 34px; height: 22px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 5px; font-size: 10px; font-weight: 800; font-style: italic; letter-spacing: .02em; color: #1a1f71; }
+    @media (prefers-color-scheme: dark) { .pm-brand { color: var(--fg); } }
+    .pm-num { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .pm-exp { flex: 1; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+    .pm-add { font: inherit; font-size: 13px; font-weight: 600; margin-top: 8px; padding: 0; border: 0; background: none; color: var(--brand); cursor: pointer; }
     .actions { display: flex; gap: 10px; }
     .btn { font: inherit; font-size: 14px; font-weight: 600; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
     .btn-primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
@@ -42,6 +50,8 @@
     table { width: 100%; border-collapse: collapse; font-size: 14px; }
     th, td { text-align: left; padding: 10px 0; border-bottom: 1px solid var(--line); }
     th { color: var(--muted); font-weight: 500; font-size: 13px; }
+    #usage th:last-child, #usage td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+    .amount-breakdown { display: block; color: var(--muted); font-size: 12px; }
     .usage { height: 8px; border-radius: 99px; background: rgba(127,127,127,.15); overflow: hidden; margin: 8px 0 16px; }
     .usage i { display: block; height: 100%; width: 72%; background: var(--brand); border-radius: inherit; }
     footer { margin-top: 48px; color: var(--muted); font-size: 13px; }
@@ -60,8 +70,8 @@
     <div class="avatar" role="img" aria-label="Account"><span aria-hidden="true">MM</span><img src="assets/avatar.jpg" alt="Account avatar" width="32" height="32" decoding="async" onerror="this.remove()"></div>
   </nav>
   <main>
-    <h1>Billing</h1>
-    <p class="lede">Manage your plan, usage and invoices.</p>
+    <h1>Billing page</h1>
+    <p class="lede">Manage your plan, usage, invoices and paymment methods.</p>
     <div class="grid">
       <section class="card plan-card" id="plan">
         <div class="plan-head">
@@ -76,6 +86,16 @@
           <li>Preview deployments</li>
           <li>Email support within 24h</li>
         </ul>
+        <div class="payment" role="group" aria-labelledby="payment-label">
+          <span class="payment-label" id="payment-label">Payment methods</span>
+          <div class="pm-row">
+            <span class="pm-brand" aria-hidden="true">VISA</span>
+            <span class="pm-num">Visa •••• 4242</span>
+            <span class="pm-exp">Expires 08/28</span>
+            <span class="badge">Default</span>
+          </div>
+          <button class="pm-add" type="button">+ Add payment method</button>
+        </div>
         <div class="actions">
           <button class="btn btn-primary" type="button" data-testid="upgrade">Upgrade to Team</button>
           <button class="btn" type="button">Compare plans</button>
@@ -93,9 +113,9 @@
         <table>
           <thead><tr><th>Invoice</th><th>Date</th><th>Amount</th></tr></thead>
           <tbody>
-            <tr><td>#1042</td><td>Nov 30</td><td>$140.00</td></tr>
-            <tr><td>#1031</td><td>Oct 31</td><td>$140.00</td></tr>
-            <tr><td>#1019</td><td>Sep 30</td><td>$120.00</td></tr>
+            <tr><td>#1042</td><td>Nov 30</td><td>$140.00<span class="amount-breakdown">7 seats × $20</span></td></tr>
+            <tr><td>#1031</td><td>Oct 31</td><td>$140.00<span class="amount-breakdown">7 seats × $20</span></td></tr>
+            <tr><td>#1019</td><td>Sep 30</td><td>$120.00<span class="amount-breakdown">6 seats × $20</span></td></tr>
           </tbody>
         </table>
       </aside>
