@@ -25,7 +25,7 @@ export default defineConfig({
     command: `node bin/hitmark.mjs serve --port ${PORT}`,
     url: `http://127.0.0.1:${PORT}/api/health`,
     reuseExistingServer: false,
-    env: { HITMARK_HOME: TEST_HOME },
+    env: { HITMARK_HOME: TEST_HOME, HITMARK_DEMO_DIR: 'tests/fixtures/demo' }, // frozen demo, see tests/fixtures/demo/README.md
     stdout: 'pipe',
   },
 });

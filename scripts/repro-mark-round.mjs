@@ -1,6 +1,6 @@
 // Reproduce Mark's real round on the demo at 1920×963 and print the Copy for chat text/plain.
 //
-//   node scripts/repro-mark-round.mjs [url] [out]   (default http://127.0.0.1:4999/demo/, companion running)
+//   node scripts/repro-mark-round.mjs [url] [out]   (default: the frozen fixture tests/fixtures/demo via its own companion on 4998 with your HITMARK_HOME (default ~/.hitmark); needs dist/ built)
 //
 // Round 6: two text edits (h1, lede), a point in #plan's gap, two areas (one with no note and a
 // dropped video), and a note with a PDF brief and a Markdown spec attached.
@@ -9,10 +9,12 @@
 // frame is a Playwright page.screenshot() of the same page, taken while the overlay hides its chrome
 // (the same seam the tests use, setStreamProvider). The pixels are the real page, pins and outline.
 import { chromium } from '@playwright/test';
+import { startFixtureCompanion } from './fixture-companion.mjs';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const URL_ = process.argv[2] || 'http://127.0.0.1:4999/demo/';
+const FIXTURE = process.argv[2] ? null : await startFixtureCompanion(4998, {});
+const URL_ = process.argv[2] || FIXTURE.url;
 const OUT = process.argv[3] || null;
 const FILES = process.env.HITMARK_TESTFILES || '/Users/markmarkov/.hermes/cache/scratch/dial-notes-testfiles';
 const browser = await chromium.launch();
@@ -141,3 +143,4 @@ console.error('area captures:', JSON.stringify(caps), errors.length ? `page erro
 if (OUT) writeFileSync(OUT, text);
 process.stdout.write(text);
 await browser.close();
+FIXTURE?.stop();

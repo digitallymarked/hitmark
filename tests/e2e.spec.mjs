@@ -441,7 +441,7 @@ test('selector generator: siblings get parallel paths anchored on a stable ances
 
 test('bookmarklet injection into another localhost origin (CORS to companion)', async ({ browser, request }) => {
   // A separate "app" server on another port, serving the demo WITHOUT the script tag.
-  const html = (await readFile(new URL('../demo/index.html', import.meta.url), 'utf8')).replace(/<script src="\/hitmark\.js"[^>]*><\/script>/, '');
+  const html = (await readFile(new URL('./fixtures/demo/index.html', import.meta.url), 'utf8')).replace(/<script src="\/hitmark\.js"[^>]*><\/script>/, '');
   expect(html).not.toContain('hitmark.js');
   const app = http.createServer((req, res) => res.writeHead(200, { 'Content-Type': 'text/html' }).end(html));
   await new Promise((r) => app.listen(4996, '127.0.0.1', r));

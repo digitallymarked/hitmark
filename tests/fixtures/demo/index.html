@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Acme · Billing</title>
+  <style>
+    :root { --bg:#fafafa; --card:#fff; --fg:#111; --muted:#6b7280; --line:#e5e7eb; --brand:#4f46e5; --brand-ink:#fff; --ok:#16a34a; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#0b0b0c; --card:#151518; --fg:#f4f4f5; --muted:#9ca3af; --line:#27272a; --brand:#6366f1; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--fg); }
+    a { color: inherit; text-decoration: none; }
+    .nav { display: flex; align-items: center; gap: 24px; height: 60px; padding: 0 32px; border-bottom: 1px solid var(--line); background: var(--card); position: sticky; top: 0; z-index: 5; }
+    .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: -0.02em; }
+    .logo i { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, var(--brand), #a855f7); }
+    .nav ul { display: flex; gap: 4px; list-style: none; margin: 0; padding: 0; }
+    .nav ul a { display: block; padding: 6px 12px; border-radius: 8px; color: var(--muted); font-size: 14px; }
+    .nav ul a.active { color: var(--fg); background: rgba(127,127,127,.12); }
+    .nav .spacer { flex: 1; }
+    .avatar { position: relative; overflow: hidden; width: 32px; height: 32px; border-radius: 50%; background: #f59e0b; display: grid; place-items: center; font-weight: 600; font-size: 13px; color: #fff; }
+    .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+    .avatar:has(img) { background: none; } /* initials + amber stay as the fallback if the photo fails */
+    main { max-width: 1040px; margin: 0 auto; padding: 40px 32px 120px; }
+    h1 { font-size: 28px; letter-spacing: -0.02em; margin: 0 0 4px; }
+    .lede { color: var(--muted); margin: 0 0 32px; }
+    .grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 24px; align-items: start; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
+    .plan-head { display: flex; justify-content: space-between; align-items: baseline; }
+    .badge { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: rgba(79,70,229,.12); color: var(--brand); }
+    .price { font-size: 40px; font-weight: 700; letter-spacing: -0.03em; margin: 12px 0 4px; }
+    .price small { font-size: 15px; color: var(--muted); font-weight: 400; }
+    .features { list-style: none; padding: 0; margin: 20px 0 24px; display: grid; gap: 10px; }
+    .features li { display: flex; gap: 10px; align-items: center; font-size: 14px; }
+    .features li::before { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--ok); opacity: .9; flex: none; }
+    .actions { display: flex; gap: 10px; }
+    .btn { font: inherit; font-size: 14px; font-weight: 600; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+    .btn-primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 24px; }
+    .stat { border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+    .stat b { display: block; font-size: 20px; }
+    .stat span { color: var(--muted); font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    th { color: var(--muted); font-weight: 500; font-size: 13px; }
+    .usage { height: 8px; border-radius: 99px; background: rgba(127,127,127,.15); overflow: hidden; margin: 8px 0 16px; }
+    .usage i { display: block; height: 100%; width: 72%; background: var(--brand); border-radius: inherit; }
+    footer { margin-top: 48px; color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <nav class="nav" data-testid="top-nav">
+    <a class="logo" href="#"><i></i>Acme</a>
+    <ul>
+      <li><a href="#">Overview</a></li>
+      <li><a href="#">Projects</a></li>
+      <li><a class="active" href="#">Billing</a></li>
+      <li><a href="#">Settings</a></li>
+    </ul>
+    <span class="spacer"></span>
+    <div class="avatar" role="img" aria-label="Account"><span aria-hidden="true">MM</span><img src="assets/avatar.jpg" alt="Account avatar" width="32" height="32" decoding="async" onerror="this.remove()"></div>
+  </nav>
+  <main>
+    <h1>Billing</h1>
+    <p class="lede">Manage your plan, usage and invoices.</p>
+    <div class="grid">
+      <section class="card plan-card" id="plan">
+        <div class="plan-head">
+          <h2 style="margin:0;font-size:18px;color:var(--muted)">Pro plan</h2>
+          <span class="badge">Current</span>
+        </div>
+        <div class="price">$20 <small>/ month per seat</small></div>
+        <p style="color:var(--muted);margin:0">Everything in Hobby, plus team features and priority support.</p>
+        <ul class="features">
+          <li>Unlimited projects</li>
+          <li>10 team seats included</li>
+          <li>Preview deployments</li>
+          <li>Email support within 24h</li>
+        </ul>
+        <div class="actions">
+          <button class="btn btn-primary" type="button" data-testid="upgrade">Upgrade to Team</button>
+          <button class="btn" type="button">Compare plans</button>
+        </div>
+        <div class="stats">
+          <div class="stat"><b>4,812</b><span>Builds</span></div>
+          <div class="stat"><b>182 GB</b><span>Bandwidth</span></div>
+          <div class="stat"><b>7</b><span>Seats used</span></div>
+        </div>
+      </section>
+      <aside class="card" id="usage">
+        <h2 style="margin:0 0 4px;font-size:18px">Usage this cycle</h2>
+        <span style="color:var(--muted);font-size:13px">Resets Dec 31</span>
+        <div class="usage" title="72% used"><i></i></div>
+        <table>
+          <thead><tr><th>Invoice</th><th>Date</th><th>Amount</th></tr></thead>
+          <tbody>
+            <tr><td>#1042</td><td>Nov 30</td><td>$140.00</td></tr>
+            <tr><td>#1031</td><td>Oct 31</td><td>$140.00</td></tr>
+            <tr><td>#1019</td><td>Sep 30</td><td>$120.00</td></tr>
+          </tbody>
+        </table>
+      </aside>
+    </div>
+    <footer>© 2026 Acme Inc. · <a href="#">Terms</a> · <a href="#">Privacy</a></footer>
+  </main>
+  <!-- (a) script tag: served by the companion (npm run serve) -->
+  <script src="/hitmark.js" defer></script>
+</body>
+</html>

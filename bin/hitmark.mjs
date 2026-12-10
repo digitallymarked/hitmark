@@ -20,6 +20,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 // HITMARK_HOME, then the pre-rename DIAL_NOTES_HOME, then ~/.hitmark.
 const HOME = process.env.HITMARK_HOME || process.env.DIAL_NOTES_HOME || join(homedir(), '.hitmark');
+// Directory served at /demo/ (tests point this at the frozen fixture, tests/fixtures/demo).
+const DEMO_DIR = resolve(ROOT, process.env.HITMARK_DEMO_DIR || 'demo');
 const LEGACY_HOME = join(homedir(), '.dial-notes');
 const CONFIG_PATH = join(HOME, 'config.json');
 
@@ -295,7 +297,7 @@ const server = http.createServer(async (req, res) => {
     if (script) return serveFile(res, join(ROOT, 'dist'), script, { 'Access-Control-Allow-Origin': '*' });
     if (url.pathname === '/favicon.svg' || url.pathname === '/favicon.ico') return serveFile(res, join(ROOT, 'assets', 'brand'), 'favicon.svg');
     if (url.pathname === '/demo') return send(res, 301, '', { Location: '/demo/' });
-    if (url.pathname.startsWith('/demo/')) return serveFile(res, join(ROOT, 'demo'), decodeURIComponent(url.pathname.slice('/demo/'.length)) || '.');
+    if (url.pathname.startsWith('/demo/')) return serveFile(res, DEMO_DIR, decodeURIComponent(url.pathname.slice('/demo/'.length)) || '.');
     return send(res, 404, 'Not found');
   } catch (e) {
     console.error('[hitmark]', e);

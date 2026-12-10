@@ -2,16 +2,18 @@
 // Every CSS transition/animation in the overlay's shadow root is paused and stepped by hand at 30 fps,
 // so frames are deterministic (no dropped or doubled frames from a busy headless browser).
 //
-//   node scripts/record-motion.mjs [url]       (default http://127.0.0.1:4999/demo/, needs dist/ built)
+//   node scripts/record-motion.mjs [url]       (default: the frozen fixture tests/fixtures/demo via its own throwaway home; needs dist/ built)
 //
 // Output: screenshots/motion/<scheme>-<side>-<sequence>.png (3-column contact sheet, row-major,
 // 33.3 ms per tile), .mp4 (30 fps, from the same frames), plus <scheme>-realtime.webm (unstepped).
 import { chromium } from '@playwright/test';
+import { startFixtureCompanion } from './fixture-companion.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 
-const URL_ = process.argv[2] || 'http://127.0.0.1:4999/demo/';
+const FIXTURE = process.argv[2] ? null : await startFixtureCompanion(4996, { HITMARK_HOME: join(process.env.TMPDIR || '/tmp', 'hitmark-motion-home') });
+const URL_ = process.argv[2] || FIXTURE.url;
 const OUT = new URL('../screenshots/motion/', import.meta.url).pathname;
 const TMP = join(OUT, '.frames');
 const FPS = 30;
@@ -168,5 +170,6 @@ for (const scheme of ['light', 'dark']) {
   renameSync(await v.path(), join(OUT, `${scheme}-realtime.webm`));
 }
 await browser.close();
+FIXTURE?.stop();
 rmSync(TMP, { recursive: true, force: true });
 console.log('wrote', readdirSync(OUT).filter((f) => !f.startsWith('.')).length, 'files to', OUT);

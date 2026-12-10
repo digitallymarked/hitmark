@@ -2,7 +2,7 @@
 //
 //   node scripts/record-clear-fixed.mjs        (needs dist/ built: npm run build)
 //
-// Serves a TEMPORARY COPY of demo/index.html on 127.0.0.1:4995 (demo/index.html is never touched).
+// Serves a TEMPORARY COPY of the frozen fixture tests/fixtures/demo/index.html on 127.0.0.1:4995 (demo/index.html is never touched).
 // Round 1: three text edits + one area over the Amount column, Copy for chat. Then the temp source
 // file is edited on disk the way an LLM would apply the feedback (2 of the 3 text edits, and the
 // Amount column), the page reloads, and the prompt appears: Review, Resolve all, Complete round.
@@ -37,14 +37,14 @@ const ff = (...args) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...a
 // ---------------------------------------------------------------- temp demo + server
 const TMP = mkdtempSync(join(process.env.TMPDIR || tmpdir(), 'hitmark-demo-'));
 const SRC = join(TMP, 'index.html');
-const ORIGINAL = readFileSync(join(ROOT, 'demo/index.html'), 'utf8');
+const ORIGINAL = readFileSync(join(ROOT, 'tests/fixtures/demo/index.html'), 'utf8');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, ORIGIN).pathname;
   let file = null;
   if (u === '/demo/' || u === '/demo/index.html') file = SRC;
   else if (u === '/hitmark.js') file = join(ROOT, 'dist/hitmark.js');
-  else if (u.startsWith('/demo/assets/')) file = join(ROOT, u.slice(1));
+  else if (u.startsWith('/demo/assets/')) file = join(ROOT, 'tests/fixtures', u.slice(1));
   if (!file || !existsSync(file)) return res.writeHead(404).end('not found');
   res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' }).end(readFileSync(file));
 });
@@ -338,5 +338,5 @@ try {
   server.close();
   rmSync(TMP, { recursive: true, force: true });
 }
-console.log('demo/index.html untouched:', readFileSync(join(ROOT, 'demo/index.html'), 'utf8') === ORIGINAL);
+console.log('fixture index.html untouched:', readFileSync(join(ROOT, 'tests/fixtures/demo/index.html'), 'utf8') === ORIGINAL);
 console.log('wrote', readdirSync(OUT).filter((f) => f.startsWith('clear-fixed')).join(', '));
