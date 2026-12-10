@@ -249,19 +249,30 @@ test('attachments are all references (no role chip); attachments stored as captu
   expect(json.annotations[0].attachments.some((a) => 'role' in a)).toBe(false);
   expect('screenshot' in json).toBe(false);
 
-  await test.step('Copy for chat carries all four files; clearing the round frees the old blobs too', async () => {
+  await test.step('Copy for chat carries all four files; Clear keeps the blobs for undo, leaving the page frees them', async () => {
     await page.evaluate(() => (window.__hitmark.instance.companionUrl = 'http://127.0.0.1:9'));
     await page.evaluate(() => window.__hitmark.copy('chat'));
     const clip = await clipboard(page);
     expect(clip['text/plain']).toContain('`attachments/01-d.webm`');
     expect((clip['text/html'].match(/<img src="data:image\/(png|jpeg);base64,/g) || []).length).toBe(3);
-    await page.evaluate(() => window.__hitmark.instance.clearBatch());
-    await page.evaluate(() => window.__hitmark.instance.hideToast());
-    await expect.poll(() => page.evaluate(async () => {
+    const blobKeys = () => page.evaluate(async () => {
       const r = indexedDB.open('hitmark');
       await new Promise((res) => (r.onsuccess = res));
-      return new Promise((res) => (r.result.transaction('blobs').objectStore('blobs').getAllKeys().onsuccess = (e) => res(e.target.result.length)));
-    })).toBe(0);
+      return new Promise((res) => (r.result.transaction('blobs').objectStore('blobs').getAllKeys().onsuccess = (e) => res(e.target.result.sort())));
+    });
+    await page.evaluate(() => window.__hitmark.instance.clearBatch());
+    await page.evaluate(() => window.__hitmark.instance.hideToast());
+    // The legacy batch screenshot is unreachable and goes now; the note's four files wait for a possible undo.
+    await expect.poll(async () => (await blobKeys()).length).toBe(4);
+    expect(await blobKeys()).toEqual(expect.arrayContaining(['oldcap', 'oldclip']));
+    await page.evaluate(() => window.__hitmark.instance.undo());
+    await expect(ui(page, '.pin')).toHaveCount(1);
+    await ui(page, '.pin').filter({ hasText: /^1$/ }).click();
+    await waitThumbs(page, 4);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.__hitmark.instance.clearBatch());
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    await expect.poll(async () => (await blobKeys()).length).toBe(0);
   });
   expect(errors).toEqual([]);
   await context.close();

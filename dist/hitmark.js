@@ -657,8 +657,23 @@ kbd {
     }
   }
   var clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  var isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  var platform = typeof navigator === "undefined" ? "" : navigator.userAgentData && navigator.userAgentData.platform || navigator.platform || navigator.userAgent || "";
+  var isMac = /mac|iphone|ipad|ios/i.test(platform);
   var modKey = isMac ? "\u2318" : "Ctrl";
+  var undoKeys = isMac ? "\u2318Z" : "Ctrl+Z";
+  var redoKeys = isMac ? "\u21E7\u2318Z" : "Ctrl+Y";
+  function isUndoKey(e) {
+    if (e.altKey) return null;
+    const k = (e.key || "").toLowerCase();
+    if (isMac) {
+      if (!e.metaKey || e.ctrlKey || k !== "z") return null;
+      return e.shiftKey ? "redo" : "undo";
+    }
+    if (!e.ctrlKey || e.metaKey) return null;
+    if (k === "z") return e.shiftKey ? "redo" : "undo";
+    if (k === "y" && !e.shiftKey) return "redo";
+    return null;
+  }
   function prefersReducedMotion() {
     return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
@@ -2002,6 +2017,10 @@ kbd {
   };
   var fmtTime = (t) => new Date(t).toLocaleString(void 0, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   var plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  var UNDO_CAP = 50;
+  var cloneAnn = (a) => JSON.parse(JSON.stringify(a, (k, v) => k.startsWith("_") || k === "draft" ? void 0 : v));
+  var attIds = (a) => (a?.attachments || []).map((x) => x.id);
+  var ROUND_META = ["copiedAt", "copies", "fixDismissed"];
   var Hitmark = class {
     constructor({ companion } = {}) {
       this.companionUrl = companion;
@@ -2018,6 +2037,9 @@ kbd {
       this.urls = /* @__PURE__ */ new Map();
       this.raf = 0;
       this.lastTipAt = 0;
+      this.undoStack = [];
+      this.redoStack = [];
+      this.orphans = /* @__PURE__ */ new Set();
       this.build();
       this.bind();
       this.placeToolbar();
@@ -2061,13 +2083,13 @@ kbd {
       this.popDrop = h("div", { class: "drop" }, this.popNote);
       this.popThumbs = h("div", { class: "thumbs", "aria-label": "Attachments" });
       this.actAttach = h("button", { class: "act", type: "button", title: "Attach images, videos or files (max 50 MB each)" }, icon("clip"), "Attach");
-      this.popDelete = h("button", { class: "btn danger", type: "button" }, icon("trash"), "Delete");
-      this.popRevert = h("button", { class: "btn", type: "button", title: "Put the original text back and drop this edit (undo available)" }, icon("undo"), "Revert");
+      this.popDelete = h("button", { class: "btn danger", type: "button", title: `Delete note (undo: ${undoKeys})` }, icon("trash"), "Delete");
+      this.popRevert = h("button", { class: "btn", type: "button", title: `Put the original text back and drop this edit (undo: ${undoKeys})` }, icon("undo"), "Revert");
       this.popDiff = h("div", { class: "pdiff", "aria-label": "Text change" });
       this.revLabel = h("span", { class: "rev-l" });
       this.revNot = h("button", { class: "btn", type: "button", title: "Keep this note open; clear the flag" }, "Not fixed");
       this.popReview = h("div", { class: "rev", role: "group", "aria-label": "Review fixed notes" }, h("i", { class: "rev-dot", "aria-hidden": "true" }), this.revLabel, h("span", { class: "grow" }), this.revNot);
-      this.popResolve = h("button", { class: "btn", type: "button", title: "Mark as done (R on a focused pin)" }, icon("check"), "Resolve");
+      this.popResolve = h("button", { class: "btn", type: "button", title: `Mark as done (R on a focused pin; undo: ${undoKeys})` }, icon("check"), "Resolve");
       this.popSave = h("button", { class: "btn primary", type: "button" }, "Save", h("kbd", null, `${modKey}\u21B5`));
       this.pop = h(
         "div",
@@ -2091,7 +2113,7 @@ kbd {
       this.tabHist = h("button", { type: "button", role: "tab", "aria-selected": "false" }, icon("history"), "History");
       this.lBody = h("div", { class: "panel-body" });
       this.lFootInfo = h("span", { class: "grow", style: { fontSize: "12px", color: "var(--fg3)", paddingLeft: "4px" } });
-      this.lClear = h("button", { class: "ib danger", type: "button", "aria-label": "Clear round", title: "Clear round (undo available)" }, icon("trash"));
+      this.lClear = h("button", { class: "ib danger", type: "button", "aria-label": "Clear round", title: `Clear round (undo: ${undoKeys})` }, icon("trash"));
       this.lComplete = h("button", { class: "btn primary", type: "button", title: "Archive this round to History and start the next one" }, icon("check"), "Complete round");
       this.list = h(
         "div",
@@ -2192,6 +2214,7 @@ kbd {
       for (const ev of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "auxclick", "dblclick"]) on(window, ev, (e) => this.fenceEdit(e), true);
       for (const ev of ["keyup", "keypress", "beforeinput", "input"]) on(window, ev, (e) => this.editing && e.composedPath().includes(this.editing.target) && e.stopPropagation(), true);
       on(window, "pointerdown", (e) => this.onOutside(e), true);
+      on(window, "pagehide", () => this.gcBlobs(true));
       this.mo = new MutationObserver(() => {
         this.schedule();
         clearTimeout(this.checkT);
@@ -2718,6 +2741,15 @@ kbd {
       if (this.ui.collapsed) return;
       if (isEditableEvent(e)) return;
       const stop = () => (e.preventDefault(), e.stopPropagation());
+      const ur = isUndoKey(e);
+      if (ur) {
+        const f = document.activeElement;
+        if (f && f !== document.body && f !== document.documentElement && f !== this.host) return;
+        stop();
+        if (ur === "undo") this.undo();
+        else this.redo();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === "KeyC") {
         stop();
         this.runTarget(getTarget(this.ui.target));
@@ -2849,6 +2881,7 @@ kbd {
         delete ann.draft;
         ann.fp = this.fingerprint(ann);
         this.batch.annotations.push(ann);
+        this.record(`Add note ${this.batch.annotations.length}`, [{ id: ann.id, index: this.batch.annotations.length - 1, state: null }]);
       }
       this.persist();
       this.schedule();
@@ -2877,24 +2910,27 @@ kbd {
       return this.lastSave;
     }
     deleteAnn(ann) {
-      const snapshot = this.snapshot();
       if (this.active?.ann === ann) this.closeActive(false, true);
       const wasDraft = ann.draft;
+      const ids = attIds(ann);
+      if (wasDraft) return void deleteBlobs(ids);
+      const i = this.batch.annotations.indexOf(ann);
+      if (i < 0) return;
+      const entry = this.record(`Delete note ${i + 1}`, [this.stateOf(ann)]);
       this.batch.annotations = this.batch.annotations.filter((a) => a !== ann);
       this.persist();
       this.schedule();
-      const ids = (ann.attachments || []).map((a) => a.id);
       this.unapplyEdit(ann);
-      if (wasDraft) return void deleteBlobs(ids);
-      this.showToast({ msg: "Note deleted", undo: () => this.restore(snapshot), onExpire: () => deleteBlobs(ids) });
+      this.releaseBlobs(ids);
+      this.showToast({ msg: "Note deleted", undo: () => this.undoEntry(entry) });
     }
     clearBatch() {
       const b = this.batch;
       if (!b.annotations.length) return this.showToast({ msg: "Nothing to clear" });
-      const snapshot = this.snapshot();
+      this.closeActive(true, true);
+      const entry = this.record("Clear round", b.annotations.map((a) => this.stateOf(a)), { meta: true });
       const ids = blobIds(b);
       const n = b.annotations.length;
-      this.closeActive(true, true);
       this.togglePanel(null);
       if (this.editing) this.cancelEdit();
       for (const a of b.annotations) this.unapplyEdit(a);
@@ -2902,22 +2938,101 @@ kbd {
       this.persist();
       this.flush();
       this.schedule();
-      this.showToast({ msg: `Cleared ${plural(n, "note")}`, undo: () => this.restore(snapshot), onExpire: () => deleteBlobs(ids) });
+      this.releaseBlobs(ids);
+      this.showToast({ msg: `Cleared ${plural(n, "note")}`, undo: () => this.undoEntry(entry) });
     }
     snapshot() {
       return JSON.parse(JSON.stringify(this.batch, (k, v) => k.startsWith("_") || k === "draft" ? void 0 : v));
     }
-    restore(snapshot) {
-      const live = new Map(this.batch.annotations.map((a) => [a.id, a]));
-      for (const a of snapshot.annotations) {
-        const o = live.get(a.id);
-        if (o?._applied) a._applied = true, a._node = o._node;
+    // ================================================================ Undo / redo
+    // An entry lists the annotations an action touched as they were before it: { id, index, state }
+    // (state null = the note did not exist). Undo swaps those states back in and keeps the current
+    // ones for redo, so other notes (and later copies) are left alone.
+    stateOf(ann) {
+      return { id: ann.id, index: this.batch.annotations.indexOf(ann), state: cloneAnn(ann) };
+    }
+    roundMeta() {
+      return Object.fromEntries(ROUND_META.map((k) => [k, this.batch[k] === void 0 ? null : JSON.parse(JSON.stringify(this.batch[k]))]));
+    }
+    record(label, items, { meta } = {}) {
+      const entry = { label, items, meta: meta ? this.roundMeta() : null };
+      this.undoStack.push(entry);
+      if (this.undoStack.length > UNDO_CAP) this.undoStack.shift();
+      this.redoStack = [];
+      this.gcBlobs();
+      return entry;
+    }
+    resetHistory() {
+      this.undoStack = [];
+      this.redoStack = [];
+      this.gcBlobs();
+    }
+    // Swap the entry's states in; returns the states they replaced (the inverse entry).
+    applyStates(entry) {
+      const anns = this.batch.annotations;
+      const inverse = {
+        label: entry.label,
+        items: entry.items.map((it) => {
+          const cur = anns.find((a) => a.id === it.id);
+          return cur ? { id: it.id, index: anns.indexOf(cur), state: cloneAnn(cur) } : { id: it.id, index: it.index, state: null };
+        }),
+        meta: entry.meta ? this.roundMeta() : null
+      };
+      const ids = new Set(entry.items.map((it) => it.id));
+      for (const a of anns) if (ids.has(a.id)) this.unapplyEdit(a);
+      const next = anns.filter((a) => !ids.has(a.id));
+      for (const it of entry.items.filter((x) => x.state).sort((a, b) => a.index - b.index)) {
+        const a = JSON.parse(JSON.stringify(it.state));
+        next.splice(clamp(it.index, 0, next.length), 0, a);
+        a.fp ||= this.fingerprint(a);
       }
-      this.batch = snapshot;
+      this.batch.annotations = next;
+      if (entry.meta) for (const k of ROUND_META) entry.meta[k] == null ? delete this.batch[k] : this.batch[k] = entry.meta[k];
       this.applyEdits();
       this.persist();
       this.flush();
       this.schedule();
+      return inverse;
+    }
+    // Leave a text edit, and the popover when its note is about to be swapped. Closing may itself
+    // record a step (an edited note); that step is then the one undone.
+    settleForHistory(entry) {
+      if (this.editing) this.cancelEdit();
+      if (entry && this.active && entry.items.some((it) => it.id === this.active.ann.id)) this.closeActive(true, true);
+    }
+    undo() {
+      this.settleForHistory(this.undoStack[this.undoStack.length - 1]);
+      const entry = this.undoStack.pop();
+      if (!entry) return this.showToast({ msg: "Nothing to undo" });
+      this.redoStack.push(this.applyStates(entry));
+      this.showToast({ msg: `Undid: ${entry.label}`, detail: `${redoKeys} to redo` });
+      this.announce(`Undid: ${entry.label}`);
+    }
+    redo() {
+      this.settleForHistory(this.redoStack[this.redoStack.length - 1]);
+      const entry = this.redoStack.pop();
+      if (!entry) return this.showToast({ msg: "Nothing to redo" });
+      this.undoStack.push(this.applyStates(entry));
+      this.showToast({ msg: `Redid: ${entry.label}`, detail: `${undoKeys} to undo` });
+      this.announce(`Redid: ${entry.label}`);
+    }
+    // A toast's Undo button undoes its own action, and only while it is still the latest one.
+    undoEntry(entry) {
+      if (this.undoStack[this.undoStack.length - 1] === entry) this.undo();
+    }
+    // Blobs leave IndexedDB only when nothing can bring their note back: not the round, not History,
+    // not an undo/redo entry (on pagehide the history is gone, so only the round and History count).
+    releaseBlobs(ids) {
+      for (const id of ids) this.orphans.add(id);
+      this.gcBlobs();
+    }
+    gcBlobs(final = false) {
+      if (!this.orphans.size) return;
+      const keep = /* @__PURE__ */ new Set([...blobIds(this.batch), ...this.history.flatMap(blobIds), ...attIds(this.active?.ann)]);
+      if (!final) for (const e of [...this.undoStack, ...this.redoStack]) for (const it of e.items) for (const id of attIds(it.state)) keep.add(id);
+      const free = [...this.orphans].filter((id) => !keep.has(id));
+      for (const id of free) this.orphans.delete(id);
+      if (free.length) deleteBlobs(free);
     }
     // ================================================================ Rounds: fingerprints, resolve, complete
     // The element an annotation is anchored to (point target, area container, picked element).
@@ -2973,8 +3088,11 @@ kbd {
         this.schedule();
       }
     }
-    resolveAnn(ann, { silent } = {}) {
+    resolveAnn(ann, { silent, entry } = {}) {
       if (!ann || ann.draft || ann.resolved) return;
+      const i0 = this.batch.annotations.indexOf(ann);
+      if (entry) entry.items.push(this.stateOf(ann));
+      else entry = this.record(`Resolve note ${i0 + 1}`, [this.stateOf(ann)]);
       ann._leaving = true;
       if (this.active?.ann === ann) this.closeActive(true, true);
       const i = this.batch.annotations.indexOf(ann);
@@ -2983,6 +3101,7 @@ kbd {
       this.schedule();
       const done = () => {
         delete ann._leaving;
+        if (!this.batch.annotations.includes(ann)) return;
         ann.resolved = Date.now();
         delete ann.changed;
         this.persist();
@@ -2994,9 +3113,10 @@ kbd {
       if (prefersReducedMotion()) done();
       else setTimeout(done, 190);
       this.announce(`Note ${i + 1} resolved`);
-      if (!silent) this.showToast({ msg: `Resolved note ${i + 1}`, undo: () => this.unresolveAnn(ann) });
+      if (!silent) this.showToast({ msg: `Resolved note ${i + 1}`, undo: () => this.undoEntry(entry) });
     }
     unresolveAnn(ann) {
+      if (ann.resolved) this.record(`Reopen note ${this.batch.annotations.indexOf(ann) + 1}`, [this.stateOf(ann)]);
       delete ann.resolved;
       delete ann._leaving;
       ann.fp = this.fingerprint(ann);
@@ -3050,6 +3170,7 @@ kbd {
         if (o?._applied) a._applied = true, a._node = o._node;
       }
       this.batch = next;
+      this.resetHistory();
       for (const a of next.annotations) a.fp = this.fingerprint(a);
       this.persist();
       await this.flush();
@@ -3167,8 +3288,9 @@ kbd {
       if (fx === "review") return this.startReview(st.pending);
       if (fx === "resolve") {
         const list = st.fixed.slice();
-        for (const a of list) this.resolveAnn(a, { silent: true });
-        this.showToast({ msg: `Resolved ${plural(list.length, "fixed note")}`, undo: () => list.forEach((a) => this.unresolveAnn(a)) });
+        const entry = this.record(`Resolve ${plural(list.length, "fixed note")}`, []);
+        for (const a of list) this.resolveAnn(a, { silent: true, entry });
+        this.showToast({ msg: `Resolved ${plural(list.length, "fixed note")}`, undo: () => this.undoEntry(entry) });
       }
     }
     // Review: step through the flagged notes by number; each opens at its pin with Resolve / Not fixed.
@@ -3395,7 +3517,7 @@ kbd {
             onCopy: () => this.copyAttachment(att),
             onRemove: () => {
               ann.attachments = ann.attachments.filter((a) => a !== att);
-              deleteBlobs([att.id]);
+              this.releaseBlobs([att.id]);
               this.renderThumbs(ann);
               this.changed(ann);
               this.placePop();
@@ -3631,13 +3753,14 @@ kbd {
         return;
       }
       let ann = ed.ann;
+      const prior = ann && this.batch.annotations.includes(ann) ? this.stateOf(ann) : null;
       if (ann) {
         const e = ann.edit;
         if (raw === e.nodeBefore || norm(raw) === norm(e.nodeBefore)) {
           if (!field) ed.node.data = e.nodeBefore;
           ann._applied = true;
           ann._node = field ? ed.field : ed.node;
-          return this.revertEdit(ann, { msg: "Back to the original text \xB7 edit removed" });
+          return this.revertEdit(ann, { msg: "Back to the original text \xB7 edit removed", before: prior });
         }
         e.nodeAfter = raw;
         e.after = norm(field ? raw : ed.el.textContent);
@@ -3669,6 +3792,8 @@ kbd {
         };
         this.batch.annotations.push(ann);
       }
+      const num = this.batch.annotations.indexOf(ann) + 1;
+      this.record(prior ? `Edit text ${num}` : `Add text edit ${num}`, [prior || { id: ann.id, index: num - 1, state: null }]);
       if (!field) ann.edit.occurrences = this.occurrencesOf(ann, ed.node);
       ann._applied = true;
       ann._node = field ? ed.field : ed.node;
@@ -3773,15 +3898,16 @@ kbd {
       a._applied = false;
       a._node = null;
     }
-    revertEdit(ann, { msg } = {}) {
-      const snapshot = this.snapshot();
+    revertEdit(ann, { msg, before } = {}) {
       if (this.active?.ann === ann) this.closeActive(false, true);
+      const n = this.batch.annotations.indexOf(ann) + 1;
+      const entry = this.record(`Revert text edit ${n}`, [before || this.stateOf(ann)]);
       this.unapplyEdit(ann);
       this.batch.annotations = this.batch.annotations.filter((a) => a !== ann);
       this.persist();
       this.flush();
       this.schedule();
-      this.showToast({ msg: msg || "Text reverted \xB7 edit removed", undo: () => this.restore(snapshot) });
+      this.showToast({ msg: msg || "Text reverted \xB7 edit removed", undo: () => this.undoEntry(entry) });
     }
     // Viewport rect of the edited text (its line boxes), falling back to the element.
     editRect(ann) {
@@ -3842,7 +3968,7 @@ kbd {
     openPop(ann) {
       if (this.active && this.active.ann !== ann) this.closeActive(true, true);
       this.togglePanel(null);
-      this.active = { ann };
+      this.active = { ann, before: ann.draft || !this.batch.annotations.includes(ann) ? null : this.stateOf(ann) };
       const idx = this.batch.annotations.indexOf(ann);
       this.popNum.textContent = String(idx >= 0 ? idx + 1 : this.batch.annotations.length + 1);
       const t = ann.targets[0];
@@ -3932,6 +4058,9 @@ kbd {
       if (this.pop.contains(this.shadow.activeElement)) this.shadow.activeElement.blur();
       this.active = null;
       const empty = !ann.note.trim() && !ann.attachments.length && ann.kind !== "text";
+      const b = a.before;
+      const edited = b && this.batch.annotations.includes(ann) && (b.state.note !== ann.note || JSON.stringify(attIds(b.state)) !== JSON.stringify(attIds(ann)));
+      if (edited) this.record(`${!ann.draft && empty && save ? "Delete" : "Edit"} note ${b.index + 1}`, [b]);
       if (ann.draft && !empty && save) this.changed(ann);
       else if (!ann.draft && empty && save) this.batch.annotations = this.batch.annotations.filter((x) => x !== ann);
       this.selection = [];
@@ -4076,8 +4205,7 @@ kbd {
             e.stopPropagation();
             this.history = this.history.filter((x) => x !== hb);
             await deleteBatch(hb.id);
-            const inUse = /* @__PURE__ */ new Set([...blobIds(this.batch), ...this.history.flatMap(blobIds)]);
-            deleteBlobs(blobIds(hb).filter((id) => !inUse.has(id)));
+            this.releaseBlobs(blobIds(hb));
             this.renderList();
           });
           return h(
@@ -4531,8 +4659,8 @@ kbd {
       if (ok) kids.push(icon("check"));
       if (error) kids.push(icon("close"));
       kids.push(h("span", { class: "msg" }, msg, detail ? h("small", null, detail) : null));
-      const addBtn = (label, ic, fn) => {
-        const b = h("button", { class: "btn", type: "button" }, ic ? icon(ic) : null, label);
+      const addBtn = (label, ic, fn, keys2) => {
+        const b = h("button", { class: "btn", type: "button", title: keys2 ? `${label} (${keys2})` : null }, ic ? icon(ic) : null, label, keys2 ? h("kbd", null, keys2) : null);
         b.addEventListener("click", () => {
           this.pendingExpire = null;
           fn();
@@ -4540,7 +4668,7 @@ kbd {
         });
         kids.push(b);
       };
-      if (undo) addBtn(undoLabel || "Undo", "undo", undo);
+      if (undo) addBtn(undoLabel || "Undo", "undo", undo, undoKeys);
       if (action) addBtn(action.label, null, action.fn);
       for (const a of actions || []) addBtn(a.label, null, a.fn);
       this.toast.replaceChildren(...kids);

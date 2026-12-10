@@ -27,8 +27,26 @@ function append(el, children) {
 
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const platform = typeof navigator === 'undefined' ? '' : (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '';
+export const isMac = /mac|iphone|ipad|ios/i.test(platform);
 export const modKey = isMac ? '⌘' : 'Ctrl';
+export const undoKeys = isMac ? '⌘Z' : 'Ctrl+Z';
+export const redoKeys = isMac ? '⇧⌘Z' : 'Ctrl+Y';
+
+// 'undo' / 'redo' / null for the platform's shortcut. macOS: ⌘Z, ⇧⌘Z (Ctrl+Z is not undo there).
+// Windows / Linux: Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z.
+export function isUndoKey(e) {
+  if (e.altKey) return null;
+  const k = (e.key || '').toLowerCase();
+  if (isMac) {
+    if (!e.metaKey || e.ctrlKey || k !== 'z') return null;
+    return e.shiftKey ? 'redo' : 'undo';
+  }
+  if (!e.ctrlKey || e.metaKey) return null;
+  if (k === 'z') return e.shiftKey ? 'redo' : 'undo';
+  if (k === 'y' && !e.shiftKey) return 'redo';
+  return null;
+}
 
 export function prefersReducedMotion() {
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
