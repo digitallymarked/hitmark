@@ -565,6 +565,7 @@ kbd {
 .mi:focus-visible, .mi:hover { background: var(--row-hover); }
 .mi:focus-visible { box-shadow: inset 0 0 0 2px var(--ring-color); }
 .mi[disabled] { opacity: 0.45; }
+.menu-sep { height: 1px; margin: 4px 4px; background: var(--line); }
 /* Theme override at the foot of the Copy menu: Auto (inverse of the page) \xB7 Light \xB7 Dark. */
 .theme-row { display: flex; align-items: center; gap: 8px; margin: 4px -4px 0; padding: 6px 6px 2px 12px; border-top: 1px solid var(--line); }
 .theme-l { flex: 1; font-size: 11px; line-height: 14px; color: var(--fg3); }
@@ -580,6 +581,12 @@ kbd {
 .tag[data-tone="changed"]::before { content: ""; width: 6px; height: 6px; border-radius: 9px; background: var(--hm-changed); }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .sec { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 10px 4px 4px; display: flex; align-items: center; gap: 6px; }
+/* Route sections in the list: the route in mono, its open-note count, the current one marked. */
+.sec.route { color: var(--fg2); }
+.sec.route .rt { font-family: var(--mono); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sec.route .rc { font-variant-numeric: tabular-nums; color: var(--fg3); }
+.sec.route .rh { margin-left: auto; height: 16px; padding: 0 6px; border-radius: 5px; font-size: 10px; line-height: 16px; font-weight: 500; background: var(--row-on); color: var(--fg); }
+.sec.route[data-current] .rt { color: var(--fg); }
 .irow { display: flex; align-items: flex-start; gap: 4px; }
 .irow > .item { flex: 1; min-width: 0; }
 .irow > .ib { margin-top: 6px; flex: none; }
@@ -1356,12 +1363,22 @@ kbd {
     if (meta.route) head.push(["Route: ", { code: meta.route }]);
     if (meta.title) head.push([`Title: ${meta.title}`]);
     if (meta.viewport) head.push([`Viewport: ${meta.viewport.width}\xD7${meta.viewport.height} @${meta.viewport.dpr}x, ${meta.colorScheme || "light"} scheme, scrolled to y=${meta.scroll ? meta.scroll.y : 0}`]);
+    const routes = [];
+    for (const a of batch.annotations) if (a.route && !routes.includes(a.route)) routes.push(a.route);
+    const grouped = routes.length > 1;
+    if (grouped) {
+      const count = (r) => batch.annotations.filter((a) => a.route === r).length;
+      head.push(["Routes covered: ", ...routes.flatMap((r, i) => [i ? " \xB7 " : "", { code: r }, ` (${count(r)} note${count(r) === 1 ? "" : "s"})`])]);
+    } else if (batch.routeOnly && routes[0]) head.push(["Only the notes on ", { code: routes[0] }, " (This route only); other routes were left out"]);
     if (batch.round) head.push([`Round: ${batch.round}${batch.scope === "new" ? " \xB7 only notes added since the last copy (earlier notes were sent before)" : ""}`]);
     head.push([`Annotations: ${batch.annotations.length} \xB7 Attachments: ${nAtt}`]);
     B.push({ ul: head });
     if (attachmentsMissing && nAtt)
       B.push({ p: [{ b: "Attachments not included:" }, ` this plain-text copy only names the ${nAtt === 1 ? "file" : "files"} below (relative paths); the ${nAtt === 1 ? "image is" : "images are"} not attached. Ask for them, or re-send with the companion running, or use Export .zip.`] });
-    batch.annotations.forEach((a, i) => {
+    const order = grouped ? routes.flatMap((r) => batch.annotations.filter((a) => a.route === r)) : batch.annotations;
+    order.forEach((a) => {
+      const i = batch.annotations.indexOf(a);
+      if (grouped && a === order.find((x) => x.route === a.route)) B.push({ h: 2, text: a.route });
       B.push({ h: 2, text: `${a.number || i + 1}. ${title(a)}` });
       const note = (a.note || "").trim();
       if (a.kind === "text") return textEditBlocks(B, a, note, { pathFor, names, inlineImages, n: a.number || i + 1 });
@@ -1538,6 +1555,7 @@ kbd {
         annotations: batch.annotations.map((a, i) => ({
           number: a.number || i + 1,
           kind: a.kind,
+          route: a.route,
           note: a.note || "",
           point: a.point,
           area: a.area,
@@ -1567,8 +1585,9 @@ kbd {
   var DB_NAME = "hitmark";
   var DB_VERSION = 1;
   var NS = "hitmark:v2";
-  var pageKey = () => `${location.origin}${location.pathname}${location.search}`;
+  var pageKey = () => location.origin;
   var draftId = () => `draft:${pageKey()}`;
+  var routeKey = (loc = location) => loc.pathname + loc.search + (/^#!?\//.test(loc.hash) ? loc.hash : "");
   var LEGACY_DB = "dial-notes";
   var LEGACY_NS = "dial-notes:v2";
   var MIGRATED_KEY = `${NS}:migrated`;
@@ -1692,6 +1711,57 @@ kbd {
   var putBatch = (batch) => run("batches", "readwrite", (s) => s.put(strip(batch)));
   var getBatch = (id) => run("batches", "readonly", (s) => s.get(id));
   var deleteBatch = (id) => run("batches", "readwrite", (s) => s.delete(id));
+  function mergeRouteDrafts(site, drafts, origin = location.origin) {
+    const routeOf = (b) => (b.pageKey || "").slice(origin.length) || "/";
+    const ordered = drafts.slice().sort((a, b) => (a.created || 0) - (b.created || 0));
+    const items = [];
+    ordered.forEach(
+      (d, k) => d.annotations.forEach((a, i) => {
+        a.route ||= routeOf(d);
+        items.push({ a, d, i, t: a.created || 0, k });
+      })
+    );
+    items.sort((x, y) => x.t - y.t || x.k - y.k || x.i - y.i);
+    const base = site ? site.annotations.slice() : [];
+    const merged = site ? { ...site } : { id: `draft:${origin}`, pageKey: origin, status: "draft", created: Math.min(...ordered.map((d) => d.created || Date.now())), annotations: [] };
+    merged.annotations = base.concat(items.map((x) => x.a));
+    const num = new Map(merged.annotations.map((a, i) => [a, i + 1]));
+    merged.round = Math.max(site?.round || 0, ...ordered.map((d) => d.round || 0)) || 1;
+    const copies = [...site?.copies || [], ...ordered.flatMap((d) => d.copies || [])].sort((a, b) => (a.at || 0) - (b.at || 0));
+    if (copies.length) merged.copies = copies;
+    const copiedAt = Math.max(site?.copiedAt || 0, ...ordered.map((d) => d.copiedAt || 0));
+    if (copiedAt) merged.copiedAt = copiedAt;
+    delete merged.fixDismissed;
+    merged.migrated = [...site?.migrated || [], ...ordered.map((d) => ({ from: d.id, route: routeOf(d), at: Date.now(), map: Object.fromEntries(d.annotations.map((a, i) => [i + 1, num.get(a)])) }))];
+    return merged;
+  }
+  async function migrateRoutes(origin = location.origin) {
+    const all = await run("batches", "readonly", (s) => s.getAll()) || [];
+    const mine = (b) => typeof b.pageKey === "string" && b.pageKey.startsWith(origin + "/");
+    const drafts = all.filter((b) => b.status === "draft" && mine(b) && b.id !== `draft:${origin}`);
+    const hist = all.filter((b) => b.status !== "draft" && mine(b));
+    if (!drafts.length && !hist.length) return false;
+    const site = all.find((b) => b.id === `draft:${origin}`) || null;
+    const merged = drafts.length ? mergeRouteDrafts(site, drafts, origin) : null;
+    for (const b of hist) {
+      const route = b.pageKey.slice(origin.length) || "/";
+      for (const a of b.annotations || []) a.route ||= route;
+      b.route = route;
+      b.pageKey = origin;
+    }
+    const d = await db();
+    await new Promise((resolve2, reject) => {
+      const tx = d.transaction("batches", "readwrite");
+      const s = tx.objectStore("batches");
+      if (merged) s.put(strip(merged));
+      for (const b of drafts) s.delete(b.id);
+      for (const b of hist) s.put(b);
+      tx.oncomplete = resolve2;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    return true;
+  }
   async function listHistory() {
     const all = await run("batches", "readonly", (s) => s.index("pageKey").getAll(pageKey())) || [];
     return all.filter((b) => b.status !== "draft").sort((a, b) => (b.completedAt || b.copiedAt || 0) - (a.completedAt || a.copiedAt || 0));
@@ -1702,7 +1772,7 @@ kbd {
     for (const id of ids) s.delete(id);
   });
   function loadUI() {
-    const base = { corner: "br", collapsed: false, target: "chat", theme: "auto", hidden: false, marksHidden: false };
+    const base = { corner: "br", collapsed: false, target: "chat", theme: "auto", hidden: false, marksHidden: false, routeOnly: false };
     try {
       const { capturePins, ...saved } = JSON.parse(legacyGet(localStorage, "ui") || "{}");
       return { ...base, ...saved };
@@ -2166,12 +2236,14 @@ kbd {
   var cloneAnn = (a) => JSON.parse(JSON.stringify(a, (k, v) => k.startsWith("_") || k === "draft" ? void 0 : v));
   var attIds = (a) => (a?.attachments || []).map((x) => x.id);
   var ROUND_META = ["copiedAt", "copies", "fixDismissed"];
+  var OPEN_KEY = "hitmark:v2:open";
   var Hitmark = class {
     constructor({ companion } = {}) {
       this.companionUrl = companion;
       this.ui = loadUI();
       if (!getTarget(this.ui.target)) this.ui.target = "chat";
       this.batch = newDraft();
+      this.route = routeKey();
       this.history = [];
       this.mode = null;
       this.selection = [];
@@ -2192,6 +2264,7 @@ kbd {
     }
     async load() {
       try {
+        await migrateRoutes().catch((e) => console.warn("[hitmark] could not merge per-route rounds", e));
         const saved = await getBatch(draftId());
         this.history = await listHistory();
         if (saved) this.batch = saved;
@@ -2203,6 +2276,113 @@ kbd {
       this.applyEdits();
       this.schedule();
       requestAnimationFrame(() => this.checkTargets());
+      let pending = null;
+      try {
+        pending = sessionStorage.getItem(OPEN_KEY);
+        sessionStorage.removeItem(OPEN_KEY);
+      } catch {
+      }
+      const ann = pending && this.batch.annotations.find((a) => a.id === pending);
+      if (ann && this.isHere(ann)) setTimeout(() => this.focusAnn(ann), 0);
+    }
+    // ================================================================ Routes
+    // One round per site; each note belongs to the route it was made on (path + query). Only this
+    // route's notes are drawn, flagged and checked; the count and Copy cover the whole site.
+    isHere(a) {
+      return (a.route || this.route) === this.route;
+    }
+    // Client-side navigation: wrap pushState/replaceState (call through, never change arguments or
+    // return values) and listen to popstate/hashchange. Restored on destroy if nobody re-wrapped them.
+    watchRoutes(on) {
+      const self = this;
+      for (const m of ["pushState", "replaceState"]) {
+        const orig = history[m];
+        if (typeof orig !== "function") continue;
+        const wrapped = function(...args) {
+          const r = orig.apply(this, args);
+          if (!self.navigating) self.historyUsed = true;
+          self.onRouteMaybe();
+          return r;
+        };
+        history[m] = wrapped;
+        this.offs.push(() => history[m] === wrapped && (history[m] = orig));
+      }
+      on(window, "popstate", () => this.onRouteMaybe());
+      on(window, "hashchange", () => this.onRouteMaybe());
+    }
+    onRouteMaybe() {
+      queueMicrotask(() => routeKey() !== this.route && this.routeChanged());
+    }
+    routeChanged() {
+      const from = this.route;
+      if (this.editing) this.commitEdit();
+      this.closeActive(true, true);
+      this.togglePanel(null);
+      if (this.confirmEl.hasAttribute("data-open")) this.closeConfirm();
+      if (this.review) this.endReview?.();
+      this.hideTip();
+      for (const a of this.batch.annotations) {
+        if (a.kind === "text" && a._applied && (a.route || from) === from) this.unapplyEdit(a);
+        delete a._els;
+        delete a._anchor;
+      }
+      this.selection = [];
+      this.hoverEl = null;
+      this.route = routeKey();
+      this.settling = true;
+      this.schedule();
+      const token = this.routeToken = (this.routeToken || 0) + 1;
+      let quiet;
+      const done = () => {
+        if (token !== this.routeToken) return;
+        mo.disconnect();
+        clearTimeout(quiet);
+        clearTimeout(cap);
+        this.settling = false;
+        this.applyEdits();
+        this.checkTargets();
+        this.persist(false);
+        this.schedule();
+        const id = this.pendingOpen;
+        this.pendingOpen = null;
+        const ann = id && this.batch.annotations.find((a) => a.id === id);
+        if (ann && this.isHere(ann)) this.focusAnn(ann);
+      };
+      const mo = new MutationObserver(() => (clearTimeout(quiet), quiet = setTimeout(done, 120)));
+      mo.observe(document.body || document.documentElement, { subtree: true, childList: true, characterData: true });
+      quiet = setTimeout(done, 120);
+      const cap = setTimeout(done, 1e3);
+    }
+    // Open a note from the list. Another route: History API apps get pushState + popstate (no reload);
+    // other sites a full load, after which the note opens.
+    goToNote(ann) {
+      if (this.isHere(ann)) return this.focusAnn(ann);
+      const url = location.origin + ann.route;
+      this.togglePanel(null);
+      if (this.historyUsed) {
+        this.pendingOpen = ann.id;
+        this.navigating = true;
+        try {
+          history.pushState(null, "", url);
+        } finally {
+          this.navigating = false;
+        }
+        dispatchEvent(new PopStateEvent("popstate", { state: null }));
+        return;
+      }
+      try {
+        sessionStorage.setItem(OPEN_KEY, ann.id);
+      } catch {
+      }
+      this.flush();
+      location.assign(url);
+    }
+    dotTip() {
+      if (!this.ui.collapsed) return "Collapse";
+      const open = this.batch.annotations.filter(isOpen);
+      if (!open.length) return "hitmark";
+      const here = open.filter((a) => this.isHere(a)).length;
+      return here === open.length ? "hitmark" : `${here} here \xB7 ${open.length - here} on other routes`;
     }
     // ================================================================ DOM
     build() {
@@ -2424,6 +2604,7 @@ kbd {
       for (const ev of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "auxclick", "dblclick"]) on(window, ev, (e) => this.fenceEdit(e), true);
       for (const ev of ["keyup", "keypress", "beforeinput", "input"]) on(window, ev, (e) => this.editing && e.composedPath().includes(this.editing.target) && e.stopPropagation(), true);
       on(window, "pointerdown", (e) => this.onOutside(e), true);
+      this.watchRoutes(on);
       on(window, "keyup", (e) => this.peek && e.key === "." && this.setPeek(false), true);
       on(window, "blur", () => this.setPeek(false));
       on(window, "pagehide", () => this.gcBlobs(true));
@@ -2832,7 +3013,7 @@ kbd {
       let best = null;
       let size = Infinity;
       for (const a of this.batch.annotations) {
-        if (a.kind !== "area" || a.resolved || a.detached || a._leaving) continue;
+        if (a.kind !== "area" || a.resolved || a.detached || a._leaving || !this.isHere(a)) continue;
         const g = this.geom(a);
         if (!g || x < g.x - 1 || x > g.x + g.w + 1 || y < g.y - 1 || y > g.y + g.h + 1) continue;
         if (g.w * g.h < size) best = a, size = g.w * g.h;
@@ -2894,7 +3075,7 @@ kbd {
     // Build a draft annotation. Coordinates are viewport (clientX/Y) on input.
     draft(kind, o) {
       if (this.ui.marksHidden) this.setMarksHidden(false);
-      const ann = { id: uid(), v: NOTE_VERSION, kind, draft: true, note: "", created: Date.now(), attachments: [], targets: [] };
+      const ann = { id: uid(), v: NOTE_VERSION, kind, route: this.route, draft: true, note: "", created: Date.now(), attachments: [], targets: [] };
       if (kind === "point") {
         const el = this.elementAt(o.x, o.y);
         ann.point = { x: Math.round(o.x + scrollX), y: Math.round(o.y + scrollY), vx: Math.round(o.x), vy: Math.round(o.y) };
@@ -3187,7 +3368,7 @@ kbd {
       this.tools.inert = c;
       this.dot.setAttribute("aria-expanded", String(!c));
       this.dot.setAttribute("aria-label", c ? "Open hitmark" : "Collapse hitmark");
-      this.dot.dataset.tip = c ? "hitmark" : "Collapse";
+      this.dot.dataset.tip = c ? this.dotTip() : "Collapse";
       if (instant) this.instant();
     }
     dropGhost(btn) {
@@ -3249,6 +3430,7 @@ kbd {
       this.updateFixPrompt();
       const state = `Round ${this.batch.round || 1}${this.batch.copiedAt ? " \xB7 copied" : ""}`;
       this.btn.list.dataset.tip = `Notes & history \xB7 ${state}`;
+      this.dot.dataset.tip = this.dotTip();
       this.toolbar.dataset.round = state;
       if (this.panel === "list") this.renderList();
     }
@@ -3409,10 +3591,10 @@ kbd {
     // Never clears anything: flags `changed` (sticky until the note is opened or resolved) and
     // `detached` (target gone; the note moves to the list's Detached section until it comes back).
     checkTargets() {
-      if (!this.batch) return;
+      if (!this.batch || this.settling) return;
       let dirty = false;
       for (const a of this.batch.annotations) {
-        if (a.resolved || !a.fp || a.fp.missing) continue;
+        if (a.resolved || !a.fp || a.fp.missing || !this.isHere(a)) continue;
         if (a.kind === "text" && this.editing) continue;
         const el = resolve(a.fp.sel);
         const detached = !el;
@@ -3540,7 +3722,7 @@ kbd {
     }
     fixState() {
       const b = this.batch;
-      const pending = b.annotations.filter((a) => a.fixed && !a.resolved);
+      const pending = b.annotations.filter((a) => a.fixed && !a.resolved && this.isHere(a));
       if (pending.length) {
         const fixed = pending.filter((a) => a.fixed.level === "fixed");
         return { kind: "fixed", pending, fixed, changed: pending.length - fixed.length, sig: "f:" + pending.map((a) => `${a.id}.${a.fixed.level}`).sort().join(",") };
@@ -4125,6 +4307,7 @@ kbd {
           id: uid(),
           v: NOTE_VERSION,
           kind: "text",
+          route: this.route,
           note: "",
           created: Date.now(),
           attachments: [],
@@ -4173,7 +4356,7 @@ kbd {
     // The unresolved text annotation already recorded for this text node / field, if any.
     textAnnFor(el, node, attr) {
       return this.batch.annotations.find((a) => {
-        if (a.kind !== "text" || a.resolved) return false;
+        if (a.kind !== "text" || a.resolved || !this.isHere(a)) return false;
         if (attr) return a.edit.attr === attr && this.elementsOf(a)[0] === el;
         if (a.edit.attr) return false;
         const loc = this.locateEdit(a);
@@ -4206,7 +4389,7 @@ kbd {
     // the 'after' text instead, the source was likely fixed: flag it through the changed flow.
     applyEdits() {
       let dirty = false;
-      for (const a of this.batch.annotations) if (this.syncEdit(a)) dirty = true;
+      for (const a of this.batch.annotations) if (this.isHere(a) && this.syncEdit(a)) dirty = true;
       if (dirty) this.persist();
       this.schedule();
     }
@@ -4300,7 +4483,7 @@ kbd {
     drawEdits() {
       const boxes = [];
       for (const a of this.batch.annotations) {
-        if (a.kind !== "text" || a.resolved || a.detached || !a._applied || this.ui.collapsed) continue;
+        if (a.kind !== "text" || a.resolved || a.detached || !a._applied || this.ui.collapsed || this.settling || !this.isHere(a)) continue;
         for (const r of this.editRects(a)) {
           if (r.bottom < 0 || r.top > innerHeight) continue;
           boxes.push([r, this.active?.ann === a]);
@@ -4512,7 +4695,7 @@ kbd {
               a.attachments.length ? h("span", { class: "thumbs sm" }, a.attachments.slice(0, 6).map((att) => this.thumb(att, { small: true }))) : null
             )
           );
-          if (!a.resolved && !a.detached) item.addEventListener("click", () => this.focusAnn(a));
+          if (!a.resolved && !a.detached) item.addEventListener("click", () => this.goToNote(a));
           else item.addEventListener("click", () => this.openPopDetached(a));
           const act = a.resolved ? h("button", { class: "ib sm", type: "button", "aria-label": `Undo resolve of note ${i + 1}`, title: "Undo resolve", "data-unresolve": a.id }, icon("undo")) : h("button", { class: "ib sm", type: "button", "aria-label": `Resolve note ${i + 1}`, title: "Resolve", "data-resolve": a.id }, icon("check"));
           act.addEventListener("click", (e) => {
@@ -4525,7 +4708,19 @@ kbd {
         const active = b.annotations.filter((a) => !a.resolved && !a.detached);
         const detached = b.annotations.filter((a) => !a.resolved && a.detached);
         const resolved = b.annotations.filter((a) => a.resolved);
-        nodes.push(...active.map((a) => row(a, idx.get(a))));
+        const routeOf = (a) => a.route || this.route;
+        const groups = /* @__PURE__ */ new Map([[this.route, []]]);
+        for (const a of active) (groups.get(routeOf(a)) || groups.set(routeOf(a), []).get(routeOf(a))).push(a);
+        if (groups.size > 1 || b.annotations.some((a) => routeOf(a) !== this.route)) {
+          for (const [route, list] of groups) {
+            if (!list.length && route !== this.route) continue;
+            const here = route === this.route;
+            nodes.push(
+              h("div", { class: "sec route", "data-route": route, "data-current": here ? "" : null, title: here ? "This page" : `On ${route}: click a note to go there` }, h("span", { class: "rt" }, route), h("span", { class: "rc" }, String(list.length)), here ? h("span", { class: "rh" }, "here") : null),
+              ...list.map((a) => row(a, idx.get(a)))
+            );
+          }
+        } else nodes.push(...active.map((a) => row(a, idx.get(a))));
         if (detached.length) nodes.push(h("div", { class: "sec", "data-sec": "detached" }, `Detached \xB7 target not found (${detached.length})`), ...detached.map((a) => row(a, idx.get(a))));
         if (resolved.length) nodes.push(h("div", { class: "sec", "data-sec": "resolved" }, `Resolved (${resolved.length})`), ...resolved.map((a) => row(a, idx.get(a))));
       }
@@ -4631,6 +4826,21 @@ kbd {
         });
         return b;
       });
+      const only = !!this.ui.routeOnly;
+      const scope = h(
+        "button",
+        { class: "mi", type: "button", role: "menuitemcheckbox", "aria-checked": String(only), "data-scope": "route", title: "Copy only the notes on this route" },
+        icon("file"),
+        h("span", { class: "tx" }, h("span", { class: "t" }, "This route only"), h("span", { class: "d" }, only ? `Copy just ${this.route}` : "Off: Copy covers every route, grouped by route")),
+        h("span", { class: "ck" }, only ? icon("check") : null)
+      );
+      scope.addEventListener("click", () => {
+        this.ui.routeOnly = !this.ui.routeOnly;
+        saveUI(this.ui);
+        this.renderMenu(checked);
+        this.menuList.querySelector('[data-scope="route"]')?.focus({ preventScroll: true });
+      });
+      items.push(h("div", { class: "menu-sep", role: "separator" }), scope);
       const focused = this.shadow.activeElement?.dataset?.target;
       this.menuList.replaceChildren(...items);
       if (focused) this.menuList.querySelector(`[data-target="${focused}"]`)?.focus({ preventScroll: true });
@@ -4771,7 +4981,7 @@ kbd {
       let chosen = null;
       if (isDraft) {
         batch.page = pageMeta();
-        const open = batch.annotations.filter(isOpen);
+        const open = batch.annotations.filter((a) => isOpen(a) && (!this.ui.routeOnly || this.isHere(a)));
         const fresh = open.filter((a) => isNewSinceCopy(batch, a));
         let scope = opts.scope || "all";
         if (target.finishes && !opts.scope && fresh.length && fresh.length < open.length) {
@@ -4802,7 +5012,7 @@ kbd {
         }
         this.backfill(chosen);
         const number = new Map(batch.annotations.map((a, i) => [a, i + 1]));
-        payload = { ...batch, scope, annotations: chosen.map((a) => ({ ...a, number: number.get(a) })) };
+        payload = { ...batch, scope, routeOnly: !!this.ui.routeOnly || void 0, annotations: chosen.map((a) => ({ ...a, route: a.route || this.route, number: number.get(a) })) };
       }
       if (target.finishes && !payload.annotations.length && !opts.force) {
         this.showToast({ msg: "This round has nothing to copy.", action: { label: "Copy anyway", fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
@@ -4921,7 +5131,7 @@ kbd {
     drawOutlines() {
       const want = /* @__PURE__ */ new Map();
       for (const a of this.batch.annotations.concat(this.active?.ann.draft ? [this.active.ann] : [])) {
-        if (a.resolved || a.detached || a.kind !== "area") continue;
+        if (a.resolved || a.detached || a.kind !== "area" || this.settling || !this.isHere(a)) continue;
         const g = this.geom(a);
         if (g) want.set(a.id, [a, g]);
       }
@@ -4952,7 +5162,7 @@ kbd {
     drawPins() {
       const anns = this.batch.annotations.slice();
       if (this.active?.ann.draft) anns.push(this.active.ann);
-      const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => (!a.resolved || a._leaving) && !a.detached));
+      const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => (!a.resolved || a._leaving) && !a.detached && !this.settling && this.isHere(a)));
       for (const pin of [...this.pins.children]) if (!want.has(pin.dataset.id)) pin.remove();
       for (const [id, [ann, i]] of want) {
         let pin = this.pins.querySelector(`[data-id="${id}"]`);

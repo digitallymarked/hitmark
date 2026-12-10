@@ -315,3 +315,39 @@ for (const [tone, path] of [['light-page', '/demo/'], ['dark-page', '/fixture-da
     await context.close();
   });
 }
+
+// Routes: the list panel grouped by route (current first), on a light and a dark SPA.
+// Output: screenshots/routes-<page>-list.png
+const SPA = readFileSync(new URL('./fixtures/spa/index.html', import.meta.url), 'utf8');
+const DARK_SPA = SPA.replace('</style>', 'body { background: #0f1115; color: #e6e8ec; } nav, .card { background: #15181e; border-color: #262a33; } nav a { color: #a5b4fc; }</style>');
+for (const [tone, html] of [['light-page', SPA], ['dark-page', DARK_SPA]]) {
+  test(`screenshots: routes list (${tone})`, async ({ browser }) => {
+    const context = await browser.newContext({ colorScheme: 'light', viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+    await context.route((u) => new URL(u).pathname.startsWith('/spa/'), (r) => r.fulfill({ contentType: 'text/html', body: html }));
+    const page = await context.newPage();
+    await page.goto('/spa/');
+    await ready(page);
+    const note = async (sel, text) => {
+      await expect(page.locator(sel)).toBeVisible();
+      const c = await center(page, sel);
+      await page.keyboard.press('c');
+      await page.mouse.click(c.x, c.y);
+      await writeNote(page, text);
+      await save(page);
+      await page.keyboard.press('Escape');
+    };
+    await note('#cta', 'Make the CTA say what it does');
+    await note('h1', 'Warmer welcome');
+    await page.locator('#nav-pricing').click();
+    await note('#buy', 'Show the yearly price too');
+    await page.locator('#nav-about').click();
+    await note('#join', 'Link to open roles');
+    await page.locator('#nav-pricing').click();
+    await expect(page.locator('#buy')).toBeVisible();
+    await page.keyboard.press('l');
+    await page.mouse.move(640, 760);
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: `${SHOTS}routes-${tone}-list.png` });
+    await context.close();
+  });
+}

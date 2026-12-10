@@ -205,7 +205,7 @@ test('attachments are all references (no role chip); attachments stored as captu
     const r = indexedDB.open('hitmark');
     await new Promise((res) => (r.onsuccess = res));
     const d = r.result;
-    const key = location.origin + location.pathname + location.search;
+    const key = location.origin; // one round per site (draft:<origin>)
     const batch = await new Promise((res) => (d.transaction('batches').objectStore('batches').get('draft:' + key).onsuccess = (e) => res(e.target.result)));
     batch.annotations[0].attachments.push(
       { id: 'oldcap', type: 'image/png', size: png.size, width: 120, height: 80, source: 'capture', role: 'capture', auto: true },

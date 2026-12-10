@@ -166,13 +166,24 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
   if (meta.route) head.push(['Route: ', { code: meta.route }]);
   if (meta.title) head.push([`Title: ${meta.title}`]);
   if (meta.viewport) head.push([`Viewport: ${meta.viewport.width}×${meta.viewport.height} @${meta.viewport.dpr}x, ${meta.colorScheme || 'light'} scheme, scrolled to y=${meta.scroll ? meta.scroll.y : 0}`]);
+  // Notes from several routes: list them here; each route's notes follow under a '## /route' heading.
+  const routes = [];
+  for (const a of batch.annotations) if (a.route && !routes.includes(a.route)) routes.push(a.route);
+  const grouped = routes.length > 1;
+  if (grouped) {
+    const count = (r) => batch.annotations.filter((a) => a.route === r).length;
+    head.push(['Routes covered: ', ...routes.flatMap((r, i) => [i ? ' · ' : '', { code: r }, ` (${count(r)} note${count(r) === 1 ? '' : 's'})`])]);
+  } else if (batch.routeOnly && routes[0]) head.push(['Only the notes on ', { code: routes[0] }, ' (This route only); other routes were left out']);
   if (batch.round) head.push([`Round: ${batch.round}${batch.scope === 'new' ? ' · only notes added since the last copy (earlier notes were sent before)' : ''}`]);
   head.push([`Annotations: ${batch.annotations.length} · Attachments: ${nAtt}`]);
   B.push({ ul: head });
   if (attachmentsMissing && nAtt)
     B.push({ p: [{ b: 'Attachments not included:' }, ` this plain-text copy only names the ${nAtt === 1 ? 'file' : 'files'} below (relative paths); the ${nAtt === 1 ? 'image is' : 'images are'} not attached. Ask for them, or re-send with the companion running, or use Export .zip.`] });
 
-  batch.annotations.forEach((a, i) => {
+  const order = grouped ? routes.flatMap((r) => batch.annotations.filter((a) => a.route === r)) : batch.annotations;
+  order.forEach((a) => {
+    const i = batch.annotations.indexOf(a);
+    if (grouped && a === order.find((x) => x.route === a.route)) B.push({ h: 2, text: a.route });
     B.push({ h: 2, text: `${a.number || i + 1}. ${title(a)}` });
     const note = (a.note || '').trim();
     if (a.kind === 'text') return textEditBlocks(B, a, note, { pathFor, names, inlineImages, n: a.number || i + 1 });
@@ -369,6 +380,7 @@ export function toJSON(batch, { pathFor = (n) => `attachments/${n}` } = {}) {
       annotations: batch.annotations.map((a, i) => ({
         number: a.number || i + 1,
         kind: a.kind,
+        route: a.route,
         note: a.note || '',
         point: a.point,
         area: a.area,

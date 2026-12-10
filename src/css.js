@@ -570,6 +570,7 @@ kbd {
 .mi:focus-visible, .mi:hover { background: var(--row-hover); }
 .mi:focus-visible { box-shadow: inset 0 0 0 2px var(--ring-color); }
 .mi[disabled] { opacity: 0.45; }
+.menu-sep { height: 1px; margin: 4px 4px; background: var(--line); }
 /* Theme override at the foot of the Copy menu: Auto (inverse of the page) · Light · Dark. */
 .theme-row { display: flex; align-items: center; gap: 8px; margin: 4px -4px 0; padding: 6px 6px 2px 12px; border-top: 1px solid var(--line); }
 .theme-l { flex: 1; font-size: 11px; line-height: 14px; color: var(--fg3); }
@@ -585,6 +586,12 @@ kbd {
 .tag[data-tone="changed"]::before { content: ""; width: 6px; height: 6px; border-radius: 9px; background: var(--hm-changed); }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .sec { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 10px 4px 4px; display: flex; align-items: center; gap: 6px; }
+/* Route sections in the list: the route in mono, its open-note count, the current one marked. */
+.sec.route { color: var(--fg2); }
+.sec.route .rt { font-family: var(--mono); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sec.route .rc { font-variant-numeric: tabular-nums; color: var(--fg3); }
+.sec.route .rh { margin-left: auto; height: 16px; padding: 0 6px; border-radius: 5px; font-size: 10px; line-height: 16px; font-weight: 500; background: var(--row-on); color: var(--fg); }
+.sec.route[data-current] .rt { color: var(--fg); }
 .irow { display: flex; align-items: flex-start; gap: 4px; }
 .irow > .item { flex: 1; min-width: 0; }
 .irow > .ib { margin-top: 6px; flex: none; }

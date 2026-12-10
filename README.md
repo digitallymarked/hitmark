@@ -9,7 +9,7 @@ Point at UI, describe it, attach images, then copy the round for an LLM. Pins st
 
 hitmark is a drop-in overlay for any localhost page or static HTML file. You drop numbered pins on exact points, drag rectangles over areas, or pick elements. Each note can carry pasted, dropped or picked files: images, videos, PDFs, Markdown, anything up to 50 MB. Nothing is sent anywhere. When you're done, **Copy** puts the round on your clipboard in the shape the target needs. Copying never clears the screen: pins stay put, get flagged when the code under them changes, and leave when you resolve them or complete the round. It is copy-first and has no automatic sending.
 
-- One self-contained file, `dist/hitmark.js` (~239 KB unminified, ~165 KB min, ~53 KB min+gzip). Zero runtime dependencies.
+- One self-contained file, `dist/hitmark.js` (~264 KB unminified, ~182 KB min, ~57 KB min+gzip). Zero runtime dependencies.
 - All UI lives in an open Shadow DOM with a `!important` `:host` reset. Host CSS can't get in and our CSS can't get out. The tests check both directions.
 - The look borrows DialKit's dense row panels and follows a Geist-like palette: hairlines, blur, 12–13px type and tabular numbers. The tool chrome is neutral grayscale (near-black primary in light, near-white in dark, gray focus rings with a 2px offset); red (`--hm-annotation*` tokens in `src/css.js`) is reserved for annotations: pins, area rectangles, page highlights. The chrome takes the **inverse of the page's theme** (dark on light pages, light on dark pages; see [Theme](#theme)). Springs run 150–300ms and are dropped under `prefers-reduced-motion`.
 - The optional companion (`npm run serve`) is a zero-dependency Node server on port **4999**. It serves the script for the bookmarklet and handles the two targets that need the filesystem or the macOS pasteboard.
@@ -115,6 +115,18 @@ Pins re-anchor to the element under them, so they follow scroll, resize and layo
 | Grip + arrow keys | Move the toolbar between corners. You can also drag it (grip or the hitmark glyph); it snaps to the nearest corner. |
 
 Single-letter shortcuts (and the `.` peek) only work while the toolbar is expanded and focus isn't in a text field, the note box or an Edit text session.
+
+### Routes
+
+One round per site (per origin), not per page. Every note remembers its route: path + query, plus the hash for hash routers (`#/...`, `#!/...`).
+
+- **Navigation.** hitmark wraps `history.pushState` / `replaceState` (it calls straight through and never changes arguments, state or return values) and listens to `popstate` and `hashchange`. On a route change it closes the popovers, takes the previous route's live text edits off the page, waits for the new view (DOM quiet for 120 ms, at most 1 s) and then shows that route's pins, areas and edit markers. Multi-page sites need nothing special: every full load shows the current route's notes from the same round.
+- **List.** When the round has notes on more than one route, the list groups them by route: a section per route with its open-note count, the current route first and marked *here*. Clicking a note on another route goes there and opens it: apps that use the History API get `pushState` + `popstate` (no reload), other sites a normal `location.assign` and the note opens after the load.
+- **Numbers** are global across the site, so note 3 is note 3 on every route.
+- **Copy** covers every route: the header lists *Routes covered* with a count each, and each route's notes follow under a `## /route` heading with their global numbers (each note's own Markdown is unchanged). *This route only* in the Copy menu (remembered) copies just the current route's notes, numbers kept. JSON carries `route` on every annotation.
+- **Count.** The collapsed circle counts unresolved notes across the site; its tooltip says *N here · M on other routes* when some are elsewhere.
+- **Changed / fixed detection** only checks the current route's notes; notes on other routes are checked when you visit them, so they're never flagged as detached just because you're on another page.
+- **Migration.** Older builds kept one round per route. On first load per origin those drafts are merged into the site round once: notes in creation order, renumbered, with the old→new numbers kept on the round (`migrated[].map`); History entries are re-keyed to the origin and their notes get their route. The old drafts are removed in the same transaction.
 
 ### Theme
 
@@ -349,6 +361,7 @@ npm run screenshots    # light/dark screenshots -> screenshots/
 - `tests/migrate.spec.mjs`: the rename: real rounds, history, an attachment blob and toolbar settings written under the old `dial-notes` IndexedDB/localStorage names come back identical under hitmark, once (a note deleted afterwards stays deleted), the old database stays; `window.__dialNotes` and `/dial-notes.js` aliases; the real CLI with `HOME` in a temp dir copies `~/.dial-notes` → `~/.hitmark` (config `inboxDir` rewritten, old folder untouched, no second copy).
 - `tests/theme.spec.mjs`: inverse theme: light demo → dark chrome, `tests/fixtures/dark/` → light chrome, transparent body over a dark html, explicit signals with nothing painted, a painted background beating a stale class (each under both OS settings); live flips on a class toggle and a transitioning background (one switch, no transition frames), the OS flip for a page that follows it, no flip from `prefers-color-scheme` alone, CSSOM edits picked up on `visibilitychange`; the Theme override (mouse, arrow keys, persistence); ≥3:1 for on-page marks against the page.
 - `tests/visibility.spec.mjs`: ⌥⇧D hides everything (persisted across reloads, page keys and clicks untouched while hidden, back with ⌥⇧D or `toggle()`), H / the eye button (persisted, hidden areas don't catch clicks, outlined collapsed count, a new note shows them again), the `.` peek and shortcuts ignored while typing, fade ≤120 ms / none under reduced motion.
+- `tests/routes.spec.mjs`: routes, on a History-API SPA fixture (`tests/fixtures/spa/`, async renders) and a multi-page fixture (`tests/fixtures/mpa/`): pins swap on pushState/popstate and notes keep their route, other routes never flagged, the host router's state and popstate handler intact, the site-wide count and *N here · M on other routes* tooltip, one round across reloads on any route; the popover closes on navigation and pins wait for the new DOM; Copy grouped under `## /route` with global numbers and *Routes covered*, *This route only*; the grouped list and clicking a note on another route (SPA: no reload; multi-page: full load, then it opens); the per-route → per-origin migration (order, numbering map, History re-keyed, runs once).
 - `tests/float.spec.mjs`: popover, list and menu never travel: sampled every frame, the first painted frame is already at the final position (new pin, far pin, pin A→B, scroll, after snapping, after collapse/expand).
 - The **Copy files** test writes to the real macOS pasteboard; the test restores your previous text clipboard afterwards.
 

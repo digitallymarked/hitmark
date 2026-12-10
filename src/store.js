@@ -5,8 +5,11 @@ const DB_NAME = 'hitmark';
 const DB_VERSION = 1;
 const NS = 'hitmark:v2';
 
-export const pageKey = () => `${location.origin}${location.pathname}${location.search}`;
+// One round per site: the draft and History are keyed by origin; every note carries its route.
+export const pageKey = () => location.origin;
 export const draftId = () => `draft:${pageKey()}`;
+// A note's route: path + query, plus the hash for hash routers (#/... or #!/...).
+export const routeKey = (loc = location) => loc.pathname + loc.search + (/^#!?\//.test(loc.hash) ? loc.hash : '');
 
 // Earlier builds shipped as "dial-notes". Their data is copied (never moved or deleted) into the
 // hitmark stores once, the first time this origin opens hitmark.
@@ -147,6 +150,63 @@ const strip = (batch) =>
 export const putBatch = (batch) => run('batches', 'readwrite', (s) => s.put(strip(batch)));
 export const getBatch = (id) => run('batches', 'readonly', (s) => s.get(id));
 export const deleteBatch = (id) => run('batches', 'readwrite', (s) => s.delete(id));
+// Earlier builds kept one round per route (id draft:<origin><path><query>) and History per route.
+// Merge those drafts into the site round once: notes in creation order (the site round's own notes
+// first), numbering recorded per old draft ({old: new}); History is re-keyed to the origin with each
+// note's route filled in. Old drafts are deleted in the same transaction, so this runs once.
+export function mergeRouteDrafts(site, drafts, origin = location.origin) {
+  const routeOf = (b) => (b.pageKey || '').slice(origin.length) || '/';
+  const ordered = drafts.slice().sort((a, b) => (a.created || 0) - (b.created || 0));
+  const items = [];
+  ordered.forEach((d, k) =>
+    d.annotations.forEach((a, i) => {
+      a.route ||= routeOf(d);
+      items.push({ a, d, i, t: a.created || 0, k });
+    }),
+  );
+  items.sort((x, y) => x.t - y.t || x.k - y.k || x.i - y.i);
+  const base = site ? site.annotations.slice() : [];
+  const merged = site ? { ...site } : { id: `draft:${origin}`, pageKey: origin, status: 'draft', created: Math.min(...ordered.map((d) => d.created || Date.now())), annotations: [] };
+  merged.annotations = base.concat(items.map((x) => x.a));
+  const num = new Map(merged.annotations.map((a, i) => [a, i + 1]));
+  merged.round = Math.max(site?.round || 0, ...ordered.map((d) => d.round || 0)) || 1;
+  const copies = [...(site?.copies || []), ...ordered.flatMap((d) => d.copies || [])].sort((a, b) => (a.at || 0) - (b.at || 0));
+  if (copies.length) merged.copies = copies;
+  const copiedAt = Math.max(site?.copiedAt || 0, ...ordered.map((d) => d.copiedAt || 0));
+  if (copiedAt) merged.copiedAt = copiedAt;
+  delete merged.fixDismissed;
+  merged.migrated = [...(site?.migrated || []), ...ordered.map((d) => ({ from: d.id, route: routeOf(d), at: Date.now(), map: Object.fromEntries(d.annotations.map((a, i) => [i + 1, num.get(a)])) }))];
+  return merged;
+}
+
+export async function migrateRoutes(origin = location.origin) {
+  const all = (await run('batches', 'readonly', (s) => s.getAll())) || [];
+  const mine = (b) => typeof b.pageKey === 'string' && b.pageKey.startsWith(origin + '/');
+  const drafts = all.filter((b) => b.status === 'draft' && mine(b) && b.id !== `draft:${origin}`);
+  const hist = all.filter((b) => b.status !== 'draft' && mine(b));
+  if (!drafts.length && !hist.length) return false;
+  const site = all.find((b) => b.id === `draft:${origin}`) || null;
+  const merged = drafts.length ? mergeRouteDrafts(site, drafts, origin) : null;
+  for (const b of hist) {
+    const route = b.pageKey.slice(origin.length) || '/';
+    for (const a of b.annotations || []) a.route ||= route;
+    b.route = route;
+    b.pageKey = origin;
+  }
+  const d = await db();
+  await new Promise((resolve, reject) => {
+    const tx = d.transaction('batches', 'readwrite');
+    const s = tx.objectStore('batches');
+    if (merged) s.put(strip(merged));
+    for (const b of drafts) s.delete(b.id);
+    for (const b of hist) s.put(b);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+  return true;
+}
+
 export async function listHistory() {
   const all = (await run('batches', 'readonly', (s) => s.index('pageKey').getAll(pageKey()))) || [];
   return all.filter((b) => b.status !== 'draft').sort((a, b) => (b.completedAt || b.copiedAt || 0) - (a.completedAt || a.copiedAt || 0));
@@ -160,7 +220,7 @@ export const deleteBlobs = (ids) =>
   });
 
 export function loadUI() {
-  const base = { corner: 'br', collapsed: false, target: 'chat', theme: 'auto', hidden: false, marksHidden: false };
+  const base = { corner: 'br', collapsed: false, target: 'chat', theme: 'auto', hidden: false, marksHidden: false, routeOnly: false };
   try {
     const { capturePins, ...saved } = JSON.parse(legacyGet(localStorage, 'ui') || '{}'); // drop the retired setting
     return { ...base, ...saved };

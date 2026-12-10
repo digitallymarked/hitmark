@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import { h, clamp, modKey, altKey, undoKeys, redoKeys, isUndoKey, isEditableEvent, prefersReducedMotion } from './dom.js';
 import { describe, resolve, shortLabel, isContainer, nearestMeaningful, visibleText, isMeaningful, overlapsIn, robustSelector, isHollowHit, insertionAt } from './inspect.js';
 import { assignNames, toMarkdown, toHTML, toJSON, slugFor, extFor, fmtSize, isMedia } from './format.js';
-import { putBatch, getBatch, deleteBatch, listHistory, putBlob, getBlob, deleteBlobs, loadUI, saveUI, pageKey, draftId } from './store.js';
+import { putBatch, getBatch, deleteBatch, listHistory, putBlob, getBlob, deleteBlobs, loadUI, saveUI, pageKey, draftId, routeKey, migrateRoutes } from './store.js';
 import { getTargets, getTarget } from './targets/index.js';
 import { detectPageTheme } from './theme.js';
 import { norm, fieldAttr, directTexts, ownText, textNodeAt, offsetAt, wordAt, changedSegment, multiline, elementText, snippet, countVisible } from './textedit.js';
@@ -57,6 +57,8 @@ const cloneAnn = (a) => JSON.parse(JSON.stringify(a, (k, v) => (k.startsWith('_'
 const attIds = (a) => (a?.attachments || []).map((x) => x.id);
 // Round-level fields a Clear resets (and its undo puts back).
 const ROUND_META = ['copiedAt', 'copies', 'fixDismissed'];
+// sessionStorage: a note to open after a full-load navigation from the list.
+const OPEN_KEY = 'hitmark:v2:open';
 
 export class Hitmark {
   constructor({ companion } = {}) {
@@ -64,6 +66,7 @@ export class Hitmark {
     this.ui = loadUI();
     if (!getTarget(this.ui.target)) this.ui.target = 'chat';
     this.batch = newDraft();
+    this.route = routeKey();
     this.history = [];
     this.mode = null;
     this.selection = [];
@@ -85,6 +88,7 @@ export class Hitmark {
 
   async load() {
     try {
+      await migrateRoutes().catch((e) => console.warn('[hitmark] could not merge per-route rounds', e));
       const saved = await getBatch(draftId());
       this.history = await listHistory();
       if (saved) this.batch = saved;
@@ -98,6 +102,119 @@ export class Hitmark {
     this.schedule();
     // A reload is a likely "code changed" moment: compare every anchor with its fingerprint.
     requestAnimationFrame(() => this.checkTargets());
+    // A note picked from the list on another page of a multi-page site: open it after the load.
+    let pending = null;
+    try {
+      pending = sessionStorage.getItem(OPEN_KEY);
+      sessionStorage.removeItem(OPEN_KEY);
+    } catch {}
+    const ann = pending && this.batch.annotations.find((a) => a.id === pending);
+    if (ann && this.isHere(ann)) setTimeout(() => this.focusAnn(ann), 0);
+  }
+
+  // ================================================================ Routes
+  // One round per site; each note belongs to the route it was made on (path + query). Only this
+  // route's notes are drawn, flagged and checked; the count and Copy cover the whole site.
+  isHere(a) {
+    return (a.route || this.route) === this.route;
+  }
+
+  // Client-side navigation: wrap pushState/replaceState (call through, never change arguments or
+  // return values) and listen to popstate/hashchange. Restored on destroy if nobody re-wrapped them.
+  watchRoutes(on) {
+    const self = this;
+    for (const m of ['pushState', 'replaceState']) {
+      const orig = history[m];
+      if (typeof orig !== 'function') continue;
+      const wrapped = function (...args) {
+        const r = orig.apply(this, args);
+        if (!self.navigating) self.historyUsed = true; // the app itself drives the History API
+        self.onRouteMaybe();
+        return r;
+      };
+      history[m] = wrapped;
+      this.offs.push(() => history[m] === wrapped && (history[m] = orig));
+    }
+    on(window, 'popstate', () => this.onRouteMaybe());
+    on(window, 'hashchange', () => this.onRouteMaybe());
+  }
+
+  onRouteMaybe() {
+    queueMicrotask(() => routeKey() !== this.route && this.routeChanged());
+  }
+
+  routeChanged() {
+    const from = this.route;
+    if (this.editing) this.commitEdit();
+    this.closeActive(true, true);
+    this.togglePanel(null);
+    if (this.confirmEl.hasAttribute('data-open')) this.closeConfirm();
+    if (this.review) this.endReview?.();
+    this.hideTip();
+    for (const a of this.batch.annotations) {
+      if (a.kind === 'text' && a._applied && (a.route || from) === from) this.unapplyEdit(a);
+      delete a._els;
+      delete a._anchor;
+    }
+    this.selection = [];
+    this.hoverEl = null;
+    this.route = routeKey();
+    this.settling = true;
+    this.schedule();
+    const token = (this.routeToken = (this.routeToken || 0) + 1);
+    // Wait for the new view: DOM quiet for 120ms, or 1s at most.
+    let quiet;
+    const done = () => {
+      if (token !== this.routeToken) return;
+      mo.disconnect();
+      clearTimeout(quiet);
+      clearTimeout(cap);
+      this.settling = false;
+      this.applyEdits();
+      this.checkTargets();
+      this.persist(false);
+      this.schedule();
+      const id = this.pendingOpen;
+      this.pendingOpen = null;
+      const ann = id && this.batch.annotations.find((a) => a.id === id);
+      if (ann && this.isHere(ann)) this.focusAnn(ann);
+    };
+    const mo = new MutationObserver(() => (clearTimeout(quiet), (quiet = setTimeout(done, 120))));
+    mo.observe(document.body || document.documentElement, { subtree: true, childList: true, characterData: true });
+    quiet = setTimeout(done, 120);
+    const cap = setTimeout(done, 1000);
+  }
+
+  // Open a note from the list. Another route: History API apps get pushState + popstate (no reload);
+  // other sites a full load, after which the note opens.
+  goToNote(ann) {
+    if (this.isHere(ann)) return this.focusAnn(ann);
+    const url = location.origin + ann.route;
+    this.togglePanel(null);
+    if (this.historyUsed) {
+      this.pendingOpen = ann.id;
+      this.navigating = true;
+      try {
+        history.pushState(null, '', url);
+      } finally {
+        this.navigating = false;
+      }
+      dispatchEvent(new PopStateEvent('popstate', { state: null }));
+      return;
+    }
+    try {
+      sessionStorage.setItem(OPEN_KEY, ann.id);
+    } catch {}
+    this.flush();
+    location.assign(url);
+  }
+
+  dotTip() {
+    if (!this.ui.collapsed) return 'Collapse';
+    const open = this.batch.annotations.filter(isOpen);
+    if (!open.length) return 'hitmark';
+    const here = open.filter((a) => this.isHere(a)).length;
+    return here === open.length ? 'hitmark' : `${here} here · ${open.length - here} on other routes`;
   }
 
   // ================================================================ DOM
@@ -324,6 +441,7 @@ export class Hitmark {
     for (const ev of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'dblclick']) on(window, ev, (e) => this.fenceEdit(e), true);
     for (const ev of ['keyup', 'keypress', 'beforeinput', 'input']) on(window, ev, (e) => this.editing && e.composedPath().includes(this.editing.target) && e.stopPropagation(), true);
     on(window, 'pointerdown', (e) => this.onOutside(e), true);
+    this.watchRoutes(on);
     on(window, 'keyup', (e) => this.peek && e.key === '.' && this.setPeek(false), true);
     on(window, 'blur', () => this.setPeek(false));
     // The undo history dies with the page: free the blobs only it was keeping.
@@ -771,7 +889,7 @@ export class Hitmark {
     let best = null;
     let size = Infinity;
     for (const a of this.batch.annotations) {
-      if (a.kind !== 'area' || a.resolved || a.detached || a._leaving) continue;
+      if (a.kind !== 'area' || a.resolved || a.detached || a._leaving || !this.isHere(a)) continue;
       const g = this.geom(a);
       if (!g || x < g.x - 1 || x > g.x + g.w + 1 || y < g.y - 1 || y > g.y + g.h + 1) continue;
       if (g.w * g.h < size) (best = a), (size = g.w * g.h);
@@ -841,7 +959,7 @@ export class Hitmark {
   draft(kind, o) {
     if (this.ui.marksHidden) this.setMarksHidden(false); // a new note shows the annotations again
     // v: shape version. Notes without it were made by an older build (see backfill()).
-    const ann = { id: uid(), v: NOTE_VERSION, kind, draft: true, note: '', created: Date.now(), attachments: [], targets: [] };
+    const ann = { id: uid(), v: NOTE_VERSION, kind, route: this.route, draft: true, note: '', created: Date.now(), attachments: [], targets: [] };
     if (kind === 'point') {
       const el = this.elementAt(o.x, o.y);
       ann.point = { x: Math.round(o.x + scrollX), y: Math.round(o.y + scrollY), vx: Math.round(o.x), vy: Math.round(o.y) };
@@ -1154,7 +1272,7 @@ export class Hitmark {
     this.tools.inert = c;
     this.dot.setAttribute('aria-expanded', String(!c));
     this.dot.setAttribute('aria-label', c ? 'Open hitmark' : 'Collapse hitmark');
-    this.dot.dataset.tip = c ? 'hitmark' : 'Collapse';
+    this.dot.dataset.tip = c ? this.dotTip() : 'Collapse';
     if (instant) this.instant();
   }
 
@@ -1220,6 +1338,7 @@ export class Hitmark {
     this.updateFixPrompt();
     const state = `Round ${this.batch.round || 1}${this.batch.copiedAt ? ' · copied' : ''}`;
     this.btn.list.dataset.tip = `Notes & history · ${state}`;
+    this.dot.dataset.tip = this.dotTip();
     this.toolbar.dataset.round = state;
     if (this.panel === 'list') this.renderList();
   }
@@ -1401,10 +1520,10 @@ export class Hitmark {
   // Never clears anything: flags `changed` (sticky until the note is opened or resolved) and
   // `detached` (target gone; the note moves to the list's Detached section until it comes back).
   checkTargets() {
-    if (!this.batch) return;
+    if (!this.batch || this.settling) return;
     let dirty = false;
     for (const a of this.batch.annotations) {
-      if (a.resolved || !a.fp || a.fp.missing) continue;
+      if (a.resolved || !a.fp || a.fp.missing || !this.isHere(a)) continue;
       if (a.kind === 'text' && this.editing) continue;
       const el = resolve(a.fp.sel);
       const detached = !el;
@@ -1540,7 +1659,7 @@ export class Hitmark {
 
   fixState() {
     const b = this.batch;
-    const pending = b.annotations.filter((a) => a.fixed && !a.resolved);
+    const pending = b.annotations.filter((a) => a.fixed && !a.resolved && this.isHere(a)); // other routes: flagged when visited
     if (pending.length) {
       const fixed = pending.filter((a) => a.fixed.level === 'fixed');
       return { kind: 'fixed', pending, fixed, changed: pending.length - fixed.length, sig: 'f:' + pending.map((a) => `${a.id}.${a.fixed.level}`).sort().join(',') };
@@ -2166,6 +2285,7 @@ export class Hitmark {
         id: uid(),
         v: NOTE_VERSION,
         kind: 'text',
+        route: this.route,
         note: '',
         created: Date.now(),
         attachments: [],
@@ -2217,7 +2337,7 @@ export class Hitmark {
   // The unresolved text annotation already recorded for this text node / field, if any.
   textAnnFor(el, node, attr) {
     return this.batch.annotations.find((a) => {
-      if (a.kind !== 'text' || a.resolved) return false;
+      if (a.kind !== 'text' || a.resolved || !this.isHere(a)) return false;
       if (attr) return a.edit.attr === attr && this.elementsOf(a)[0] === el;
       if (a.edit.attr) return false;
       const loc = this.locateEdit(a);
@@ -2253,7 +2373,7 @@ export class Hitmark {
   // the 'after' text instead, the source was likely fixed: flag it through the changed flow.
   applyEdits() {
     let dirty = false;
-    for (const a of this.batch.annotations) if (this.syncEdit(a)) dirty = true;
+    for (const a of this.batch.annotations) if (this.isHere(a) && this.syncEdit(a)) dirty = true;
     if (dirty) this.persist();
     this.schedule();
   }
@@ -2354,7 +2474,7 @@ export class Hitmark {
   drawEdits() {
     const boxes = [];
     for (const a of this.batch.annotations) {
-      if (a.kind !== 'text' || a.resolved || a.detached || !a._applied || this.ui.collapsed) continue;
+      if (a.kind !== 'text' || a.resolved || a.detached || !a._applied || this.ui.collapsed || this.settling || !this.isHere(a)) continue;
       for (const r of this.editRects(a)) {
         if (r.bottom < 0 || r.top > innerHeight) continue;
         boxes.push([r, this.active?.ann === a]);
@@ -2585,7 +2705,7 @@ export class Hitmark {
             a.attachments.length ? h('span', { class: 'thumbs sm' }, a.attachments.slice(0, 6).map((att) => this.thumb(att, { small: true }))) : null,
           ),
         );
-        if (!a.resolved && !a.detached) item.addEventListener('click', () => this.focusAnn(a));
+        if (!a.resolved && !a.detached) item.addEventListener('click', () => this.goToNote(a));
         else item.addEventListener('click', () => this.openPopDetached(a));
         const act = a.resolved
           ? h('button', { class: 'ib sm', type: 'button', 'aria-label': `Undo resolve of note ${i + 1}`, title: 'Undo resolve', 'data-unresolve': a.id }, icon('undo'))
@@ -2600,7 +2720,20 @@ export class Hitmark {
       const active = b.annotations.filter((a) => !a.resolved && !a.detached);
       const detached = b.annotations.filter((a) => !a.resolved && a.detached);
       const resolved = b.annotations.filter((a) => a.resolved);
-      nodes.push(...active.map((a) => row(a, idx.get(a))));
+      // Notes on other routes: a section per route (current route first, highlighted), else a flat list.
+      const routeOf = (a) => a.route || this.route;
+      const groups = new Map([[this.route, []]]);
+      for (const a of active) (groups.get(routeOf(a)) || groups.set(routeOf(a), []).get(routeOf(a))).push(a);
+      if (groups.size > 1 || b.annotations.some((a) => routeOf(a) !== this.route)) {
+        for (const [route, list] of groups) {
+          if (!list.length && route !== this.route) continue;
+          const here = route === this.route;
+          nodes.push(
+            h('div', { class: 'sec route', 'data-route': route, 'data-current': here ? '' : null, title: here ? 'This page' : `On ${route}: click a note to go there` }, h('span', { class: 'rt' }, route), h('span', { class: 'rc' }, String(list.length)), here ? h('span', { class: 'rh' }, 'here') : null),
+            ...list.map((a) => row(a, idx.get(a))),
+          );
+        }
+      } else nodes.push(...active.map((a) => row(a, idx.get(a))));
       if (detached.length) nodes.push(h('div', { class: 'sec', 'data-sec': 'detached' }, `Detached · target not found (${detached.length})`), ...detached.map((a) => row(a, idx.get(a))));
       if (resolved.length) nodes.push(h('div', { class: 'sec', 'data-sec': 'resolved' }, `Resolved (${resolved.length})`), ...resolved.map((a) => row(a, idx.get(a))));
     }
@@ -2715,6 +2848,21 @@ export class Hitmark {
       });
       return b;
     });
+    const only = !!this.ui.routeOnly;
+    const scope = h(
+      'button',
+      { class: 'mi', type: 'button', role: 'menuitemcheckbox', 'aria-checked': String(only), 'data-scope': 'route', title: 'Copy only the notes on this route' },
+      icon('file'),
+      h('span', { class: 'tx' }, h('span', { class: 't' }, 'This route only'), h('span', { class: 'd' }, only ? `Copy just ${this.route}` : 'Off: Copy covers every route, grouped by route')),
+      h('span', { class: 'ck' }, only ? icon('check') : null),
+    );
+    scope.addEventListener('click', () => {
+      this.ui.routeOnly = !this.ui.routeOnly;
+      saveUI(this.ui);
+      this.renderMenu(checked);
+      this.menuList.querySelector('[data-scope="route"]')?.focus({ preventScroll: true });
+    });
+    items.push(h('div', { class: 'menu-sep', role: 'separator' }), scope);
     const focused = this.shadow.activeElement?.dataset?.target;
     this.menuList.replaceChildren(...items);
     if (focused) this.menuList.querySelector(`[data-target="${focused}"]`)?.focus({ preventScroll: true });
@@ -2864,7 +3012,8 @@ export class Hitmark {
     if (isDraft) {
       batch.page = pageMeta();
       // A round copies its unresolved notes. After a copy, offer "only new" vs "all" when both exist.
-      const open = batch.annotations.filter(isOpen);
+      // Copy covers every route (grouped by route in the output) unless "This route only" is on.
+      const open = batch.annotations.filter((a) => isOpen(a) && (!this.ui.routeOnly || this.isHere(a)));
       const fresh = open.filter((a) => isNewSinceCopy(batch, a));
       let scope = opts.scope || 'all';
       if (target.finishes && !opts.scope && fresh.length && fresh.length < open.length) {
@@ -2899,7 +3048,7 @@ export class Hitmark {
       }
       this.backfill(chosen);
       const number = new Map(batch.annotations.map((a, i) => [a, i + 1]));
-      payload = { ...batch, scope, annotations: chosen.map((a) => ({ ...a, number: number.get(a) })) };
+      payload = { ...batch, scope, routeOnly: !!this.ui.routeOnly || undefined, annotations: chosen.map((a) => ({ ...a, route: a.route || this.route, number: number.get(a) })) };
     }
     if (target.finishes && !payload.annotations.length && !opts.force) {
       this.showToast({ msg: 'This round has nothing to copy.', action: { label: 'Copy anyway', fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
@@ -3029,7 +3178,7 @@ export class Hitmark {
     // to another area somewhere else on the page.
     const want = new Map();
     for (const a of this.batch.annotations.concat(this.active?.ann.draft ? [this.active.ann] : [])) {
-      if (a.resolved || a.detached || a.kind !== 'area') continue;
+      if (a.resolved || a.detached || a.kind !== 'area' || this.settling || !this.isHere(a)) continue;
       const g = this.geom(a);
       if (g) want.set(a.id, [a, g]);
     }
@@ -3064,7 +3213,7 @@ export class Hitmark {
     const anns = this.batch.annotations.slice();
     if (this.active?.ann.draft) anns.push(this.active.ann);
     // Numbers stay stable within a round: resolved and detached notes keep their slot, just no pin.
-    const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => (!a.resolved || a._leaving) && !a.detached));
+    const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => (!a.resolved || a._leaving) && !a.detached && !this.settling && this.isHere(a)));
     for (const pin of [...this.pins.children]) if (!want.has(pin.dataset.id)) pin.remove();
     for (const [id, [ann, i]] of want) {
       let pin = this.pins.querySelector(`[data-id="${id}"]`);

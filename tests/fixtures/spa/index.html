@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shop · SPA</title>
+  <!-- A tiny History-API single-page app: the same HTML is served for every /spa/* path; links
+       pushState and re-render #app (asynchronously, like a framework); popstate re-renders. -->
+  <style>
+    body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #fafafa; color: #111; }
+    nav { display: flex; gap: 16px; height: 56px; align-items: center; padding: 0 32px; border-bottom: 1px solid #e5e7eb; background: #fff; }
+    nav a { color: #4f46e5; text-decoration: none; }
+    main { max-width: 880px; margin: 0 auto; padding: 40px 32px; }
+    .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 24px; margin-top: 24px; }
+    button { font: inherit; padding: 10px 16px; border-radius: 10px; border: 1px solid #4f46e5; background: #4f46e5; color: #fff; }
+  </style>
+</head>
+<body>
+  <nav><a href="/spa/" data-link id="nav-home">Home</a><a href="/spa/pricing" data-link id="nav-pricing">Pricing</a><a href="/spa/about?tab=team" data-link id="nav-about">About</a></nav>
+  <main id="app"></main>
+  <script>
+    const views = {
+      '/spa/': '<h1>Home</h1><p class="lede">Welcome to the shop.</p><div class="card"><h2>Featured</h2><button id="cta" type="button">Start shopping</button></div>',
+      '/spa/pricing': '<h1>Pricing</h1><p class="lede">Plans for every team.</p><div class="card"><h2>Pro</h2><p class="price">$20 / month</p><button id="buy" type="button">Buy Pro</button></div>',
+      '/spa/about': '<h1>About</h1><p class="lede">We are a team of five.</p><div class="card"><h2>Team</h2><button id="join" type="button">Join us</button></div>',
+    };
+    window.__renders = 0;
+    window.__appPops = 0;
+    const paint = () => {
+      document.getElementById('app').innerHTML = views[location.pathname] || '<h1>Not found</h1>';
+      window.__renders++;
+    };
+    const render = () => setTimeout(paint, 40); // async, like a framework commit
+    document.addEventListener('click', (e) => {
+      const a = e.target.closest('a[data-link]');
+      if (!a) return;
+      e.preventDefault();
+      history.pushState({ app: a.getAttribute('href') }, '', a.getAttribute('href'));
+      render();
+    });
+    addEventListener('popstate', () => (window.__appPops++, render()));
+    history.replaceState({ app: 'boot' }, '', location.href);
+    paint();
+  </script>
+  <script src="/hitmark.js" defer></script>
+</body>
+</html>

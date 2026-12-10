@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Page A · MPA</title>
+  <!-- Multi-page site: plain links, every navigation is a full page load (no History API calls). -->
+  <style>body { margin: 0; font: 15px/1.5 sans-serif; background: #fff; color: #111; } nav { padding: 16px 32px; border-bottom: 1px solid #eee; } main { padding: 40px 32px; } button { font: inherit; padding: 10px 16px; }</style>
+</head>
+<body>
+  <nav><a href="/mpa/a.html" id="to-a">A</a> · <a href="/mpa/b.html" id="to-b">B</a></nav>
+  <main><h1>Page A</h1><p class="lede">The first page of a classic multi-page site.</p><button id="a-btn" type="button">Action A</button></main>
+  <script src="/hitmark.js" defer></script>
+</body>
+</html>
