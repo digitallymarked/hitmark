@@ -30,6 +30,7 @@ export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const platform = typeof navigator === 'undefined' ? '' : (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '';
 export const isMac = /mac|iphone|ipad|ios/i.test(platform);
 export const modKey = isMac ? '⌘' : 'Ctrl';
+export const altKey = isMac ? '⌥' : 'Alt';
 export const undoKeys = isMac ? '⌘Z' : 'Ctrl+Z';
 export const redoKeys = isMac ? '⇧⌘Z' : 'Ctrl+Y';
 

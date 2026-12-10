@@ -324,6 +324,12 @@ kbd {
 .outline[data-soft] { box-shadow: 0 0 0 1.5px var(--hm-annotation); background: var(--hm-annotation-soft); }
 .outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-faint); }
 .outline[data-mark][data-active] { border-style: solid; background: var(--hm-annotation-soft); }
+/* Saved areas are hit targets outside modes (in modes the catcher hit-tests them). Hover / a focused
+   pin: solid border plus a 1px ring, no geometry change. Never while collapsed or leaving. */
+.root:not([data-mode]):not([data-collapsed]) .outline[data-mark]:not([data-leaving]) { pointer-events: auto; cursor: pointer; }
+.outline[data-mark][data-hover],
+.root:not([data-mode]):not([data-collapsed]) .outline[data-mark]:not([data-leaving]):hover { border-style: solid; box-shadow: 0 0 0 1px var(--hm-annotation); }
+.catcher[data-area] { cursor: pointer; }
 
 /* ---------- Pins ---------- */
 .pin {
@@ -332,7 +338,10 @@ kbd {
   background: var(--hm-annotation-fill); color: var(--hm-annotation-fg);
   font: 600 10px/1 var(--font); font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 1.5px var(--bg-solid), 0 2px 6px rgba(0, 0, 0, 0.22);
-  transform: translate(var(--x), var(--y));
+  /* Position with the individual translate property, never transform: the exit animates scale, and
+     scale composes inside translate (about the pin's own centre). With transform: translate(), scale
+     applied about the layout box at the viewport's top-left, so a leaving pin flew toward 0.6\xD7(x, y). */
+  translate: var(--x) var(--y);
   border-radius: 999px;
   transition: box-shadow 120ms ease, background-color 120ms ease;
 }
@@ -660,6 +669,7 @@ kbd {
   var platform = typeof navigator === "undefined" ? "" : navigator.userAgentData && navigator.userAgentData.platform || navigator.platform || navigator.userAgent || "";
   var isMac = /mac|iphone|ipad|ios/i.test(platform);
   var modKey = isMac ? "\u2318" : "Ctrl";
+  var altKey = isMac ? "\u2325" : "Alt";
   var undoKeys = isMac ? "\u2318Z" : "Ctrl+Z";
   var redoKeys = isMac ? "\u21E7\u2318Z" : "Ctrl+Y";
   function isUndoKey(e) {
@@ -2134,7 +2144,7 @@ kbd {
       this.listBadge = h("span", { class: "badge" });
       this.dotBadge = h("span", { class: "badge" });
       this.btn = {
-        point: tb("point", icon("point"), "Point or drag an area", "C"),
+        point: tb("point", icon("point"), `Point or drag an area \xB7 ${altKey}-click inside an area drops a pin`, "C"),
         element: tb("element", icon("element"), "Pick elements", "S"),
         text: tb("text", icon("text"), "Edit text", "T"),
         list: tb("list", [icon("list"), this.listBadge], "Notes & history", "L"),
@@ -2265,6 +2275,7 @@ kbd {
       this.catcher.addEventListener("pointerup", (e) => this.onCatcherUp(e));
       this.catcher.addEventListener("pointerleave", () => {
         if (this.drag) return;
+        this.setHoverArea(null);
         this.hoverEl = null;
         this.schedule();
       });
@@ -2494,6 +2505,8 @@ kbd {
       if (this.editing && mode !== "text") this.commitEdit();
       if (this.mode !== mode) this.selection = [];
       this.mode = mode;
+      this.root.toggleAttribute("data-mode", !!mode);
+      this.setHoverArea(null);
       for (const k of Object.keys(MODES)) this.btn[k].setAttribute("aria-pressed", String(k === mode));
       this.syncCatcher();
       if (mode) this.catcher.setAttribute("data-mode", mode);
@@ -2529,6 +2542,7 @@ kbd {
         }
         return;
       }
+      this.setHoverArea(this.bypassArea(e) ? null : this.areaAt(x, y));
       const el = this.elementAt(x, y);
       this.pointer = { x, y };
       if (el !== this.hoverEl || this.mode === "point") {
@@ -2539,6 +2553,8 @@ kbd {
     onCatcherDown(e) {
       e.preventDefault();
       if (e.button !== 0) return;
+      this.downAt = { x: e.clientX, y: e.clientY };
+      this.setHoverArea(null);
       if (this.active) this.closeActive(true, true);
       if (this.mode === "text") {
         this.catcher.setPointerCapture(e.pointerId);
@@ -2551,6 +2567,17 @@ kbd {
       }
     }
     onCatcherUp(e) {
+      const d0 = this.downAt;
+      this.downAt = null;
+      if (d0 && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) < 4 && !this.bypassArea(e)) {
+        const hit = this.areaAt(d0.x, d0.y);
+        if (hit) {
+          this.drag = null;
+          this.drawing.removeAttribute("data-on");
+          this.openPop(hit);
+          return;
+        }
+      }
       if (this.mode === "text" && this.drag?.text) {
         const d = this.drag;
         this.drag = null;
@@ -2572,6 +2599,45 @@ kbd {
         const el = this.elementAt(e.clientX, e.clientY);
         if (el) this.pickElement(el, e.shiftKey || e.altKey || e.metaKey);
       }
+    }
+    // The smallest saved, visible area containing the viewport point (nested areas: the inner one).
+    areaAt(x, y) {
+      let best = null;
+      let size = Infinity;
+      for (const a of this.batch.annotations) {
+        if (a.kind !== "area" || a.resolved || a.detached || a._leaving) continue;
+        const g = this.geom(a);
+        if (!g || x < g.x - 1 || x > g.x + g.w + 1 || y < g.y - 1 || y > g.y + g.h + 1) continue;
+        if (g.w * g.h < size) best = a, size = g.w * g.h;
+      }
+      return best;
+    }
+    bypassArea(e) {
+      return e.altKey || this.mode === "element" && (e.shiftKey || e.metaKey);
+    }
+    setHoverArea(a) {
+      const id = a ? a.id : null;
+      if (id === (this.hoverArea || null)) return;
+      this.hoverArea = id;
+      this.catcher.toggleAttribute("data-area", !!id);
+      this.schedule();
+    }
+    // Outside modes the area rectangle is its own hit target (see css.js): click opens, drag does nothing.
+    bindMark(m) {
+      m.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.markDown = { x: e.clientX, y: e.clientY };
+      });
+      m.addEventListener("pointerup", (e) => {
+        const d = this.markDown;
+        this.markDown = null;
+        if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 4) return;
+        const a = this.areaAt(d.x, d.y) || this.batch.annotations.find((x) => x.id === m.dataset.id);
+        if (!a) return;
+        this.active?.ann === a ? this.closeActive(true) : this.openPop(a);
+      });
     }
     onCatcherWheel(e) {
       let el = this.elementAt(e.clientX, e.clientY);
@@ -2834,6 +2900,7 @@ kbd {
     }
     applyCollapsed(c, instant) {
       this.toolbar.toggleAttribute("data-collapsed", c);
+      this.root?.toggleAttribute("data-collapsed", c);
       this.tools.inert = c;
       this.dot.setAttribute("aria-expanded", String(!c));
       this.dot.setAttribute("aria-label", c ? "Open hitmark" : "Collapse hitmark");
@@ -4568,19 +4635,24 @@ kbd {
       this.setChip(shortLabel(el), `${Math.round(r.width)} \xD7 ${Math.round(r.height)}`, r.left, r.top - m[0], r.bottom + m[2]);
     }
     drawOutlines() {
-      const marks = [];
+      const want = /* @__PURE__ */ new Map();
       for (const a of this.batch.annotations.concat(this.active?.ann.draft ? [this.active.ann] : [])) {
-        if (a.resolved || a.detached) continue;
-        if (a.kind === "area") {
-          const g = this.geom(a);
-          if (g) marks.push([g, this.active?.ann === a, a._leaving]);
-        }
+        if (a.resolved || a.detached || a.kind !== "area") continue;
+        const g = this.geom(a);
+        if (g) want.set(a.id, [a, g]);
       }
-      sync(this.marks, marks.length, () => h("div", { class: "outline", "data-mark": "" }));
-      marks.forEach(([g, on, leaving], i) => {
-        place(this.marks.children[i], g, on);
-        this.marks.children[i].toggleAttribute("data-leaving", !!leaving);
-      });
+      for (const m of [...this.marks.children]) if (!want.has(m.dataset.id)) m.remove();
+      for (const [id, [a, g]] of want) {
+        let m = this.marks.querySelector(`[data-id="${id}"]`);
+        if (!m) {
+          m = h("div", { class: "outline", "data-mark": "", "data-id": id });
+          this.bindMark(m);
+          this.marks.append(m);
+        }
+        place(m, g, this.active?.ann === a);
+        m.toggleAttribute("data-leaving", !!a._leaving);
+        m.toggleAttribute("data-hover", !a.draft && (this.hoverArea === id || this.hoverPin?.id === id || this.focusPin === id));
+      }
       const els = [...this.selection];
       if (this.active && this.active.ann.kind === "element") els.push(...this.elementsOf(this.active.ann));
       if (this.hoverPin && this.hoverPin.kind !== "area") els.push(...this.elementsOf(this.hoverPin));
@@ -4614,6 +4686,8 @@ kbd {
             if (a) this.active?.ann === a ? this.closeActive(true) : this.openPop(a);
           });
           pin.addEventListener("pointerenter", () => (this.hoverPin = this.batch.annotations.find((x2) => x2.id === id), this.schedule()));
+          pin.addEventListener("focus", () => (this.focusPin = id, this.schedule()));
+          pin.addEventListener("blur", () => (this.focusPin = null, this.schedule()));
           pin.addEventListener("pointerleave", () => (this.hoverPin = null, this.schedule()));
           this.pins.append(pin);
         }

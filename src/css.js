@@ -335,6 +335,12 @@ kbd {
 .outline[data-soft] { box-shadow: 0 0 0 1.5px var(--hm-annotation); background: var(--hm-annotation-soft); }
 .outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-faint); }
 .outline[data-mark][data-active] { border-style: solid; background: var(--hm-annotation-soft); }
+/* Saved areas are hit targets outside modes (in modes the catcher hit-tests them). Hover / a focused
+   pin: solid border plus a 1px ring, no geometry change. Never while collapsed or leaving. */
+.root:not([data-mode]):not([data-collapsed]) .outline[data-mark]:not([data-leaving]) { pointer-events: auto; cursor: pointer; }
+.outline[data-mark][data-hover],
+.root:not([data-mode]):not([data-collapsed]) .outline[data-mark]:not([data-leaving]):hover { border-style: solid; box-shadow: 0 0 0 1px var(--hm-annotation); }
+.catcher[data-area] { cursor: pointer; }
 
 /* ---------- Pins ---------- */
 .pin {
@@ -343,7 +349,10 @@ kbd {
   background: var(--hm-annotation-fill); color: var(--hm-annotation-fg);
   font: 600 10px/1 var(--font); font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 1.5px var(--bg-solid), 0 2px 6px rgba(0, 0, 0, 0.22);
-  transform: translate(var(--x), var(--y));
+  /* Position with the individual translate property, never transform: the exit animates scale, and
+     scale composes inside translate (about the pin's own centre). With transform: translate(), scale
+     applied about the layout box at the viewport's top-left, so a leaving pin flew toward 0.6×(x, y). */
+  translate: var(--x) var(--y);
   border-radius: 999px;
   transition: box-shadow 120ms ease, background-color 120ms ease;
 }

@@ -1,6 +1,6 @@
 import { css } from './css.js';
 import { icon } from './icons.js';
-import { h, clamp, modKey, undoKeys, redoKeys, isUndoKey, isEditableEvent, prefersReducedMotion } from './dom.js';
+import { h, clamp, modKey, altKey, undoKeys, redoKeys, isUndoKey, isEditableEvent, prefersReducedMotion } from './dom.js';
 import { describe, resolve, shortLabel, isContainer, nearestMeaningful, visibleText, isMeaningful, overlapsIn, robustSelector, isHollowHit, insertionAt } from './inspect.js';
 import { assignNames, toMarkdown, toHTML, toJSON, slugFor, extFor, fmtSize, isMedia } from './format.js';
 import { putBatch, getBatch, deleteBatch, listHistory, putBlob, getBlob, deleteBlobs, loadUI, saveUI, pageKey, draftId } from './store.js';
@@ -183,7 +183,7 @@ export class Hitmark {
     this.listBadge = h('span', { class: 'badge' });
     this.dotBadge = h('span', { class: 'badge' });
     this.btn = {
-      point: tb('point', icon('point'), 'Point or drag an area', 'C'),
+      point: tb('point', icon('point'), `Point or drag an area · ${altKey}-click inside an area drops a pin`, 'C'),
       element: tb('element', icon('element'), 'Pick elements', 'S'),
       text: tb('text', icon('text'), 'Edit text', 'T'),
       list: tb('list', [icon('list'), this.listBadge], 'Notes & history', 'L'),
@@ -311,6 +311,7 @@ export class Hitmark {
     this.catcher.addEventListener('pointerup', (e) => this.onCatcherUp(e));
     this.catcher.addEventListener('pointerleave', () => {
       if (this.drag) return;
+      this.setHoverArea(null);
       this.hoverEl = null;
       this.schedule();
     });
@@ -564,6 +565,8 @@ export class Hitmark {
     if (this.editing && mode !== 'text') this.commitEdit();
     if (this.mode !== mode) this.selection = [];
     this.mode = mode;
+    this.root.toggleAttribute('data-mode', !!mode); // areas take clicks themselves only outside modes
+    this.setHoverArea(null);
     for (const k of Object.keys(MODES)) this.btn[k].setAttribute('aria-pressed', String(k === mode));
     this.syncCatcher();
     if (mode) this.catcher.setAttribute('data-mode', mode);
@@ -602,6 +605,7 @@ export class Hitmark {
       }
       return;
     }
+    this.setHoverArea(this.bypassArea(e) ? null : this.areaAt(x, y));
     const el = this.elementAt(x, y);
     this.pointer = { x, y };
     if (el !== this.hoverEl || this.mode === 'point') {
@@ -613,6 +617,8 @@ export class Hitmark {
   onCatcherDown(e) {
     e.preventDefault();
     if (e.button !== 0) return;
+    this.downAt = { x: e.clientX, y: e.clientY };
+    this.setHoverArea(null);
     if (this.active) this.closeActive(true, true);
     if (this.mode === 'text') {
       this.catcher.setPointerCapture(e.pointerId);
@@ -626,6 +632,19 @@ export class Hitmark {
   }
 
   onCatcherUp(e) {
+    // A plain click (under 4px of travel) inside a saved area opens that area, in any mode. A drag that
+    // starts inside one still draws (nested areas); Alt-click (Shift/⌘ in element mode) bypasses it.
+    const d0 = this.downAt;
+    this.downAt = null;
+    if (d0 && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) < 4 && !this.bypassArea(e)) {
+      const hit = this.areaAt(d0.x, d0.y);
+      if (hit) {
+        this.drag = null;
+        this.drawing.removeAttribute('data-on');
+        this.openPop(hit);
+        return;
+      }
+    }
     if (this.mode === 'text' && this.drag?.text) {
       const d = this.drag;
       this.drag = null;
@@ -647,6 +666,49 @@ export class Hitmark {
       const el = this.elementAt(e.clientX, e.clientY);
       if (el) this.pickElement(el, e.shiftKey || e.altKey || e.metaKey);
     }
+  }
+
+  // The smallest saved, visible area containing the viewport point (nested areas: the inner one).
+  areaAt(x, y) {
+    let best = null;
+    let size = Infinity;
+    for (const a of this.batch.annotations) {
+      if (a.kind !== 'area' || a.resolved || a.detached || a._leaving) continue;
+      const g = this.geom(a);
+      if (!g || x < g.x - 1 || x > g.x + g.w + 1 || y < g.y - 1 || y > g.y + g.h + 1) continue;
+      if (g.w * g.h < size) (best = a), (size = g.w * g.h);
+    }
+    return best;
+  }
+
+  bypassArea(e) {
+    return e.altKey || (this.mode === 'element' && (e.shiftKey || e.metaKey));
+  }
+
+  setHoverArea(a) {
+    const id = a ? a.id : null;
+    if (id === (this.hoverArea || null)) return;
+    this.hoverArea = id;
+    this.catcher.toggleAttribute('data-area', !!id);
+    this.schedule();
+  }
+
+  // Outside modes the area rectangle is its own hit target (see css.js): click opens, drag does nothing.
+  bindMark(m) {
+    m.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.markDown = { x: e.clientX, y: e.clientY };
+    });
+    m.addEventListener('pointerup', (e) => {
+      const d = this.markDown;
+      this.markDown = null;
+      if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 4) return;
+      const a = this.areaAt(d.x, d.y) || this.batch.annotations.find((x) => x.id === m.dataset.id);
+      if (!a) return;
+      this.active?.ann === a ? this.closeActive(true) : this.openPop(a);
+    });
   }
 
   onCatcherWheel(e) {
@@ -930,6 +992,7 @@ export class Hitmark {
 
   applyCollapsed(c, instant) {
     this.toolbar.toggleAttribute('data-collapsed', c);
+    this.root?.toggleAttribute('data-collapsed', c);
     this.tools.inert = c;
     this.dot.setAttribute('aria-expanded', String(!c));
     this.dot.setAttribute('aria-label', c ? 'Open hitmark' : 'Collapse hitmark');
@@ -2803,19 +2866,26 @@ export class Hitmark {
 
   drawOutlines() {
     // Persistent marks: area rectangles.
-    const marks = [];
+    // Keyed by note id, never reused by index: a leaving area must not hand its element (mid-fade)
+    // to another area somewhere else on the page.
+    const want = new Map();
     for (const a of this.batch.annotations.concat(this.active?.ann.draft ? [this.active.ann] : [])) {
-      if (a.resolved || a.detached) continue;
-      if (a.kind === 'area') {
-        const g = this.geom(a);
-        if (g) marks.push([g, this.active?.ann === a, a._leaving]);
-      }
+      if (a.resolved || a.detached || a.kind !== 'area') continue;
+      const g = this.geom(a);
+      if (g) want.set(a.id, [a, g]);
     }
-    sync(this.marks, marks.length, () => h('div', { class: 'outline', 'data-mark': '' }));
-    marks.forEach(([g, on, leaving], i) => {
-      place(this.marks.children[i], g, on);
-      this.marks.children[i].toggleAttribute('data-leaving', !!leaving);
-    });
+    for (const m of [...this.marks.children]) if (!want.has(m.dataset.id)) m.remove();
+    for (const [id, [a, g]] of want) {
+      let m = this.marks.querySelector(`[data-id="${id}"]`);
+      if (!m) {
+        m = h('div', { class: 'outline', 'data-mark': '', 'data-id': id });
+        this.bindMark(m);
+        this.marks.append(m);
+      }
+      place(m, g, this.active?.ann === a);
+      m.toggleAttribute('data-leaving', !!a._leaving);
+      m.toggleAttribute('data-hover', !a.draft && (this.hoverArea === id || this.hoverPin?.id === id || this.focusPin === id));
+    }
 
     // Transient outlines: multi-selection, the element(s) of the open note, hovered pin.
     const els = [...this.selection];
@@ -2853,6 +2923,8 @@ export class Hitmark {
           if (a) this.active?.ann === a ? this.closeActive(true) : this.openPop(a);
         });
         pin.addEventListener('pointerenter', () => ((this.hoverPin = this.batch.annotations.find((x) => x.id === id)), this.schedule()));
+        pin.addEventListener('focus', () => ((this.focusPin = id), this.schedule()));
+        pin.addEventListener('blur', () => ((this.focusPin = null), this.schedule()));
         pin.addEventListener('pointerleave', () => ((this.hoverPin = null), this.schedule()));
         this.pins.append(pin);
       }
