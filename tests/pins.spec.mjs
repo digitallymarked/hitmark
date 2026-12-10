@@ -65,8 +65,10 @@ async function open(page, path) {
   await page.keyboard.press('c');
 }
 
+// The body plus its 4px active/focus ring must stay off the target's text.
 function expectClear(pin, rects, label) {
-  const hit = rects.reduce((s, t) => s + overlap(pin, t), 0);
+  const ring = { l: pin.l - 4, t: pin.t - 4, r: pin.r + 4, b: pin.b + 4, n: pin.n };
+  const hit = rects.reduce((s, t) => s + overlap(ring, t), 0);
   expect(hit, `${label}: pin ${pin.n} body over the target text (px²)`).toBeLessThanOrEqual(1);
 }
 
@@ -78,7 +80,12 @@ test('point pins: body off the target text, tip dot on the click point (light de
   await drop(page, li, 'Seats');
   const lede = await textPoint(page, '.lede', 0.25);
   await drop(page, lede, 'Lede');
-  const pins = await pinGeom(page, 3);
+  // The theme screenshot's click: a few px above the label's middle, at its left.
+  const up2 = { x: up.x - 7, y: up.y - 4 };
+  await drop(page, up2, 'Upgrade, upper half');
+  const pins = await pinGeom(page, 4);
+  expect(Math.hypot(pins[3].tip.x - up2.x, pins[3].tip.y - up2.y)).toBeLessThanOrEqual(1);
+  expectClear(pins[3], await textRects(page, '[data-testid=upgrade]'), 'Upgrade to Team (upper half)');
   for (const [pin, at] of [[pins[0], up], [pins[1], li], [pins[2], lede]]) {
     expect(Math.abs(pin.tip.x - at.x), `pin ${pin.n} tip x`).toBeLessThanOrEqual(1);
     expect(Math.abs(pin.tip.y - at.y), `pin ${pin.n} tip y`).toBeLessThanOrEqual(1);

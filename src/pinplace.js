@@ -13,6 +13,7 @@ const PUSH = 6; // extra step away from the anchor per push, along the diagonal 
 const PUSHES = 5;
 const PUSH_COST = 30;
 const EDGE = 2; // keep this far inside the viewport
+const RING = 4; // .pin[data-active] ring: 0 0 0 4px
 const QUADS = ['ur', 'ul', 'dr', 'dl'];
 const INTERACTIVE = 'a[href],button,input,select,textarea,label,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[contenteditable]:not([contenteditable=false])';
 
@@ -136,7 +137,8 @@ export function choose(anchor, w, h, obs, placed, vw, vh) {
   const line = anchor.kind === 'point' ? (t) => t.t <= anchor.y && t.b >= anchor.y : () => false;
   let best = null;
   for (const cand of candidates(anchor, w, h)) {
-    const c = { l: cand.c.l - 2, t: cand.c.t - 2, r: cand.c.r + 2, b: cand.c.b + 2 };
+    // Measured with the active/focus ring (4px outside the body), so even an open pin's ring stays off text.
+    const c = { l: cand.c.l - RING, t: cand.c.t - RING, r: cand.c.r + RING, b: cand.c.b + RING };
     let s = cand.cost;
     // The line under the point is what is being annotated: weigh it most.
     for (const t of obs.text) s += area(c, t) * (line(t) ? 6 : 2);

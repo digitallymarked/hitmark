@@ -2109,6 +2109,7 @@ kbd {
   var PUSHES = 5;
   var PUSH_COST = 30;
   var EDGE = 2;
+  var RING = 4;
   var QUADS = ["ur", "ul", "dr", "dl"];
   var INTERACTIVE = "a[href],button,input,select,textarea,label,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[contenteditable]:not([contenteditable=false])";
   var area = (a, b) => {
@@ -2219,7 +2220,7 @@ kbd {
     const line = anchor.kind === "point" ? (t) => t.t <= anchor.y && t.b >= anchor.y : () => false;
     let best = null;
     for (const cand of candidates(anchor, w, h2)) {
-      const c2 = { l: cand.c.l - 2, t: cand.c.t - 2, r: cand.c.r + 2, b: cand.c.b + 2 };
+      const c2 = { l: cand.c.l - RING, t: cand.c.t - RING, r: cand.c.r + RING, b: cand.c.b + RING };
       let s = cand.cost;
       for (const t of obs.text) s += area(c2, t) * (line(t) ? 6 : 2);
       for (const i of obs.inter) s += area(c2, i) * 0.15;
