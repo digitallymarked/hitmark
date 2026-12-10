@@ -385,16 +385,26 @@ kbd {
   border-radius: 999px;
   transition: box-shadow 120ms ease, background-color 120ms ease;
 }
-/* Point pins: a 6px tip dot sits exactly on the recorded point; the numbered body floats
-   8px up-right of it (sharp corner toward the tip) so it does not cover the text it marks. */
-.pin[data-kind="point"] { border-radius: 999px 999px 999px 3px; }
+/* Bodies sit next to their anchor, never on it (placement in pinplace.js): data-q is the quadrant
+   (u/d, r/l) and the sharp corner faces the anchor. Point pins add a 6px tip dot exactly on the
+   recorded point at --tx/--ty; a leader joins body and dot only when the body was pushed further out.
+   Scale (enter/exit/hover) is about the body's centre; a point pin's about its tip, so the dot never moves. */
+.pin[data-kind="point"] { transform-origin: var(--tx, 50%) var(--ty, 50%); }
+.pin[data-q="ur"] { border-radius: 999px 999px 999px 3px; }
+.pin[data-q="ul"] { border-radius: 999px 999px 3px 999px; }
+.pin[data-q="dr"] { border-radius: 3px 999px 999px 999px; }
+.pin[data-q="dl"] { border-radius: 999px 3px 999px 999px; }
 .pin[data-kind="point"]::after {
-  content: ""; position: absolute; left: -11px; bottom: -11px; width: 6px; height: 6px; border-radius: 999px;
+  content: ""; position: absolute; left: calc(var(--tx, -8px) - 3px); top: calc(var(--ty, 26px) - 3px); width: 6px; height: 6px; border-radius: 999px;
   background: var(--hm-annotation-fill); box-shadow: 0 0 0 1.5px var(--page-halo); pointer-events: none;
+}
+.pin[data-lead]::before {
+  content: ""; position: absolute; left: var(--lx); top: calc(var(--ly) - 0.5px); width: var(--ll); height: 1px;
+  background: var(--hm-annotation-fill); opacity: 0.8; transform-origin: 0 50%; rotate: var(--la); pointer-events: none;
 }
 /* Hover: see through the body to what is underneath; the number stays legible. */
 @media (hover: hover) and (pointer: fine) {
-  .pin:hover:not([data-active]) { background: color-mix(in srgb, var(--hm-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
+  .pin:hover:not([data-active]):not([data-leaving]) { background: color-mix(in srgb, var(--hm-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); scale: 1.06; box-shadow: 0 0 0 1.5px var(--page-halo), 0 4px 10px rgba(0, 0, 0, 0.26); }
 }
 .pin > span { animation: pin-in 250ms var(--spring); display: block; }
 .pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 2px var(--page-halo), 0 0 0 4px var(--page-ring), 0 2px 6px rgba(0,0,0,0.22); }

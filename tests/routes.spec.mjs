@@ -95,8 +95,13 @@ test('SPA: a route change closes the popover and waits for the new DOM before pl
   // The pin sits on the re-rendered button (anchor resolved after the async render), not at a stale spot.
   await expect.poll(async () => {
     const b = await page.locator('#buy').boundingBox();
-    const p = await ui(page, '.pin').first().boundingBox();
-    return p && Math.abs(p.x - (b.x + b.width / 2 + 8)) < 3;
+    // The tip dot (the pin's ::after) sits on the recorded point, the button's centre.
+    const tip = await ui(page, '.pin').first().evaluate((p) => {
+      const r = p.getBoundingClientRect();
+      const a = getComputedStyle(p, '::after');
+      return { x: r.left + parseFloat(a.left) + 3, y: r.top + parseFloat(a.top) + 3 };
+    });
+    return Math.abs(tip.x - (b.x + b.width / 2)) < 3 && Math.abs(tip.y - (b.y + b.height / 2)) < 3;
   }).toBe(true);
   await context.close();
 });

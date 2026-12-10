@@ -6,6 +6,7 @@ import { assignNames, toMarkdown, toHTML, toJSON, slugFor, extFor, fmtSize, isMe
 import { putBatch, getBatch, deleteBatch, listHistory, putBlob, getBlob, deleteBlobs, loadUI, saveUI, pageKey, draftId, routeKey, migrateRoutes } from './store.js';
 import { getTargets, getTarget } from './targets/index.js';
 import { detectPageTheme } from './theme.js';
+import { measureObstacles, neighbourhood, choose, GAP } from './pinplace.js';
 import { norm, fieldAttr, directTexts, ownText, textNodeAt, offsetAt, wordAt, changedSegment, multiline, elementText, snippet, countVisible } from './textedit.js';
 
 const MARGIN = 16;
@@ -446,7 +447,9 @@ export class Hitmark {
     on(window, 'blur', () => this.setPeek(false));
     // The undo history dies with the page: free the blobs only it was keeping.
     on(window, 'pagehide', () => this.gcBlobs(true));
-    this.mo = new MutationObserver(() => {
+    this.mo = new MutationObserver((recs) => {
+      // Text / structure changes invalidate the measured obstacles around pins (style churn doesn't).
+      if (recs.some((m) => m.type !== 'attributes')) this.domVersion = (this.domVersion || 0) + 1;
       this.schedule();
       // DOM edits (HMR, re-render, live reload) may have changed an annotated target. Debounced.
       clearTimeout(this.checkT);
@@ -2554,7 +2557,9 @@ export class Hitmark {
     let ax = x + pw / 2;
     let ay = y + ph / 2;
     if (g) {
-      const bottom = g.y + g.h;
+      // A point pin's body may sit below or above the point: hang the popover clear of it.
+      const pb = ann.kind === 'point' && this.pinBoxes?.get(ann.id);
+      const bottom = Math.max(g.y + g.h, pb ? pb.b - 14 + 6 : -Infinity);
       x = ann.kind === 'point' ? g.x - 12 : g.x;
       ax = g.x;
       if (innerHeight - bottom >= ph + 20) (y = bottom + (ann.kind === 'point' ? 14 : 8)), (ay = bottom);
@@ -3215,6 +3220,7 @@ export class Hitmark {
     // Numbers stay stable within a round: resolved and detached notes keep their slot, just no pin.
     const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => (!a.resolved || a._leaving) && !a.detached && !this.settling && this.isHere(a)));
     for (const pin of [...this.pins.children]) if (!want.has(pin.dataset.id)) pin.remove();
+    const todo = [];
     for (const [id, [ann, i]] of want) {
       let pin = this.pins.querySelector(`[data-id="${id}"]`);
       if (!pin) {
@@ -3248,27 +3254,65 @@ export class Hitmark {
       const g = this.geom(ann);
       const visible = g && g.y + g.h > -24 && g.y < innerHeight + 24 && g.x + g.w > -24 && g.x < innerWidth + 24;
       pin.toggleAttribute('data-hidden', !visible || !!this.ui.collapsed);
-      if (!visible) continue;
-      let x;
-      let y;
-      if (ann.kind === 'point') {
-        // Tip dot (::after) on the point; the 18px body sits 8px up-right so it does not cover the target.
-        x = g.x + 8;
-        y = g.y - 8 - 18;
-      } else if (ann.kind === 'area') {
-        x = g.x - 9;
-        y = g.y - 9;
-      } else if (g.last) {
-        // Text edits: just after the end of the edited text, on its last line, so it covers nothing.
-        x = g.last.right + 4;
-        y = g.last.top + g.last.height / 2 - 9;
-      } else {
-        x = g.x + g.w - 9;
-        y = g.y - 9;
-      }
-      pin.style.setProperty('--x', `${Math.round(clamp(x, 2, innerWidth - 22))}px`);
-      pin.style.setProperty('--y', `${Math.round(clamp(y, 2, innerHeight - 20))}px`);
+      if (visible && !this.ui.collapsed) todo.push([pin, ann, g]);
     }
+    this.placePins(todo);
+  }
+
+  // Bodies go next to their anchor (tip dot / box corner), never over the text or controls it marks,
+  // and never on another pin. Writes only --x/--y (translate) and the tip offset: no transitions.
+  placePins(todo) {
+    const vw = innerWidth;
+    const vh = innerHeight;
+    // One layout read for every width, after all content writes above.
+    const sizes = todo.map(([pin]) => [pin.offsetWidth || 18, pin.offsetHeight || 18]);
+    const placed = [];
+    this.pinBoxes = new Map();
+    const cache = (this.obsCache ||= new Map());
+    const live = new Set();
+    todo.forEach(([pin, ann, g], i) => {
+      const [w, hh] = sizes[i];
+      const anchor = ann.kind === 'point' ? { kind: 'point', x: g.x, y: g.y } : { kind: 'box', box: { l: g.x, t: g.y, r: g.x + g.w, b: g.y + g.h } };
+      const { near, samples } = neighbourhood(anchor, w, hh);
+      const complete = near.l >= 0 && near.t >= 0 && near.r <= vw && near.b <= vh;
+      const key = [Math.round(g.x + scrollX), Math.round(g.y + scrollY), Math.round(g.w), Math.round(g.h), w, vw, vh, this.domVersion || 0, complete ? '' : `${scrollX},${scrollY}`].join(',');
+      live.add(ann.id);
+      let hit = cache.get(ann.id);
+      if (!hit || hit.key !== key) {
+        const o = measureObstacles(samples, near, (el) => el === this.host || el.localName === 'hitmark-overlay');
+        const toDoc = (r) => ({ l: r.l + scrollX, t: r.t + scrollY, r: r.r + scrollX, b: r.b + scrollY });
+        hit = { key, text: o.text.map(toDoc), inter: o.inter.map(toDoc) };
+        cache.set(ann.id, hit);
+      }
+      const toVp = (r) => ({ l: r.l - scrollX, t: r.t - scrollY, r: r.r - scrollX, b: r.b - scrollY });
+      const obs = { text: hit.text.map(toVp), inter: hit.inter.map(toVp) };
+      const { q, body, ax, ay } = choose(anchor, w, hh, obs, placed, vw, vh);
+      placed.push(body);
+      this.pinBoxes.set(ann.id, body);
+      const x = Math.round(body.l);
+      const y = Math.round(body.t);
+      pin.dataset.q = q;
+      pin.style.setProperty('--x', `${x}px`);
+      pin.style.setProperty('--y', `${y}px`);
+      // Anchor relative to the body: the tip dot's centre and the scale origin.
+      const tx = Math.round((ax - x) * 2) / 2;
+      const ty = Math.round((ay - y) * 2) / 2;
+      pin.style.setProperty('--tx', `${tx}px`);
+      pin.style.setProperty('--ty', `${ty}px`);
+      // Leader from the body's sharp corner to the tip, only when the body was pushed or clamped away.
+      const cx = q[1] === 'r' ? 0 : w;
+      const cy = q[0] === 'd' ? 0 : hh;
+      const len = Math.hypot(tx - cx, ty - cy);
+      const lead = ann.kind === 'point' && len > GAP * 1.5 + 2;
+      pin.toggleAttribute('data-lead', lead);
+      if (lead) {
+        pin.style.setProperty('--lx', `${cx}px`);
+        pin.style.setProperty('--ly', `${cy}px`);
+        pin.style.setProperty('--ll', `${Math.max(0, len - 3).toFixed(1)}px`);
+        pin.style.setProperty('--la', `${Math.atan2(ty - cy, tx - cx).toFixed(4)}rad`);
+      }
+    });
+    for (const id of cache.keys()) if (!live.has(id)) cache.delete(id);
   }
 
   // ================================================================ Toast

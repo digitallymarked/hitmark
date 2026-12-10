@@ -380,16 +380,26 @@ kbd {
   border-radius: 999px;
   transition: box-shadow 120ms ease, background-color 120ms ease;
 }
-/* Point pins: a 6px tip dot sits exactly on the recorded point; the numbered body floats
-   8px up-right of it (sharp corner toward the tip) so it does not cover the text it marks. */
-.pin[data-kind="point"] { border-radius: 999px 999px 999px 3px; }
+/* Bodies sit next to their anchor, never on it (placement in pinplace.js): data-q is the quadrant
+   (u/d, r/l) and the sharp corner faces the anchor. Point pins add a 6px tip dot exactly on the
+   recorded point at --tx/--ty; a leader joins body and dot only when the body was pushed further out.
+   Scale (enter/exit/hover) is about the body's centre; a point pin's about its tip, so the dot never moves. */
+.pin[data-kind="point"] { transform-origin: var(--tx, 50%) var(--ty, 50%); }
+.pin[data-q="ur"] { border-radius: 999px 999px 999px 3px; }
+.pin[data-q="ul"] { border-radius: 999px 999px 3px 999px; }
+.pin[data-q="dr"] { border-radius: 3px 999px 999px 999px; }
+.pin[data-q="dl"] { border-radius: 999px 3px 999px 999px; }
 .pin[data-kind="point"]::after {
-  content: ""; position: absolute; left: -11px; bottom: -11px; width: 6px; height: 6px; border-radius: 999px;
+  content: ""; position: absolute; left: calc(var(--tx, -8px) - 3px); top: calc(var(--ty, 26px) - 3px); width: 6px; height: 6px; border-radius: 999px;
   background: var(--hm-annotation-fill); box-shadow: 0 0 0 1.5px var(--page-halo); pointer-events: none;
+}
+.pin[data-lead]::before {
+  content: ""; position: absolute; left: var(--lx); top: calc(var(--ly) - 0.5px); width: var(--ll); height: 1px;
+  background: var(--hm-annotation-fill); opacity: 0.8; transform-origin: 0 50%; rotate: var(--la); pointer-events: none;
 }
 /* Hover: see through the body to what is underneath; the number stays legible. */
 @media (hover: hover) and (pointer: fine) {
-  .pin:hover:not([data-active]) { background: color-mix(in srgb, var(--hm-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
+  .pin:hover:not([data-active]):not([data-leaving]) { background: color-mix(in srgb, var(--hm-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); scale: 1.06; box-shadow: 0 0 0 1.5px var(--page-halo), 0 4px 10px rgba(0, 0, 0, 0.26); }
 }
 .pin > span { animation: pin-in 250ms var(--spring); display: block; }
 .pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 2px var(--page-halo), 0 0 0 4px var(--page-ring), 0 2px 6px rgba(0,0,0,0.22); }
@@ -916,8 +926,8 @@ kbd {
       if (better) best = c;
     };
     const boxes = (el) => [...el.getClientRects()];
-    const box = { left: x - far, right: x + far, top: y - far, bottom: y + far };
-    const hits = (r) => r.right >= box.left && r.left <= box.right && r.bottom >= box.top && r.top <= box.bottom;
+    const box2 = { left: x - far, right: x + far, top: y - far, bottom: y + far };
+    const hits = (r) => r.right >= box2.left && r.left <= box2.right && r.bottom >= box2.top && r.top <= box2.bottom;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode: (node) => node.nodeType === 1 && (skip(node) || /^(script|style|template|noscript|head)$/.test(node.localName)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
     });
@@ -2068,6 +2078,146 @@ kbd {
     return { theme: lum < 0.5 ? "dark" : "light", source: painted ? "background" : "canvas", lum };
   }
 
+  // src/pinplace.js
+  var GAP = 8;
+  var PUSH = 6;
+  var PUSHES = 5;
+  var PUSH_COST = 30;
+  var EDGE = 2;
+  var QUADS = ["ur", "ul", "dr", "dl"];
+  var INTERACTIVE = "a[href],button,input,select,textarea,label,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[contenteditable]:not([contenteditable=false])";
+  var area = (a, b) => {
+    const w = Math.min(a.r, b.r) - Math.max(a.l, b.l);
+    const h2 = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+    return w > 0 && h2 > 0 ? w * h2 : 0;
+  };
+  var box = (l, t, w, h2) => ({ l, t, r: l + w, b: t + h2 });
+  var outside = (c, vw, vh) => {
+    const full = (c.r - c.l) * (c.b - c.t);
+    return full - area(c, box(EDGE, EDGE, vw - 2 * EDGE, vh - 2 * EDGE));
+  };
+  function measureObstacles(samples, near, skip) {
+    const els = /* @__PURE__ */ new Set();
+    for (const s of samples) {
+      for (const fx of [0.15, 0.5, 0.85]) {
+        for (const fy of [0.15, 0.5, 0.85]) {
+          const x = s.l + (s.r - s.l) * fx;
+          const y = s.t + (s.b - s.t) * fy;
+          if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+          for (const el of document.elementsFromPoint(x, y)) {
+            if (skip(el)) continue;
+            els.add(el);
+            if (el === document.body || el === document.documentElement) break;
+          }
+        }
+      }
+    }
+    const text = [];
+    const inter = [];
+    const seenInter = /* @__PURE__ */ new Set();
+    const seenText = /* @__PURE__ */ new Set();
+    const range = document.createRange();
+    let budget = 300;
+    const addText = (n) => {
+      if (seenText.has(n) || !n.data.trim() || budget-- <= 0) return;
+      seenText.add(n);
+      range.selectNodeContents(n);
+      for (const r of range.getClientRects()) {
+        if (r.width < 0.5 || r.height < 0.5) continue;
+        const b = box(r.left, r.top, r.width, r.height);
+        if (area(b, near)) text.push(b);
+      }
+    };
+    const nearArea = (near.r - near.l) * (near.b - near.t);
+    for (const el of els) {
+      const ie = el.closest(INTERACTIVE);
+      if (ie && !seenInter.has(ie)) {
+        seenInter.add(ie);
+        const r2 = ie.getBoundingClientRect();
+        const b = box(r2.left, r2.top, r2.width, r2.height);
+        if (area(b, near)) inter.push(b);
+      }
+      const r = el.getBoundingClientRect();
+      if (el === document.body || el === document.documentElement || r.width * r.height > nearArea * 12) {
+        for (const n of el.childNodes) if (n.nodeType === 3) addText(n);
+        continue;
+      }
+      const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = tw.nextNode(); n && budget > 0; n = tw.nextNode()) addText(n);
+    }
+    return { text, inter };
+  }
+  function candidates(anchor, w, h2) {
+    const out = [];
+    const add = (q, cx, cy, sx, sy, cost) => {
+      for (let k = 0; k <= PUSHES; k++) {
+        const ox = cx + sx * (GAP + k * PUSH);
+        const oy = cy + sy * (GAP + k * PUSH);
+        out.push({ q, k, cost: cost + k * PUSH_COST, c: box(sx > 0 ? ox : ox - w, sy > 0 ? oy : oy - h2, w, h2), ax: cx, ay: cy });
+      }
+    };
+    if (anchor.kind === "point") {
+      QUADS.forEach((q, i) => add(q, anchor.x, anchor.y, q[1] === "r" ? 1 : -1, q[0] === "d" ? 1 : -1, i));
+      return out;
+    }
+    const { l, t, r, b } = anchor.box;
+    const g = GAP - 6;
+    const corner = { ur: [r, t], ul: [l, t], dr: [r, b], dl: [l, b] };
+    QUADS.forEach((q, i) => {
+      const [cx, cy] = corner[q];
+      const sx = q[1] === "r" ? 1 : -1;
+      const sy = q[0] === "d" ? 1 : -1;
+      for (let k = 0; k <= PUSHES; k++) {
+        const ox = cx + sx * (g + k * PUSH);
+        const oy = cy + sy * (g + k * PUSH);
+        out.push({ q, k, cost: i + k * PUSH_COST, c: box(sx > 0 ? ox : ox - w, sy > 0 ? oy : oy - h2, w, h2), ax: cx, ay: cy });
+      }
+    });
+    const flip = { ur: "dl", ul: "dr", dr: "ul", dl: "ur" };
+    QUADS.forEach((q, i) => {
+      const [cx, cy] = corner[q];
+      const sx = q[1] === "r" ? -1 : 1;
+      const sy = q[0] === "d" ? -1 : 1;
+      const ox = cx + sx * 2;
+      const oy = cy + sy * 2;
+      out.push({ q: flip[q], k: 0, cost: 400 + i, c: box(sx > 0 ? ox : ox - w, sy > 0 ? oy : oy - h2, w, h2), ax: cx, ay: cy, inside: true });
+    });
+    return out;
+  }
+  function neighbourhood(anchor, w, h2) {
+    const cs = candidates(anchor, w, h2);
+    const n = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+    for (const { c } of cs) n.l = Math.min(n.l, c.l), n.t = Math.min(n.t, c.t), n.r = Math.max(n.r, c.r), n.b = Math.max(n.b, c.b);
+    return { near: n, samples: cs.filter((x) => x.k === 0 || x.k === PUSHES).map((x) => x.c) };
+  }
+  function choose(anchor, w, h2, obs, placed, vw, vh) {
+    const line = anchor.kind === "point" ? (t) => t.t <= anchor.y && t.b >= anchor.y : () => false;
+    let best = null;
+    for (const cand of candidates(anchor, w, h2)) {
+      const c2 = { l: cand.c.l - 2, t: cand.c.t - 2, r: cand.c.r + 2, b: cand.c.b + 2 };
+      let s = cand.cost;
+      for (const t of obs.text) s += area(c2, t) * (line(t) ? 6 : 2);
+      for (const i of obs.inter) s += area(c2, i) * 0.15;
+      if (anchor.kind === "point" && cand.k) {
+        const ex = cand.q[1] === "r" ? cand.c.l : cand.c.r;
+        const ey = cand.q[0] === "d" ? cand.c.t : cand.c.b;
+        for (let f = 0.1; f < 1; f += 0.1) {
+          const x = anchor.x + (ex - anchor.x) * f;
+          const y = anchor.y + (ey - anchor.y) * f;
+          for (const t of obs.text) if (x >= t.l && x <= t.r && y >= t.t && y <= t.b) s += 12;
+        }
+      }
+      if (anchor.box && cand.inside) s += area(c2, anchor.box) * 0.5;
+      s += outside(cand.c, vw, vh) * 60;
+      for (const p of placed) s += area(c2, p) * 80;
+      if (!best || s < best.s) best = { ...cand, s };
+    }
+    const c = best.c;
+    const dx = Math.min(0, vw - EDGE - c.r) + Math.max(0, EDGE - c.l);
+    const dy = Math.min(0, vh - EDGE - c.b) + Math.max(0, EDGE - c.t);
+    return { q: best.q, k: best.k, body: box(c.l + dx, c.t + dy, w, h2), ax: best.ax, ay: best.ay };
+  }
+
   // src/textedit.js
   var norm = (s) => String(s ?? "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
   var SKIP = /^(script|style|noscript|template|textarea|select|option)$/;
@@ -2608,7 +2758,8 @@ kbd {
       on(window, "keyup", (e) => this.peek && e.key === "." && this.setPeek(false), true);
       on(window, "blur", () => this.setPeek(false));
       on(window, "pagehide", () => this.gcBlobs(true));
-      this.mo = new MutationObserver(() => {
+      this.mo = new MutationObserver((recs) => {
+        if (recs.some((m) => m.type !== "attributes")) this.domVersion = (this.domVersion || 0) + 1;
         this.schedule();
         clearTimeout(this.checkT);
         this.checkT = setTimeout(() => this.checkTargets(), 250);
@@ -3126,10 +3277,10 @@ kbd {
       if (meaningful.length >= 2) return;
       const ov = overlapsIn(container || document.body, r, { skip: (n) => n === this.host || n.localName === "hitmark-overlay" });
       if (!ov) return;
-      const outside = ov.items.filter((_, i) => !ov.itemEls[i].every((el) => meaningful.some((c) => c === el || c.contains(el))));
-      if (!outside.length) return;
+      const outside2 = ov.items.filter((_, i) => !ov.itemEls[i].every((el) => meaningful.some((c) => c === el || c.contains(el))));
+      if (!outside2.length) return;
       const extra = ov.els.filter((el) => !covered.some((c) => c === el || c.contains(el) || el.contains(c)));
-      ann.overlaps = outside;
+      ann.overlaps = outside2;
       ann.common = describe(ov.common);
       ann.contained = meaningful.length;
       ann.targets = [...meaningful, ...extra].slice(0, 12).map((el, i) => describe(el, { style: i < 3 }));
@@ -4558,7 +4709,8 @@ kbd {
       let ax = x + pw / 2;
       let ay = y + ph / 2;
       if (g) {
-        const bottom = g.y + g.h;
+        const pb = ann.kind === "point" && this.pinBoxes?.get(ann.id);
+        const bottom = Math.max(g.y + g.h, pb ? pb.b - 14 + 6 : -Infinity);
         x = ann.kind === "point" ? g.x - 12 : g.x;
         ax = g.x;
         if (innerHeight - bottom >= ph + 20) y = bottom + (ann.kind === "point" ? 14 : 8), ay = bottom;
@@ -5116,14 +5268,14 @@ kbd {
       const B = M.firstChild;
       const P2 = B.firstChild;
       const C = P2.firstChild;
-      const box = (node, w, hgt, widths) => {
+      const box2 = (node, w, hgt, widths) => {
         Object.assign(node.style, { left: "0px", top: "0px", width: `${Math.max(0, w)}px`, height: `${Math.max(0, hgt)}px` });
         if (widths) node.style.borderWidth = widths.map((x) => x + "px").join(" ");
       };
-      box(M, r.width + m[1] + m[3], r.height + m[0] + m[2], m);
-      box(B, r.width, r.height, b);
-      box(P2, r.width - b[1] - b[3], r.height - b[0] - b[2], p);
-      box(C, r.width - b[1] - b[3] - p[1] - p[3], r.height - b[0] - b[2] - p[0] - p[2]);
+      box2(M, r.width + m[1] + m[3], r.height + m[0] + m[2], m);
+      box2(B, r.width, r.height, b);
+      box2(P2, r.width - b[1] - b[3], r.height - b[0] - b[2], p);
+      box2(C, r.width - b[1] - b[3] - p[1] - p[3], r.height - b[0] - b[2] - p[0] - p[2]);
       this.hl.style.transform = `translate(${r.left - m[3]}px, ${r.top - m[0]}px)`;
       this.hl.setAttribute("data-on", "");
       this.setChip(shortLabel(el), `${Math.round(r.width)} \xD7 ${Math.round(r.height)}`, r.left, r.top - m[0], r.bottom + m[2]);
@@ -5164,6 +5316,7 @@ kbd {
       if (this.active?.ann.draft) anns.push(this.active.ann);
       const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => (!a.resolved || a._leaving) && !a.detached && !this.settling && this.isHere(a)));
       for (const pin of [...this.pins.children]) if (!want.has(pin.dataset.id)) pin.remove();
+      const todo = [];
       for (const [id, [ann, i]] of want) {
         let pin = this.pins.querySelector(`[data-id="${id}"]`);
         if (!pin) {
@@ -5172,14 +5325,14 @@ kbd {
             if (e.code !== "KeyR" || e.metaKey || e.ctrlKey || e.altKey) return;
             e.preventDefault();
             e.stopPropagation();
-            this.resolveAnn(this.batch.annotations.find((x2) => x2.id === id));
+            this.resolveAnn(this.batch.annotations.find((x) => x.id === id));
           });
           pin.addEventListener("pointerdown", (e) => e.stopPropagation());
           pin.addEventListener("click", () => {
-            const a = this.batch.annotations.find((x2) => x2.id === id);
+            const a = this.batch.annotations.find((x) => x.id === id);
             if (a) this.active?.ann === a ? this.closeActive(true) : this.openPop(a);
           });
-          pin.addEventListener("pointerenter", () => (this.hoverPin = this.batch.annotations.find((x2) => x2.id === id), this.schedule()));
+          pin.addEventListener("pointerenter", () => (this.hoverPin = this.batch.annotations.find((x) => x.id === id), this.schedule()));
           pin.addEventListener("focus", () => (this.focusPin = id, this.schedule()));
           pin.addEventListener("blur", () => (this.focusPin = null, this.schedule()));
           pin.addEventListener("pointerleave", () => (this.hoverPin = null, this.schedule()));
@@ -5197,25 +5350,61 @@ kbd {
         const g = this.geom(ann);
         const visible = g && g.y + g.h > -24 && g.y < innerHeight + 24 && g.x + g.w > -24 && g.x < innerWidth + 24;
         pin.toggleAttribute("data-hidden", !visible || !!this.ui.collapsed);
-        if (!visible) continue;
-        let x;
-        let y;
-        if (ann.kind === "point") {
-          x = g.x + 8;
-          y = g.y - 8 - 18;
-        } else if (ann.kind === "area") {
-          x = g.x - 9;
-          y = g.y - 9;
-        } else if (g.last) {
-          x = g.last.right + 4;
-          y = g.last.top + g.last.height / 2 - 9;
-        } else {
-          x = g.x + g.w - 9;
-          y = g.y - 9;
-        }
-        pin.style.setProperty("--x", `${Math.round(clamp(x, 2, innerWidth - 22))}px`);
-        pin.style.setProperty("--y", `${Math.round(clamp(y, 2, innerHeight - 20))}px`);
+        if (visible && !this.ui.collapsed) todo.push([pin, ann, g]);
       }
+      this.placePins(todo);
+    }
+    // Bodies go next to their anchor (tip dot / box corner), never over the text or controls it marks,
+    // and never on another pin. Writes only --x/--y (translate) and the tip offset: no transitions.
+    placePins(todo) {
+      const vw = innerWidth;
+      const vh = innerHeight;
+      const sizes = todo.map(([pin]) => [pin.offsetWidth || 18, pin.offsetHeight || 18]);
+      const placed = [];
+      this.pinBoxes = /* @__PURE__ */ new Map();
+      const cache = this.obsCache ||= /* @__PURE__ */ new Map();
+      const live = /* @__PURE__ */ new Set();
+      todo.forEach(([pin, ann, g], i) => {
+        const [w, hh] = sizes[i];
+        const anchor = ann.kind === "point" ? { kind: "point", x: g.x, y: g.y } : { kind: "box", box: { l: g.x, t: g.y, r: g.x + g.w, b: g.y + g.h } };
+        const { near, samples } = neighbourhood(anchor, w, hh);
+        const complete = near.l >= 0 && near.t >= 0 && near.r <= vw && near.b <= vh;
+        const key = [Math.round(g.x + scrollX), Math.round(g.y + scrollY), Math.round(g.w), Math.round(g.h), w, vw, vh, this.domVersion || 0, complete ? "" : `${scrollX},${scrollY}`].join(",");
+        live.add(ann.id);
+        let hit = cache.get(ann.id);
+        if (!hit || hit.key !== key) {
+          const o = measureObstacles(samples, near, (el) => el === this.host || el.localName === "hitmark-overlay");
+          const toDoc = (r) => ({ l: r.l + scrollX, t: r.t + scrollY, r: r.r + scrollX, b: r.b + scrollY });
+          hit = { key, text: o.text.map(toDoc), inter: o.inter.map(toDoc) };
+          cache.set(ann.id, hit);
+        }
+        const toVp = (r) => ({ l: r.l - scrollX, t: r.t - scrollY, r: r.r - scrollX, b: r.b - scrollY });
+        const obs = { text: hit.text.map(toVp), inter: hit.inter.map(toVp) };
+        const { q, body, ax, ay } = choose(anchor, w, hh, obs, placed, vw, vh);
+        placed.push(body);
+        this.pinBoxes.set(ann.id, body);
+        const x = Math.round(body.l);
+        const y = Math.round(body.t);
+        pin.dataset.q = q;
+        pin.style.setProperty("--x", `${x}px`);
+        pin.style.setProperty("--y", `${y}px`);
+        const tx = Math.round((ax - x) * 2) / 2;
+        const ty = Math.round((ay - y) * 2) / 2;
+        pin.style.setProperty("--tx", `${tx}px`);
+        pin.style.setProperty("--ty", `${ty}px`);
+        const cx = q[1] === "r" ? 0 : w;
+        const cy = q[0] === "d" ? 0 : hh;
+        const len = Math.hypot(tx - cx, ty - cy);
+        const lead = ann.kind === "point" && len > GAP * 1.5 + 2;
+        pin.toggleAttribute("data-lead", lead);
+        if (lead) {
+          pin.style.setProperty("--lx", `${cx}px`);
+          pin.style.setProperty("--ly", `${cy}px`);
+          pin.style.setProperty("--ll", `${Math.max(0, len - 3).toFixed(1)}px`);
+          pin.style.setProperty("--la", `${Math.atan2(ty - cy, tx - cx).toFixed(4)}rad`);
+        }
+      });
+      for (const id of cache.keys()) if (!live.has(id)) cache.delete(id);
     }
     // ================================================================ Toast
     showToast({ msg, detail, ok, error, undo, undoLabel, action, actions, onExpire }) {
