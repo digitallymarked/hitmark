@@ -617,10 +617,10 @@ kbd {
     grip: '<circle cx="6" cy="4" r=".6"/><circle cx="10" cy="4" r=".6"/><circle cx="6" cy="8" r=".6"/><circle cx="10" cy="8" r=".6"/><circle cx="6" cy="12" r=".6"/><circle cx="10" cy="12" r=".6"/>',
     chevron: '<path d="m4.5 6.25 3.5 3.5 3.5-3.5"/>',
     minimize: '<path d="M4 8h8"/>',
-    // hitmark pin glyph (art director's final package, hitmark-final/icons-snippet.js). Solid marks: the path
-    // overrides icon()'s stroke. logo -> collapsed circle (12-unit pin), logoOpen -> the same dot on the open toolbar.
-    logo: '<path fill="currentColor" stroke="none" d="M2 8A6 6 0 1 1 8 14H3A1 1 0 0 1 2 13Z"/>',
-    logoOpen: '<path fill="currentColor" stroke="none" d="M3 8.5A4.5 4.5 0 1 1 7.5 13H3.75A0.75 0.75 0 0 1 3 12.25Z"/>',
+    // hitmark glyph v2 'pin on the mark' (glyph 1: sharp pin on a tape chip; hitmark-final-v2/icons-snippet.js). Solid marks: the path
+    // overrides icon()'s stroke. logo -> collapsed circle (10-unit pin + 3-px tape chip, top-right clear for the badge), logoOpen -> open toolbar (8-unit pin + 2-px chip).
+    logo: '<path fill="currentColor" stroke="none" d="M5 5A5 5 0 1 1 10 10L4.25 10.75ZM0 12H7V15H0Z"/>',
+    logoOpen: '<path fill="currentColor" stroke="none" d="M6 5A4 4 0 1 1 10 9L5.4 9.6ZM1 11H6V13H1Z"/>',
     json: '<path d="M5.5 2.75H5A1.5 1.5 0 0 0 3.5 4.25V6.5L2.5 8l1 1.5v2.25A1.5 1.5 0 0 0 5 13.25h.5M10.5 2.75h.5a1.5 1.5 0 0 1 1.5 1.5V6.5l1 1.5-1 1.5v2.25a1.5 1.5 0 0 1-1.5 1.5h-.5"/>',
     undo: '<path d="M5.5 6.75H10a2.75 2.75 0 0 1 0 5.5H7.25"/><path d="m7.75 4.25-2.5 2.5 2.5 2.5"/>',
     clip: '<path d="m13 7.25-5.1 5.1a3 3 0 0 1-4.25-4.25l5.3-5.3a2 2 0 0 1 2.83 2.83l-5.3 5.3a1 1 0 0 1-1.42-1.41L10 4.6"/>',
