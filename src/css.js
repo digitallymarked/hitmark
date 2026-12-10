@@ -342,6 +342,27 @@ kbd {
 .send > button:active { transform: scale(0.97); }
 .send[data-busy] .go { opacity: 0.6; pointer-events: none; }
 
+/* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Element, Text, Copy (icon), More, collapse.
+   List, eye, clear, the copy-target chevron and the theme row live in the '⋯ More' menu. The spacing comes from
+   --hm-gap (JS shrinks it only if the bar would still overflow). Desktop (no data-compact) is untouched. */
+.tb-more { display: none; }
+.toolbar[data-compact] .tb-more { display: grid; }
+.toolbar[data-compact] :is(.sep, .tb[data-action="list"], .tb[data-action="eye"], .tb[data-action="clear"], .send .more, .send .go .tname) { display: none; }
+.toolbar[data-compact] .send { margin-left: 0; }
+.toolbar[data-compact] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
+.toolbar[data-compact] .tbar-clip, .toolbar[data-compact] .tbar-tools { gap: var(--hm-gap, 2px); }
+/* Coarse pointers: 44px hit areas. Visuals stay 32px; the gap makes room and an invisible ::before fills it
+   (6px above/below reaches the 44px bar edges; half the gap each side). The grip goes: the logo drags. */
+.toolbar[data-compact][data-coarse] .tbar-clip, .toolbar[data-compact][data-coarse] .tbar-tools { gap: var(--hm-gap, 12px); }
+.toolbar[data-compact][data-coarse] .grip { display: none; }
+.toolbar[data-compact][data-coarse] .send > .go { position: relative; }
+.toolbar[data-compact][data-coarse] :is(.tb, .send > .go)::before,
+.toolbar[data-compact][data-coarse] .dot::after { content: ""; position: absolute; top: -6px; bottom: -6px; left: calc(var(--hm-gap, 12px) / -2); right: calc(var(--hm-gap, 12px) / -2); border-radius: 0; }
+.hm-safe {
+  position: fixed; left: 0; top: 0; width: 0; height: 0; visibility: hidden; pointer-events: none;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+
 /* Tooltip */
 .tip {
   position: fixed; left: 0; top: 0; display: flex; align-items: center; gap: 6px;
@@ -450,7 +471,7 @@ kbd {
 @keyframes pin-in { from { opacity: 0; scale: 0.6; } to { opacity: 1; scale: 1; } }
 
 /* ---------- Panels ---------- */
-.panel { width: 328px; border-radius: 14px; display: flex; flex-direction: column; max-height: min(640px, calc(100vh - 88px)); }
+.panel { width: 328px; max-width: calc(100vw - 16px); border-radius: 14px; display: flex; flex-direction: column; max-height: min(640px, calc(100vh - 88px)); }
 .panel-head { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 6px 0 12px; flex: none; }
 .panel-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .panel-title b { font-weight: 600; font-size: 13px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -543,7 +564,7 @@ kbd {
 }
 
 /* ---------- Popover ---------- */
-.pop { width: 340px; border-radius: 14px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.pop { width: 340px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 .pop-head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-left: 2px; }
 .num {
   min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--primary); color: var(--primary-fg);
@@ -593,7 +614,7 @@ kbd {
 .item .status.err i { background: var(--danger); }
 
 /* Menu (send targets) */
-.menu { width: 320px; border-radius: 14px; padding: 4px; }
+.menu { width: 320px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 4px; }
 .menu-label { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 6px 8px 4px; }
 .mi { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 9px; color: var(--fg); text-align: left; }
 .mi > .ic { color: var(--fg2); align-self: flex-start; margin-top: 1px; }
@@ -632,7 +653,7 @@ kbd {
 .irow[data-resolved] .item { opacity: 1; } /* was .7: failed 4.5:1; the state shows in the --fg2 number and --fg3 badge */
 .irow[data-resolved] .item .meta .n { color: var(--fg2); }
 .irow[data-resolved] .num { background: var(--fg3); }
-.confirm { width: 320px; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+.confirm { width: 320px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
 .confirm b { font-size: 13px; line-height: 18px; font-weight: 600; }
 .confirm p { margin: 0; font-size: 12px; line-height: 17px; color: var(--fg2); }
 .confirm .opts { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }

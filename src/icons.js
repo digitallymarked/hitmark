@@ -26,6 +26,8 @@ const P = {
   // Annotation visibility: an eye (almond + pupil) and the same eye struck through.
   eye: '<path d="M1.75 8S4 3.75 8 3.75 14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8Z"/><circle cx="8" cy="8" r="2"/>',
   eyeOff: '<path d="M6.5 3.95A6.4 6.4 0 0 1 8 3.75C12 3.75 14.25 8 14.25 8a11.3 11.3 0 0 1-1.55 2.1M10.75 11.6A5.7 5.7 0 0 1 8 12.25C4 12.25 1.75 8 1.75 8a11.4 11.4 0 0 1 2.6-3.05"/><path d="M6.6 6.6a2 2 0 0 0 2.8 2.8"/><path d="m2.75 2.75 10.5 10.5"/>',
+  // More (overflow menu on narrow screens): three dots, filled.
+  dots: '<circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/>',
   plus: '<path d="M8 3.25v9.5M3.25 8h9.5"/>',
   folder: '<path d="M2.75 4.5a1.25 1.25 0 0 1 1.25-1.25h2.5l1.5 1.5H12a1.25 1.25 0 0 1 1.25 1.25v5.5A1.25 1.25 0 0 1 12 12.75H4a1.25 1.25 0 0 1-1.25-1.25Z"/>',
   file: '<path d="M9.25 2.75H5a1.25 1.25 0 0 0-1.25 1.25v8A1.25 1.25 0 0 0 5 13.25h6A1.25 1.25 0 0 0 12.25 12V5.75Z"/><path d="M9.25 2.75v3h3M6.25 8.75h3.5M6.25 10.75h2"/>',
@@ -36,7 +38,7 @@ export function icon(name, size = 16) {
   const span = document.createElement('span');
   span.className = 'ic';
   span.setAttribute('aria-hidden', 'true');
-  const filled = name === 'grip';
+  const filled = name === 'grip' || name === 'dots';
   span.innerHTML =
     `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="${filled ? 'currentColor' : 'none'}" ` +
     `stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${P[name] || ''}</svg>`;

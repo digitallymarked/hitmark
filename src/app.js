@@ -10,6 +10,7 @@ import { measureObstacles, neighbourhood, choose, GAP } from './pinplace.js';
 import { norm, fieldAttr, directTexts, ownText, textNodeAt, offsetAt, wordAt, changedSegment, multiline, elementText, snippet, countVisible } from './textedit.js';
 
 const MARGIN = 16;
+const EDGE = 8; // compact toolbar: margin to the viewport (plus safe area)
 // Collapsed circle: DOT_SIZE px, inset DOT_INSET px inside the 44px toolbar box, concentric with the 32px glyph button.
 const DOT_INSET = 4;
 const DOT_SIZE = 36;
@@ -324,6 +325,11 @@ export class Hitmark {
     this.more = h('button', { class: 'more', type: 'button', 'aria-label': 'Choose copy target', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, icon('chevron'));
     this.send = h('div', { class: 'send' }, this.go, this.more);
     this.grip = h('button', { class: 'grip', type: 'button', 'aria-label': 'Move toolbar (drag, or arrow keys)', 'data-tip': 'Drag to move' }, icon('grip'));
+    // Narrow screens (compact toolbar): the secondary controls move into this '⋯ More' menu.
+    this.moreBadge = h('span', { class: 'badge' });
+    this.btn.overflow = h('button', { class: 'tb tb-more', type: 'button', 'aria-label': 'More', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'data-tip': 'More', 'data-action': 'overflow' }, icon('dots'), this.moreBadge);
+    this.omenuList = h('div', { class: 'menu-list', role: 'menu', 'aria-label': 'More' });
+    this.omenu = h('div', { class: 'surface float menu omenu' }, this.omenuList);
     // Collapse/expand (after the Next.js dev-tools badge): the glyph circle stays put at the snapped
     // corner; .shell (the surface) and .clip (clip-path over the controls) animate the same inset from
     // the circle to the full pill, so controls are revealed by the moving edge, never scaled or faded.
@@ -340,6 +346,7 @@ export class Hitmark {
       this.btn.eye,
       this.btn.clear,
       this.send,
+      this.btn.overflow,
       this.btn.collapse,
     );
     this.shell = h('div', { class: 'surface tbar-shell' });
@@ -358,8 +365,11 @@ export class Hitmark {
       'div',
       { class: 'root' },
       this.catcher, this.hl, this.ehl, this.emarks, this.ering, this.marks, this.outlines, this.drawing, this.chip, this.pins,
-      this.pop, this.list, this.menu, this.toolbar, this.fixp, this.toast, this.confirmEl, this.tip, this.live, this.fileInput,
+      this.pop, this.list, this.menu, this.omenu, this.toolbar, this.fixp, this.toast, this.confirmEl, this.tip, this.live, this.fileInput,
     );
+    // Safe-area probe: env() insets are only readable through a computed style.
+    this.safeEl = h('div', { class: 'hm-safe', 'aria-hidden': 'true' });
+    this.root.append(this.safeEl);
     shadow.append(this.root);
     this.setSide((this.ui.corner || 'br')[1]);
     this.applyCollapsed(!!this.ui.collapsed, true);
@@ -437,7 +447,15 @@ export class Hitmark {
     };
     on(window, 'keydown', (e) => this.onKey(e), true);
     on(window, 'scroll', () => this.schedule(), { capture: true, passive: true });
-    on(window, 'resize', () => (this.placeToolbar(), this.schedule()));
+    // Resize / rotation: refit the toolbar (compact or full) at most once a frame, then once more after it settles.
+    const refit = () => {
+      if (!this.fitRaf) this.fitRaf = requestAnimationFrame(() => ((this.fitRaf = 0), this.placeToolbar(), this.schedule()));
+      clearTimeout(this.fitT);
+      this.fitT = setTimeout(() => (this.placeToolbar(), this.schedule()), 150);
+    };
+    on(window, 'resize', refit);
+    on(window, 'orientationchange', refit);
+    if (typeof matchMedia === 'function') on(matchMedia('(pointer: coarse)'), 'change', refit);
     // While a text edit is open, page pointer events are fenced: inside the edited text they only move the
     // caret (no link navigation, no button handlers); outside they commit the edit and are swallowed.
     for (const ev of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'dblclick']) on(window, ev, (e) => this.fenceEdit(e), true);
@@ -468,6 +486,7 @@ export class Hitmark {
       else if (a === 'eye') this.setMarksHidden(!this.ui.marksHidden);
       else if (a === 'clear') this.clearBatch();
       else if (a === 'collapse') this.setCollapsed(true, b);
+      else if (a === 'overflow') this.togglePanel('overflow');
     });
     this.go.addEventListener('click', () => this.runTarget(getTarget(this.ui.target)));
     this.more.addEventListener('click', () => this.togglePanel('menu'));
@@ -590,6 +609,22 @@ export class Hitmark {
       }
     });
 
+    // ---- More (overflow) menu
+    this.omenu.addEventListener('keydown', (e) => {
+      const items = [...this.omenuList.querySelectorAll('.mi:not([disabled])')];
+      const i = items.indexOf(this.shadow.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+      } else if (e.key === 'Tab' && !e.shiftKey && i >= 0 && this.omenu.contains(this.themeSwitch)) {
+        e.preventDefault();
+        this.themeBtns.find((b) => b.tabIndex === 0)?.focus({ preventScroll: true });
+      } else if (e.key === 'Tab' && e.shiftKey && this.themeSwitch.contains(this.shadow.activeElement)) {
+        e.preventDefault();
+        items[0]?.focus({ preventScroll: true });
+      } else if (e.key === 'Tab') this.togglePanel(null);
+    });
+
     // ---- Menu
     this.themeSwitch.addEventListener('click', (e) => {
       const b = e.target.closest('[data-theme]');
@@ -606,7 +641,7 @@ export class Hitmark {
       next.focus({ preventScroll: true });
     });
     this.menu.addEventListener('keydown', (e) => {
-      if (e.key === 'Tab' && !e.shiftKey && this.menuList.contains(this.shadow.activeElement)) {
+      if (e.key === 'Tab' && !e.shiftKey && this.menuList.contains(this.shadow.activeElement) && this.menu.contains(this.themeSwitch)) {
         e.preventDefault();
         return this.themeBtns.find((b) => b.tabIndex === 0)?.focus({ preventScroll: true });
       }
@@ -723,18 +758,64 @@ export class Hitmark {
     return { x: r.left + o.x, y: r.top + o.y, w: o.w, h: o.h };
   }
 
+  // Safe-area insets (env()) in px, read from a probe inside the shadow root.
+  safeArea() {
+    const cs = getComputedStyle(this.safeEl);
+    const n = (v) => parseFloat(v) || 0;
+    return { t: n(cs.paddingTop), r: n(cs.paddingRight), b: n(cs.paddingBottom), l: n(cs.paddingLeft) };
+  }
+
+  // Full toolbar when it fits with the normal 16px margins; otherwise compact: secondary controls move into
+  // '⋯ More', Copy becomes an icon. On coarse pointers compact controls get 44px hit areas; if even those
+  // don't fit, the spacing between them shrinks (CSS var --hm-pitch) so the toolbar never overflows.
+  // Toggled with transitions off: nothing animates, the box is simply re-measured and re-anchored.
+  fitToolbar(sa) {
+    const tb = this.toolbar;
+    const avail = innerWidth - sa.l - sa.r;
+    const wasCompact = !!this.compact;
+    tb.setAttribute('data-instant', '');
+    tb.removeAttribute('data-compact');
+    tb.style.removeProperty('--hm-pitch');
+    const full = tb.offsetWidth;
+    const compact = full + 2 * MARGIN > avail;
+    if (compact) {
+      tb.setAttribute('data-compact', '');
+      const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+      tb.toggleAttribute('data-coarse', coarse);
+      const room = avail - 2 * EDGE;
+      if (tb.offsetWidth > room) {
+        // Shrink the per-control pitch (gap) until the bar fits; 32px visuals never shrink.
+        const n = [...this.clipEl.querySelectorAll('.dot, .tbar-tools > *')].filter((el) => el.offsetWidth > 0).length;
+        const over = tb.offsetWidth - room;
+        const gap = parseFloat(getComputedStyle(this.tools).columnGap) || 0;
+        tb.style.setProperty('--hm-gap', `${Math.max(0, gap - over / Math.max(1, n - 1))}px`);
+      } else tb.style.removeProperty('--hm-gap');
+    } else tb.style.removeProperty('--hm-gap');
+    this.compact = compact;
+    if (compact !== wasCompact) {
+      // The theme override follows the menu that is reachable: More (compact) or the Copy menu (full).
+      (compact ? this.omenu : this.menu).append(this.themeSwitch);
+      if (!compact && this.panel === 'overflow') this.togglePanel(null);
+    }
+    this.instant();
+    return compact ? EDGE : MARGIN;
+  }
+
   placeToolbar() {
+    const sa = this.safeArea();
+    const m = this.fitToolbar(sa);
     const w = this.toolbar.offsetWidth;
     const th = this.toolbar.offsetHeight;
     const c = this.ui.corner || 'br';
     // The layout box is anchored, never the visible shape, so the glyph does not move on collapse/expand.
-    const x = c[1] === 'l' ? MARGIN : innerWidth - w - MARGIN;
-    const y = c[0] === 't' ? MARGIN : innerHeight - th - MARGIN;
+    const x = c[1] === 'l' ? sa.l + m : innerWidth - sa.r - w - m;
+    const y = c[0] === 't' ? sa.t + m : innerHeight - sa.b - th - m;
     this.setXY(this.toolbar, x, y);
     const o = this.visOffset();
     this.tb = { x: x + o.x, y: y + o.y, w: o.w, h: o.h, corner: c };
     if (this.panel === 'list') this.placeNear(this.list);
     if (this.panel === 'menu') this.placeNear(this.menu, this.send);
+    if (this.panel === 'overflow') this.placeNear(this.omenu, this.btn.overflow);
     if (this.fixp?.hasAttribute('data-open')) this.placeFixPrompt();
   }
 
@@ -1197,6 +1278,7 @@ export class Hitmark {
     const path = e.composedPath();
     if (path.includes(this.host)) {
       if (this.panel === 'menu' && !path.includes(this.menu) && !path.includes(this.more)) this.togglePanel(null);
+      if (this.panel === 'overflow' && !path.includes(this.omenu) && !path.includes(this.btn.overflow)) this.togglePanel(null);
       return;
     }
     if (this.panel) this.togglePanel(null);
@@ -1337,6 +1419,7 @@ export class Hitmark {
     const n = this.batch.annotations.filter(isOpen).length;
     this.setCount(this.listBadge, n);
     this.setCount(this.dotBadge, n);
+    this.setCount(this.moreBadge, n);
     this.toolbar.toggleAttribute('data-has-open', n > 0);
     this.flagFixed();
     this.updateFixPrompt();
@@ -2614,13 +2697,18 @@ export class Hitmark {
     const next = name && this.panel === name ? null : name;
     if (this.panel === next) return;
     // Return focus to the trigger so a hidden panel never keeps (and swallows) keyboard focus.
+    // In the compact toolbar the list and copy-target triggers live in the More menu: focus goes back to More.
     const focus = this.shadow.activeElement;
-    if (focus && this.panel === 'menu' && this.menu.contains(focus)) this.more.focus({ preventScroll: true });
-    if (focus && this.panel === 'list' && this.list.contains(focus)) this.btn.list.focus({ preventScroll: true });
+    const back = (el) => ((this.compact ? this.btn.overflow : el).focus({ preventScroll: true }));
+    if (focus && this.panel === 'menu' && this.menu.contains(focus)) back(this.more);
+    if (focus && this.panel === 'list' && this.list.contains(focus)) back(this.btn.list);
+    if (focus && this.panel === 'overflow' && this.omenu.contains(focus)) this.btn.overflow.focus({ preventScroll: true });
     this.list.removeAttribute('data-open');
     this.menu.removeAttribute('data-open');
+    this.omenu.removeAttribute('data-open');
     this.btn.list.setAttribute('aria-pressed', 'false');
     this.more.setAttribute('aria-expanded', 'false');
+    this.btn.overflow.setAttribute('aria-expanded', 'false');
     this.panel = next;
     if (next === 'list') {
       this.closeActive(true, true);
@@ -2637,6 +2725,12 @@ export class Hitmark {
       this.placeNear(this.menu, this.send);
       this.menuList.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
       this.checkCompanion().then(() => this.panel === 'menu' && this.renderMenu(true));
+    } else if (next === 'overflow') {
+      this.renderOverflow();
+      this.btn.overflow.setAttribute('aria-expanded', 'true');
+      this.omenu.setAttribute('data-open', '');
+      this.placeNear(this.omenu, this.btn.overflow);
+      this.omenuList.querySelector('.mi:not([disabled])')?.focus({ preventScroll: true });
     }
     this.updateFixPrompt();
   }
@@ -2875,6 +2969,23 @@ export class Hitmark {
     const focused = this.shadow.activeElement?.dataset?.target;
     this.menuList.replaceChildren(...items);
     if (focused) this.menuList.querySelector(`[data-target="${focused}"]`)?.focus({ preventScroll: true });
+  }
+
+  // '⋯ More' (compact toolbar): the secondary toolbar actions as menu items, plus the theme row.
+  renderOverflow() {
+    const n = Number(this.listBadge.dataset.n || 0);
+    const hidden = !!this.ui.marksHidden;
+    const item = (attrs, ic, t, d, ck) =>
+      h('button', { class: 'mi', type: 'button', role: 'menuitem', ...attrs }, icon(ic), h('span', { class: 'tx' }, h('span', { class: 't' }, t), h('span', { class: 'd' }, d)), h('span', { class: 'ck' }, ck ? icon('check') : null));
+    const go = getTarget(this.ui.target) || getTarget('chat');
+    const items = [
+      [item({ 'data-more': 'list' }, 'list', 'Notes & history', n ? `${n} open in ${this.toolbar.dataset.round || 'this round'} · L` : `${this.toolbar.dataset.round || 'Round 1'} · L`), () => this.togglePanel('list')],
+      [item({ 'data-more': 'eye', role: 'menuitemcheckbox', 'aria-checked': String(hidden) }, hidden ? 'eyeOff' : 'eye', 'Hide annotations', hidden ? 'Pins and areas are hidden · H' : 'Pins and areas stay on the page · H', hidden), () => (this.setMarksHidden(!hidden), this.togglePanel(null))],
+      [item({ 'data-more': 'clear', disabled: !this.batch.annotations.length }, 'trash', 'Clear batch', this.batch.annotations.length ? 'Remove every note in this round' : 'No notes in this round'), () => (this.togglePanel(null), this.clearBatch())],
+      [item({ 'data-more': 'targets' }, 'chevron', 'Copy with…', `Now: ${go.label} · targets and Export .zip`), () => this.togglePanel('menu')],
+    ];
+    for (const [b, fn] of items) b.addEventListener('click', fn);
+    this.omenuList.replaceChildren(...items.slice(0, 3).map((x) => x[0]), h('div', { class: 'menu-sep', role: 'separator' }), items[3][0]);
   }
 
   renderGo() {
