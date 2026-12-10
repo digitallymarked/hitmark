@@ -1834,7 +1834,7 @@ kbd {
 
   // src/targets/chat.js
   var MAX_INLINE = 8 * 1024 * 1024;
-  var OFFLINE_HINT = (n, word = "Image") => `${n === 1 ? word : word + "s"} not included in plain-text paste - start companion or use Export .zip`;
+  var OFFLINE_HINT = (n, word = "Image", off = false) => `${n === 1 ? word : word + "s"} not included in plain-text paste - ${off ? "use" : "start companion or use"} Export .zip`;
   var toDataURI = (blob) => new Promise((resolve2, reject) => {
     const r = new FileReader();
     r.onload = () => resolve2(r.result);
@@ -1851,7 +1851,7 @@ kbd {
       const nAtt = ctx.names.size;
       const saved = (async () => {
         const c = await ctx.companion.check();
-        if (!c || !c.ok) return { offline: true };
+        if (!c || !c.ok) return { offline: true, disabled: !!c?.disabled };
         try {
           return await ctx.companion.save();
         } catch (e) {
@@ -1882,7 +1882,7 @@ kbd {
       if (r.dir) return { message, detail: `Files saved to ${r.dir}${inl}`, saved: r.dir };
       if (!nAtt) return { message, detail: r.error ? `Companion save failed: ${r.error.message}` : "Text only (no images attached)" };
       const images = ctx.batch.annotations.reduce((s, a) => s + (a.attachments || []).filter((x) => (x.type || "").startsWith("image/")).length, 0);
-      return { message, detail: `${images === nAtt ? OFFLINE_HINT(nAtt) : OFFLINE_HINT(nAtt, "File")}${r.error ? ` (companion save failed: ${r.error.message})` : ""}`, warn: true };
+      return { message, detail: `${OFFLINE_HINT(nAtt, images === nAtt ? "Image" : "File", r.disabled)}${r.error ? ` (companion save failed: ${r.error.message})` : ""}`, warn: true };
     }
   };
 
@@ -2417,7 +2417,7 @@ kbd {
     constructor({ companion } = {}) {
       this.companionUrl = companion;
       this.ui = loadUI();
-      if (!getTarget(this.ui.target)) this.ui.target = "chat";
+      if (!getTarget(this.ui.target) || !companion && getTarget(this.ui.target).requires) this.ui.target = "chat";
       this.batch = newDraft();
       this.route = routeKey();
       this.history = [];
@@ -4964,6 +4964,7 @@ kbd {
       setTimeout(() => this.openPop(ann), smooth ? 300 : 0);
     }
     async checkCompanion() {
+      if (!this.companionUrl) return this.companion = { ok: false, disabled: true, at: Date.now() };
       if (this.companion && Date.now() - this.companion.at < 5e3) return this.companion;
       let info = { ok: false, at: Date.now() };
       try {
@@ -4982,7 +4983,8 @@ kbd {
         let note = t.description;
         let disabled = false;
         if (checked && t.requires) {
-          if (!comp?.ok) note = "Companion offline \xB7 npm run serve", disabled = true;
+          if (comp?.disabled) note = "Needs the local companion \xB7 not on this page", disabled = true;
+          else if (!comp?.ok) note = "Companion offline \xB7 npm run serve", disabled = true;
           else if (t.requires === "companion-mac" && comp.platform !== "darwin") note = "macOS companion only", disabled = true;
         }
         const sel = t.id === this.ui.target;
@@ -5136,6 +5138,7 @@ kbd {
       }
     }
     async companionSave(batch, ctx, { pasteboard = false } = {}) {
+      if (!this.companionUrl) throw new Error("This target needs the local companion, which is not available on this page. Use Copy for chat or Export .zip.");
       const files = await ctx.files();
       const fd = new FormData();
       fd.append("batch", JSON.stringify(batch, (k, v) => k.startsWith("_") ? void 0 : v));
@@ -5153,6 +5156,10 @@ kbd {
     }
     async runTarget(target, batch = this.batch, opts = {}) {
       if (!target || this.busy) return;
+      if (target.requires && !this.companionUrl) {
+        this.showToast({ msg: `${target.label} is unavailable here`, detail: "It needs the local companion. Use Copy for chat or Export .zip.", error: true });
+        return;
+      }
       const isDraft = batch === this.batch;
       if (isDraft && this.active) this.closeActive(true, true);
       let payload = batch;
@@ -5547,9 +5554,12 @@ kbd {
   // src/index.js
   var VERSION = "0.2.0";
   var DEFAULT_COMPANION = "http://127.0.0.1:4999";
+  var OFF = /^(off|none|false|0)$/i;
   function companionUrl() {
     const script = document.currentScript;
+    if (window.HITMARK_COMPANION === false) return null;
     const cfg = window.HITMARK_COMPANION || window.DIAL_NOTES_COMPANION || script && script.dataset.companion;
+    if (cfg && OFF.test(String(cfg).trim())) return null;
     if (cfg) return String(cfg).replace(/\/$/, "");
     try {
       if (script && script.src) {

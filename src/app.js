@@ -65,7 +65,8 @@ export class Hitmark {
   constructor({ companion } = {}) {
     this.companionUrl = companion;
     this.ui = loadUI();
-    if (!getTarget(this.ui.target)) this.ui.target = 'chat';
+    // No companion on this page (data-companion="off"): never start on a target that needs it.
+    if (!getTarget(this.ui.target) || (!companion && getTarget(this.ui.target).requires)) this.ui.target = 'chat';
     this.batch = newDraft();
     this.route = routeKey();
     this.history = [];
@@ -2811,6 +2812,8 @@ export class Hitmark {
   }
 
   async checkCompanion() {
+    // Companion turned off for this page: answer without any request.
+    if (!this.companionUrl) return (this.companion = { ok: false, disabled: true, at: Date.now() });
     if (this.companion && Date.now() - this.companion.at < 5000) return this.companion;
     let info = { ok: false, at: Date.now() };
     try {
@@ -2831,7 +2834,8 @@ export class Hitmark {
       let note = t.description;
       let disabled = false;
       if (checked && t.requires) {
-        if (!comp?.ok) (note = 'Companion offline · npm run serve'), (disabled = true);
+        if (comp?.disabled) (note = 'Needs the local companion · not on this page'), (disabled = true);
+        else if (!comp?.ok) (note = 'Companion offline · npm run serve'), (disabled = true);
         else if (t.requires === 'companion-mac' && comp.platform !== 'darwin') (note = 'macOS companion only'), (disabled = true);
       }
       const sel = t.id === this.ui.target;
@@ -2992,6 +2996,7 @@ export class Hitmark {
   }
 
   async companionSave(batch, ctx, { pasteboard = false } = {}) {
+    if (!this.companionUrl) throw new Error('This target needs the local companion, which is not available on this page. Use Copy for chat or Export .zip.');
     const files = await ctx.files();
     const fd = new FormData();
     fd.append('batch', JSON.stringify(batch, (k, v) => (k.startsWith('_') ? undefined : v)));
@@ -3010,6 +3015,10 @@ export class Hitmark {
 
   async runTarget(target, batch = this.batch, opts = {}) {
     if (!target || this.busy) return;
+    if (target.requires && !this.companionUrl) {
+      this.showToast({ msg: `${target.label} is unavailable here`, detail: 'It needs the local companion. Use Copy for chat or Export .zip.', error: true });
+      return;
+    }
     const isDraft = batch === this.batch;
     if (isDraft && this.active) this.closeActive(true, true);
     let payload = batch;

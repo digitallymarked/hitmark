@@ -57,6 +57,8 @@ Clicking it again toggles the toolbar instead of mounting a second copy. Pages w
 With the Next.js `<Script>` component: `{process.env.NODE_ENV === 'development' && <Script src="http://127.0.0.1:4999/hitmark.js" strategy="afterInteractive" />}`.
 If you self-host the file (e.g. `public/hitmark.js`), add `data-companion="http://127.0.0.1:4999"` so the companion targets still find the server.
 
+**Hosted pages with no companion.** On a deployed site that can never reach 127.0.0.1, load it with `data-companion="off"` (or set `window.HITMARK_COMPANION = 'off'` / `false` before the script runs). hitmark then sends no companion requests at all (no failed fetches in the console, and no request to 127.0.0.1 that a browser may block or ask local-network permission for on a public site), *Copy with file paths* and *Copy files* show *Needs the local companion · not on this page* and stay disabled, a stored companion target falls back to *Copy for chat*, and the image hint reads *use Export .zip*. Copy for chat and Export .zip work as usual. Without that flag the companion is only contacted when the Copy menu opens or a Copy runs (one health check, cached for 5 s); hitmark never polls it (`tests/companion-off.spec.mjs`).
+
 ## Renamed from Dial Notes
 
 hitmark was called Dial Notes. Nothing you set up for the old name breaks:

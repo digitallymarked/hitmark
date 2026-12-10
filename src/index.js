@@ -10,9 +10,14 @@ const VERSION = '0.2.0';
 const DEFAULT_COMPANION = 'http://127.0.0.1:4999';
 
 // Companion origin: explicit config > the origin this script was served from (bookmarklet) > default.
+// `data-companion="off"` (or HITMARK_COMPANION = 'off' / false) turns the companion off for hosted
+// pages that can never reach it: hitmark then makes no requests to it at all (null).
+const OFF = /^(off|none|false|0)$/i;
 function companionUrl() {
   const script = document.currentScript;
+  if (window.HITMARK_COMPANION === false) return null;
   const cfg = window.HITMARK_COMPANION || window.DIAL_NOTES_COMPANION /* legacy name */ || (script && script.dataset.companion);
+  if (cfg && OFF.test(String(cfg).trim())) return null;
   if (cfg) return String(cfg).replace(/\/$/, '');
   try {
     // Loaded from the companion (bookmarklet / script tag pointing at it): talk back to that origin.
@@ -26,6 +31,7 @@ function companionUrl() {
 
 // document.currentScript is only set while this file first executes, so resolve it now.
 const COMPANION = typeof document !== 'undefined' ? companionUrl() : DEFAULT_COMPANION;
+
 
 function mount() {
   if (window.__hitmark && window.__hitmark.instance && window.__hitmark.instance.host.isConnected) return window.__hitmark;
