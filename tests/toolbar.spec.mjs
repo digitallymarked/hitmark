@@ -234,7 +234,8 @@ test('drag + snap: collapsed circle and open pill snap to corners; hit area is t
   expect(g.collapsed).toBe(true);
   expect(g.side).toBe('l');
   expect(await page.evaluate(() => window.__hitmark.instance.ui.corner)).toBe('tl');
-  expect([Math.round(g.shell.l), Math.round(g.shell.t)]).toEqual([20, 20]);
+  // poll: under full-suite load the snap spring can still be ~1px short after the fixed settle
+  await expect.poll(async () => ((g = await geo(page)), [Math.round(g.shell.l), Math.round(g.shell.t)]), { timeout: 3000 }).toEqual([20, 20]);
   expect(await page.evaluate(() => window.__hitmark.instance.ui.collapsed)).toBe(true); // a drag is not a click
 
   // Expand there: grows to the right.
