@@ -121,7 +121,7 @@ test('point in a container gap (Mark: #plan at 510,493): nearest element and ins
   await context.close();
 });
 
-test('notes without a description: Copy warns (Add / Copy anyway); markdown says none, see attachments; areas list what they contain', async ({ browser }) => {
+test('notes without a description: an attachment counts as content, so Copy goes straight through; markdown says none, see attachments; areas list what they contain', async ({ browser }) => {
   const { context, page, errors } = await open(browser);
   await page.keyboard.press('c');
   await drag(page, { x: 1274, y: 317, w: 87, h: 164 });
@@ -132,6 +132,49 @@ test('notes without a description: Copy warns (Add / Copy anyway); markdown says
   await waitThumbs(page, 1);
   await save(page);
   await page.keyboard.press('Escape');
+
+  await test.step('Copy copies directly: no "no description" warning for a note with an attachment', async () => {
+    await page.evaluate(() => navigator.clipboard.writeText('untouched'));
+    await page.keyboard.press('ControlOrMeta+Shift+C');
+    await toastText(page, 'Copied · Round 1');
+    await expect(ui(page, '.toast')).not.toContainText('no description');
+    const text = (await clipboard(page))['text/plain'];
+    expect(text).not.toBe('untouched');
+    expect(text).toContain('**Note:** (none, see attachments)');
+  });
+  const m = await md(page);
+  log(m.split('## 1.')[1]);
+  expect(m.split('## 2.')[1]).toContain('**Note:** (none, see attachments)');
+  expect(m).not.toContain('Fully contains only');
+  // Mark's area 5 fully holds the 'Seats used' stat: it is named as what the box covers, and its own
+  // children are not listed again as partial overlaps.
+  const s2 = m.split('## 2.')[1];
+  expect(s2).toContain('`#plan > div.stats > div.stat:nth-of-type(3)` "7 Seats used"');
+  expect(s2).not.toContain('div.stat:nth-of-type(3) > b');
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('a note with no description and no attachments: Copy warns (Add / Copy anyway)', async ({ browser }) => {
+  const { context, page, errors } = await open(browser);
+  await page.keyboard.press('c');
+  await drag(page, { x: 1274, y: 317, w: 87, h: 164 });
+  await writeNote(page, 'Needs a breakdown of the amount becuse this is the total');
+  await save(page);
+  await drag(page, { x: 823, y: 561, w: 176, h: 113 });
+  await dropFiles(page, [fileSpec('test-clip.mp4', 'video/mp4')]);
+  await waitThumbs(page, 1);
+  await save(page);
+  await page.keyboard.press('Escape');
+  // Reopen note 2 and remove its only attachment: it stays in the round with nothing in it.
+  await page.evaluate(() => window.__dialNotes.instance.focusAnn(window.__dialNotes.instance.batch.annotations[1]));
+  await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
+  await ui(page, '.pop .thumb button[aria-label="Remove attachment"]').click();
+  await waitThumbs(page, 0);
+  await page.keyboard.press('Escape');
+  await expect(ui(page, '.pop')).not.toHaveAttribute('data-open', '');
+  const list = await anns(page);
+  expect(list.map((a) => [a.note, a.attachments.length])).toEqual([['Needs a breakdown of the amount becuse this is the total', 0], ['', 0]]);
 
   await test.step('Copy shows a non-blocking warning instead of copying', async () => {
     await page.evaluate(() => navigator.clipboard.writeText('untouched'));
@@ -153,15 +196,59 @@ test('notes without a description: Copy warns (Add / Copy anyway); markdown says
     await ui(page, '.toast .btn').filter({ hasText: 'Copy anyway' }).click();
     await toastText(page, 'Copied · Round 1');
   });
-  const m = await md(page);
-  log(m.split('## 1.')[1]);
-  expect(m.split('## 2.')[1]).toContain('**Note:** (none, see attachments)');
-  expect(m).not.toContain('Fully contains only');
-  // Mark's area 5 fully holds the 'Seats used' stat: it is named as what the box covers, and its own
-  // children are not listed again as partial overlaps.
-  const s2 = m.split('## 2.')[1];
-  expect(s2).toContain('`#plan > div.stats > div.stat:nth-of-type(3)` "7 Seats used"');
-  expect(s2).not.toContain('div.stat:nth-of-type(3) > b');
+  expect((await md(page)).split('## 2.')[1]).toContain('**Note:** _(none)_');
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('nearest element is the smallest true edge distance (Mark: 510,493 in #plan after his text edits): the last feature li at ~9px, not the Upgrade button', async ({ browser }) => {
+  const { context, page, errors } = await open(browser);
+  // Mark's round had two text edits applied first: h1 "Billing page" and a longer lede.
+  const word = async (sel, keys) => {
+    const b = await page.locator(sel).first().boundingBox();
+    await page.mouse.click(b.x + Math.min(b.width * 0.2, 60), b.y + b.height / 2);
+    await page.locator('dial-notes-edit').waitFor();
+    await keys();
+    await page.keyboard.press('Enter');
+    await page.locator('dial-notes-edit').waitFor({ state: 'detached' });
+  };
+  await page.keyboard.press('t');
+  await word('main > h1', async () => (await page.keyboard.press('End'), await page.keyboard.type(' page')));
+  await word('.lede', async () => (await page.keyboard.press('ControlOrMeta+a'), await page.keyboard.type('Your plan, seats and invoices in one place.')));
+  await page.keyboard.press('Escape');
+  expect(await page.locator('main > h1').innerText()).toBe('Billing page');
+  expect(await page.locator('.lede').innerText()).toBe('Your plan, seats and invoices in one place.');
+
+  // The geometry that misled the old metric: the li's text run sits ~16px away (inset by its
+  // ::before bullet and line box), the button box exactly 16px, the li box itself ~8px.
+  const geo = await page.evaluate(([x, y]) => {
+    const d = (r) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+    const li = document.querySelector('#plan > ul.features > li:nth-of-type(4)');
+    const range = document.createRange();
+    range.selectNodeContents(li.firstChild);
+    return { li: d(li.getBoundingClientRect()), run: d(range.getClientRects()[0]), button: d(document.querySelector('[data-testid="upgrade"]').getBoundingClientRect()) };
+  }, [510, 493]);
+  log('distances:', JSON.stringify(geo));
+  expect(geo.run).toBeGreaterThan(geo.button);
+  expect(geo.li).toBeLessThan(geo.button);
+
+  await page.keyboard.press('c');
+  await page.mouse.click(510, 493);
+  await writeNote(page, 'Add payment methods here');
+  await save(page);
+  await page.keyboard.press('Escape');
+  const a = (await anns(page)).find((x) => x.kind === 'point');
+  log('nearest:', a.nearest?.selector, a.nearest?.distance, 'insertion prev gap:', a.insertion?.prev?.gap);
+  expect(a.targets[0].selector).toBe('#plan');
+  expect(a.nearest.selector).toBe('#plan > ul.features > li:nth-of-type(4)');
+  expect(a.nearest.distance).toBeGreaterThanOrEqual(8);
+  expect(a.nearest.distance).toBeLessThanOrEqual(9);
+  expect(a.nearest.distance).toBe(a.insertion.prev.gap);
+  const m = (await md(page)).split(/## \d+\. /).find((s) => s.includes('Add payment methods here'));
+  log(m);
+  expect(m).toMatch(/- Nearest element \((8|9)px away\):\n\s+- Selector: `#plan > ul\.features > li:nth-of-type\(4\)`/);
+  expect(m).not.toContain('Upgrade to Team');
+  expect(m).toContain('near li "Email support within 24h"');
   expect(errors).toEqual([]);
   await context.close();
 });

@@ -161,13 +161,29 @@ const LEAF = /^(img|svg|video|canvas|input|textarea|select|button|picture|iframe
 // When a point lands on body/html or a big container, look for what the user probably meant:
 // the nearest visible text run or leaf element. Prefers anything within `near` px; otherwise the
 // closest one within `far` px. `skip(el)` excludes overlay nodes. Returns { el, distance } or null.
+// Distance is the true edge distance to the element that gets reported: its own box (each line box
+// for inline elements), not the glyph run inside it. A run is inset by padding, line-height and
+// ::before markers, so measuring it let a farther button beat the list item the point sat under.
+// Ties (same rounded px) go to text-bearing leaves, then to the smaller exact distance.
+const textLeaf = (el) =>
+  [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) && ![...el.children].some((c) => c.localName !== 'br' && c.localName !== 'wbr');
 export function nearestMeaningful(x, y, { near = 24, far = 160, skip = () => false, root = document.body } = {}) {
   let best = null;
-  const consider = (el, r) => {
-    if (!r.width || !r.height || skip(el) || isContainer(el)) return;
-    const d = distTo(r, x, y);
-    if (d <= far && (!best || d < best.distance)) best = { el, distance: Math.round(d) };
+  const seen = new Set();
+  const consider = (el, rects, once = true) => {
+    if (once) {
+      if (seen.has(el)) return;
+      seen.add(el);
+    }
+    if (skip(el) || isContainer(el)) return;
+    let d = Infinity;
+    for (const r of rects) if (r.width && r.height) d = Math.min(d, distTo(r, x, y));
+    if (!(d <= far)) return;
+    const c = { el, d, distance: Math.round(d), leaf: textLeaf(el) };
+    const better = !best || c.distance < best.distance || (c.distance === best.distance && (c.leaf !== best.leaf ? c.leaf : c.d < best.d));
+    if (better) best = c;
   };
+  const boxes = (el) => [...el.getClientRects()];
   const box = { left: x - far, right: x + far, top: y - far, bottom: y + far };
   const hits = (r) => r.right >= box.left && r.left <= box.right && r.bottom >= box.top && r.top <= box.bottom;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
@@ -179,15 +195,22 @@ export function nearestMeaningful(x, y, { near = 24, far = 160, skip = () => fal
   for (let node = walker.nextNode(); node && n < 8000; node = walker.nextNode(), n++) {
     if (node.nodeType === 3) {
       if (!node.data.trim() || !node.parentElement) continue;
+      const p = node.parentElement;
+      if (seen.has(p)) continue;
       range.selectNodeContents(node);
-      for (const r of range.getClientRects()) if (hits(r)) consider(node.parentElement, r);
+      const runs = [...range.getClientRects()];
+      if (!runs.some(hits)) continue;
+      // An element whose box holds the point (the hit container itself) is measured by its runs.
+      const own = boxes(p);
+      const holds = own.some((r) => within(r, x, y));
+      consider(p, holds ? runs : own, !holds);
     } else if (LEAF.test(node.localName)) {
-      const r = node.getBoundingClientRect();
-      if (hits(r)) consider(node, r);
+      const own = boxes(node);
+      if (own.some(hits)) consider(node, own);
     }
   }
-  if (best) best.within = best.distance <= near;
-  return best;
+  if (!best) return null;
+  return { el: best.el, distance: best.distance, within: best.distance <= near };
 }
 
 const within = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;

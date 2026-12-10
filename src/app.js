@@ -2785,8 +2785,11 @@ export class DialNotes {
         return;
       }
       chosen = scope === 'new' ? fresh : open;
-      // A note with no words leaves the LLM guessing: say so before copying (text edits carry a diff).
-      const blank = target.finishes && !opts.allowBlank ? chosen.filter((a) => a.kind !== 'text' && !(a.note || '').trim()) : [];
+      // A note with no words and nothing attached leaves the LLM guessing: say so before copying.
+      // Text edits carry a diff; any attachment (file, image, video, capture) carries the intent.
+      const blank = target.finishes && !opts.allowBlank
+        ? chosen.filter((a) => a.kind !== 'text' && !(a.note || '').trim() && !(a.attachments || []).length)
+        : [];
       if (blank.length) {
         const n = blank.length;
         this.showToast({
