@@ -1,5 +1,5 @@
 // Fixes from Mark's sixth real round on the demo (1920×963): any file as an attachment, a point
-// on a container's gap, notes without a description, the area-capture permission flow, and notes
+// on a container's gap, notes without a description, no tab-capture prompt, and notes
 // made with an older version (backfilled from the live DOM on Copy).
 import { test, expect } from '@playwright/test';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -67,7 +67,7 @@ test('any file type attaches: PDF and Markdown as file cards (reference), inline
     await expect(ui(page, '.pop .thumbs .thumb video')).toHaveCount(1);
   });
   const [a] = (await anns(page)).length ? await anns(page) : [await page.evaluate(() => window.__hitmark.instance.active.ann)];
-  expect(a.attachments.map((x) => [x.name, x.role])).toEqual([['billing-brief.pdf', 'reference'], ['billing-copy-spec.md', 'reference'], ['test-clip.mp4', 'reference']]);
+  expect(a.attachments.map((x) => [x.name, x.source])).toEqual([['billing-brief.pdf', 'drop'], ['billing-copy-spec.md', 'drop'], ['test-clip.mp4', 'drop']]);
   expect(a.attachments[0].pages).toBe(2);
 
   await test.step('a file over 50 MB is not attached and says so', async () => {
@@ -276,86 +276,44 @@ test('an area that fully holds one element and partly overlaps another lists bot
   await context.close();
 });
 
-test('area capture asks once per page session, explains first, uses a one-click current-tab share, and offers Enable after a refusal', async ({ browser }) => {
+test('no tab-capture prompt anywhere: areas save without asking, no hint, no Capture off · Enable', async ({ browser }) => {
   const { context, page, errors } = await open(browser, {
     init: () => {
       window.__gdm = [];
+      // A capture-off flag left by an older build in this tab session must not resurface anything.
+      sessionStorage.setItem('hitmark:v2:capture-off', '1');
       if (navigator.mediaDevices) navigator.mediaDevices.getDisplayMedia = async (opts) => {
-        window.__gdm.push(JSON.parse(JSON.stringify(opts)));
+        window.__gdm.push(opts);
         throw new DOMException('Permission denied', 'NotAllowedError');
       };
     },
   });
   await page.keyboard.press('c');
   await drag(page, { x: 1274, y: 317, w: 87, h: 164 });
-  await test.step('the first area explains what Save will ask for', async () => {
-    await expect(ui(page, '.pop .caphint')).toBeVisible();
-    await expect(ui(page, '.pop .caphint')).toContainText('Allow tab capture so areas include a screenshot');
-  });
+  await expect(ui(page, '.pop')).not.toContainText(/capture|screenshot|share this tab/i);
+  await expect(ui(page, '.pop .caphint')).toHaveCount(0);
   await writeNote(page, 'First area');
   await save(page);
-  await expect.poll(async () => (await anns(page))[0]?.autoCapture?.status).toBe('denied');
-  const opts = await page.evaluate(() => window.__gdm);
-  log('getDisplayMedia options:', JSON.stringify(opts));
-  expect(opts).toHaveLength(1);
-  expect(opts[0]).toMatchObject({ preferCurrentTab: true, selfBrowserSurface: 'include', video: { displaySurface: 'browser' }, audio: false });
-
-  await test.step('after a refusal: no second prompt, no hint, the area says capture is off', async () => {
-    await drag(page, { x: 823, y: 561, w: 176, h: 113 });
-    await expect(ui(page, '.pop .caphint')).toBeHidden();
-    await writeNote(page, 'Second area');
-    await save(page);
-    await expect.poll(async () => (await anns(page))[1]?.autoCapture?.status).toBe('off');
-    expect(await page.evaluate(() => window.__gdm.length)).toBe(1);
-    await page.keyboard.press('Escape');
-  });
+  await drag(page, { x: 823, y: 561, w: 176, h: 113 });
+  await writeNote(page, 'Second area');
+  await save(page);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => window.__gdm.length)).toBe(0);
+  expect((await anns(page)).map((a) => [a.note, a.attachments.length, 'autoCapture' in a])).toEqual([['First area', 0, false], ['Second area', 0, false]]);
   const m = await md(page);
-  expect(m).toContain('Area capture: not attached (tab capture was declined: the share prompt was dismissed or blocked).');
-  expect(m).toContain('Area capture: not attached (tab capture is off for this session).');
-
-  await test.step('Capture off · Enable shows in the list and in the toolbar menu', async () => {
-    await page.keyboard.press('l');
-    await expect(ui(page, '.panel .capoff')).toContainText('Capture off');
-    await expect(ui(page, '.panel .capoff button')).toHaveText('Enable');
-    await page.keyboard.press('Escape');
-    await ui(page, '.more').click();
-    await expect(ui(page, '.menu .capoff')).toContainText('Capture off');
-    await page.keyboard.press('Escape');
-  });
-  await test.step('a reload in the same tab keeps it off (no prompt)', async () => {
-    await page.reload();
-    await ready(page);
-    await page.keyboard.press('c');
-    await drag(page, { x: 600, y: 600, w: 120, h: 40 });
-    await expect(ui(page, '.pop .caphint')).toBeHidden();
-    await writeNote(page, 'Third area');
-    await save(page);
-    await expect.poll(async () => (await anns(page))[2]?.autoCapture?.status).toBe('off');
-    expect(await page.evaluate(() => window.__gdm.length)).toBe(0);
-    await page.keyboard.press('Escape');
-  });
-  await test.step('Enable asks again (a click), turns capture on and fills in the visible areas', async () => {
-    await page.evaluate(() => {
-      window.__hitmark.setStreamProvider(async () => {
-        window.__gdm.push('enable');
-        const c = document.createElement('canvas');
-        c.width = innerWidth;
-        c.height = innerHeight;
-        const g = c.getContext('2d');
-        (function draw() {
-          g.fillStyle = '#ccc';
-          g.fillRect(0, 0, c.width, c.height);
-          requestAnimationFrame(draw);
-        })();
-        return c.captureStream(30);
-      });
-    });
-    await page.keyboard.press('l');
-    await ui(page, '.panel .capoff button').click();
-    await expect.poll(async () => (await anns(page)).map((a) => a.autoCapture?.status), { timeout: 15_000 }).toEqual(['ok', 'ok', 'ok']);
-    expect(await page.evaluate(() => window.__gdm)).toEqual(['enable']);
-    await expect(ui(page, '.panel .capoff')).toHaveCount(0);
-  });
+  expect(m).not.toMatch(/captur|screenshot/i);
+  await page.keyboard.press('l');
+  await expect(ui(page, '.panel')).toHaveAttribute('data-open', '');
+  await expect(ui(page, '.panel .capoff, .panel .caprow')).toHaveCount(0);
+  await expect(ui(page, '.panel')).not.toContainText(/capture|enable/i);
+  await page.keyboard.press('Escape');
+  await ui(page, '.more').click();
+  await expect(ui(page, '.menu')).toHaveAttribute('data-open', '');
+  await expect(ui(page, '.menu .capoff, .menu .msep')).toHaveCount(0);
+  await expect(ui(page, '.menu')).not.toContainText(/capture|enable|copy image/i);
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => typeof window.__hitmark.setStreamProvider)).toBe('undefined');
   expect(errors).toEqual([]);
   await context.close();
 });
@@ -406,7 +364,7 @@ test('notes made with an older version: Copy backfills from the live DOM, or say
   expect(s2).toContain('Details unavailable (note made with an older version)');
   expect(s2).not.toContain('HTML before the edit');
   expect(s3).toMatch(/`#plan > ul\.features > li` ×4/);
-  expect(s3).toContain('Area capture: not attached (note made with an older version).');
+  expect(s3).not.toMatch(/captur/i);
   const saved = await anns(page);
   expect(saved[0].edit.html).toBe('<h1>Billing</h1>');
   expect(saved.every((a) => a.v >= 2)).toBe(true);

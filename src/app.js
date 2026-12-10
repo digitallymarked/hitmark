@@ -2,9 +2,8 @@ import { css } from './css.js';
 import { icon } from './icons.js';
 import { h, clamp, modKey, isEditableEvent, prefersReducedMotion } from './dom.js';
 import { describe, resolve, shortLabel, isContainer, nearestMeaningful, visibleText, isMeaningful, overlapsIn, robustSelector, isHollowHit, insertionAt } from './inspect.js';
-import { assignNames, toMarkdown, toHTML, toJSON, slugFor, roleOf, extFor, fmtSize, isMedia } from './format.js';
-import { putBatch, getBatch, deleteBatch, listHistory, putBlob, getBlob, deleteBlobs, loadUI, saveUI, pageKey, draftId, captureOffThisSession, setCaptureOffThisSession } from './store.js';
-import { grabFrame, startRecording, stopStream, streamLive, requestStream, holdStream, captureSupported } from './capture.js';
+import { assignNames, toMarkdown, toHTML, toJSON, slugFor, extFor, fmtSize, isMedia } from './format.js';
+import { putBatch, getBatch, deleteBatch, listHistory, putBlob, getBlob, deleteBlobs, loadUI, saveUI, pageKey, draftId } from './store.js';
 import { getTargets, getTarget } from './targets/index.js';
 import { norm, fieldAttr, directTexts, ownText, textNodeAt, offsetAt, wordAt, changedSegment, multiline, elementText, snippet, countVisible } from './textedit.js';
 
@@ -38,21 +37,19 @@ export function pageMeta() {
   };
 }
 
-const newDraft = (round = 1) => ({ id: draftId(), pageKey: pageKey(), status: 'draft', round, created: Date.now(), annotations: [], screenshot: null });
+const newDraft = (round = 1) => ({ id: draftId(), pageKey: pageKey(), status: 'draft', round, created: Date.now(), annotations: [] });
 // Round helpers. A round is the draft batch; copying marks it, it never clears it.
 const isOpen = (a) => !a.resolved;
 const isNewSinceCopy = (b, a) => !!b.copiedAt && !a.copiedAt;
-const allAtts = (batch) => [...batch.annotations.flatMap((a) => a.attachments || []), ...(batch.screenshot ? [batch.screenshot] : [])];
+const allAtts = (batch) => batch.annotations.flatMap((a) => a.attachments || []);
+// Blob ids to free with a batch. Older builds also stored a batch-level `screenshot` attachment.
+const blobIds = (batch) => [...allAtts(batch), ...(batch.screenshot ? [batch.screenshot] : [])].map((a) => a.id);
 const stamp = (d = new Date()) => {
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 };
 const fmtTime = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-const ROLE_LABEL = {
-  reference: 'Reference: an example of the desired result. Click to mark it as a capture of the spot.',
-  capture: 'Capture: shows the annotated spot as it is now. Click to mark it as a reference example.',
-};
 
 export class Hitmark {
   constructor({ companion } = {}) {
@@ -70,9 +67,6 @@ export class Hitmark {
     this.urls = new Map();
     this.raf = 0;
     this.lastTipAt = 0;
-    // Tab capture for area notes: null = not asked yet, 'on', 'off' (declined; kept for the tab's
-    // session), 'unsupported'. The browser is asked at most once per page session.
-    this.cap = { state: captureOffThisSession() ? 'off' : null };
     this.build();
     this.bind();
     this.placeToolbar();
@@ -122,9 +116,6 @@ export class Hitmark {
     this.popNote = h('textarea', { class: 'note', rows: '3', placeholder: 'What should change? Paste or drop images, videos or files here.', spellcheck: 'true', 'aria-label': 'Note' });
     this.popDrop = h('div', { class: 'drop' }, this.popNote);
     this.popThumbs = h('div', { class: 'thumbs', 'aria-label': 'Attachments' });
-    this.capHint = h('div', { class: 'hint caphint' }, icon('camera'), h('span', null, 'Allow tab capture so areas include a screenshot', h('span', { class: 'sub' }, ' · Chrome asks once, when you save')));
-    this.actCapture = h('button', { class: 'act', type: 'button', title: 'Grab a PNG of this spot from the tab' }, icon('camera'), 'Capture');
-    this.actRecord = h('button', { class: 'act', type: 'button', title: 'Record a short clip (max 30s)' }, icon('video'), h('span', null, 'Record'));
     this.actAttach = h('button', { class: 'act', type: 'button', title: 'Attach images, videos or files (max 50 MB each)' }, icon('clip'), 'Attach');
     this.popDelete = h('button', { class: 'btn danger', type: 'button' }, icon('trash'), 'Delete');
     this.popRevert = h('button', { class: 'btn', type: 'button', title: 'Put the original text back and drop this edit (undo available)' }, icon('undo'), 'Revert');
@@ -148,8 +139,7 @@ export class Hitmark {
       this.popDiff,
       this.popDrop,
       this.popThumbs,
-      this.capHint,
-      h('div', { class: 'actions' }, this.actCapture, this.actRecord, this.actAttach),
+      h('div', { class: 'actions' }, this.actAttach),
       h('div', { class: 'pop-foot' }, this.popDelete, this.popRevert, this.popResolve, h('span', { class: 'grow' }), this.popSave),
     );
 
@@ -160,7 +150,6 @@ export class Hitmark {
     this.lBody = h('div', { class: 'panel-body' });
     this.lFootInfo = h('span', { class: 'grow', style: { fontSize: '12px', color: 'var(--fg3)', paddingLeft: '4px' } });
     this.lClear = h('button', { class: 'ib danger', type: 'button', 'aria-label': 'Clear round', title: 'Clear round (undo available)' }, icon('trash'));
-    this.lShot = h('button', { class: 'btn', type: 'button', title: 'Capture the viewport with numbered pins' }, icon('camera'), 'Screenshot');
     this.lComplete = h('button', { class: 'btn primary', type: 'button', title: 'Archive this round to History and start the next one' }, icon('check'), 'Complete round');
     this.list = h(
       'div',
@@ -173,7 +162,7 @@ export class Hitmark {
       ),
       h('div', { style: { padding: '0 8px' } }, h('div', { class: 'tabs', role: 'tablist' }, this.tabBatch, this.tabHist)),
       this.lBody,
-      h('div', { class: 'panel-foot' }, this.lClear, this.lFootInfo, this.lShot, this.lComplete),
+      h('div', { class: 'panel-foot' }, this.lClear, this.lFootInfo, this.lComplete),
     );
 
     // ---- Target menu
@@ -198,9 +187,6 @@ export class Hitmark {
     this.go = h('button', { class: 'go', type: 'button', 'data-tip': 'Copy', 'data-keys': `${modKey} ⇧ C` }, this.goIcon, this.goLabel);
     this.more = h('button', { class: 'more', type: 'button', 'aria-label': 'Choose copy target', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, icon('chevron'));
     this.send = h('div', { class: 'send' }, this.go, this.more);
-    this.recTime = h('span', null, '0:00');
-    this.recStop = h('button', { type: 'button' }, icon('stop'), 'Stop');
-    this.recbar = h('div', { class: 'recbar', role: 'status' }, h('span', { class: 'rec-dot' }), this.recTime, this.recStop);
     this.grip = h('button', { class: 'grip', type: 'button', 'aria-label': 'Move toolbar (drag, or arrow keys)', 'data-tip': 'Drag to move' }, icon('grip'));
     // Collapse/expand (after the Next.js dev-tools badge): the glyph circle stays put at the snapped
     // corner; .shell (the surface) and .clip (clip-path over the controls) animate the same inset from
@@ -216,7 +202,6 @@ export class Hitmark {
       h('span', { class: 'sep', role: 'separator' }),
       this.btn.list,
       this.btn.clear,
-      this.recbar,
       this.send,
       this.btn.collapse,
     );
@@ -278,7 +263,6 @@ export class Hitmark {
     });
     this.go.addEventListener('click', () => this.runTarget(getTarget(this.ui.target)));
     this.more.addEventListener('click', () => this.togglePanel('menu'));
-    this.recStop.addEventListener('click', () => this.toggleRecord());
     this.dot.addEventListener('click', () => !this.dragMoved && this.setCollapsed(!this.ui.collapsed));
     this.toolbar.addEventListener('keydown', (e) => {
       if (e.target === this.grip || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
@@ -374,15 +358,12 @@ export class Hitmark {
       if (this.active && this.fileInput.files.length) this.addFiles(this.active.ann, [...this.fileInput.files], 'file');
       this.fileInput.value = '';
     });
-    this.actCapture.addEventListener('click', () => this.active && this.captureFor(this.active.ann));
-    this.actRecord.addEventListener('click', () => this.toggleRecord(this.active?.ann));
 
     // ---- List
     this.list.querySelector('[data-close]').addEventListener('click', () => this.togglePanel(null));
     this.tabBatch.addEventListener('click', () => this.setTab('batch'));
     this.tabHist.addEventListener('click', () => this.setTab('history'));
     this.lClear.addEventListener('click', () => this.clearBatch());
-    this.lShot.addEventListener('click', () => this.captureScreenshot());
     this.lComplete.addEventListener('click', () => this.completeRound());
     this.lBody.addEventListener('keydown', (e) => {
       const items = [...this.lBody.querySelectorAll('.item')];
@@ -1003,7 +984,7 @@ export class Hitmark {
   flush() {
     clearTimeout(this.saveT);
     const b = this.batch;
-    const p = b.annotations.length || b.screenshot ? putBatch(b) : deleteBatch(b.id);
+    const p = b.annotations.length ? putBatch(b) : deleteBatch(b.id);
     this.lastSave = p.catch((e) => console.warn('[hitmark] save failed', e));
     return this.lastSave;
   }
@@ -1023,9 +1004,9 @@ export class Hitmark {
 
   clearBatch() {
     const b = this.batch;
-    if (!b.annotations.length && !b.screenshot) return this.showToast({ msg: 'Nothing to clear' });
+    if (!b.annotations.length) return this.showToast({ msg: 'Nothing to clear' });
     const snapshot = this.snapshot();
-    const ids = allAtts(b).map((a) => a.id);
+    const ids = blobIds(b);
     const n = b.annotations.length;
     this.closeActive(true, true);
     this.togglePanel(null);
@@ -1152,7 +1133,7 @@ export class Hitmark {
 
   completeRound() {
     const b = this.batch;
-    if (!b.annotations.length && !b.screenshot) return this.showToast({ msg: 'Nothing in this round yet' });
+    if (!b.annotations.length) return this.showToast({ msg: 'Nothing in this round yet' });
     const open = b.annotations.filter(isOpen);
     if (!open.length) return this.finishRound(false);
     this.confirm({
@@ -1233,7 +1214,7 @@ export class Hitmark {
   updateFixPrompt() {
     if (!this.fixp) return;
     let st = this.fixState();
-    const blocked = !!this.panel || this.confirmEl.hasAttribute('data-open') || !!this.recorder;
+    const blocked = !!this.panel || this.confirmEl.hasAttribute('data-open');
     // Once every flagged note is handled, the prompt offers Complete round (if anything got resolved).
     if (st?.kind === 'fixed') this.fixSeen = true;
     else if (this.fixSeen) {
@@ -1447,7 +1428,7 @@ export class Hitmark {
         problems.push(`${name} is over 50 MB (${fmtSize(f.size)}) · not attached`);
         continue;
       }
-      const att = { id: uid(), type: f.type || TYPE_BY_EXT[extOf(name)] || 'application/octet-stream', size: f.size, name, source, role: 'reference' };
+      const att = { id: uid(), type: f.type || TYPE_BY_EXT[extOf(name)] || 'application/octet-stream', size: f.size, name, source };
       try {
         await f.slice(0, 1).arrayBuffer(); // folders and unreadable files fail here, not later in a copy
         await this.readDocument(att, f);
@@ -1527,7 +1508,7 @@ export class Hitmark {
     return u;
   }
 
-  thumb(att, { onRemove, onCopy, onRole, small } = {}) {
+  thumb(att, { onRemove, onCopy, small } = {}) {
     const isVideo = att.type.startsWith('video/');
     const isImage = att.type.startsWith('image/');
     const doc = !isMedia(att);
@@ -1545,13 +1526,6 @@ export class Hitmark {
       tools.append(b);
     }
     const label = isVideo ? (att.duration ? `${att.duration.toFixed(0)}s` : 'VID') : (att.type.split('/')[1] || 'IMG').toUpperCase().slice(0, 4);
-    // Role chip: what the file is for. A capture shows the spot as it is; a reference shows what is wanted.
-    let role = null;
-    if (onRole) {
-      const r = roleOf(att);
-      role = h('button', { class: 'role', type: 'button', 'data-role': r, 'aria-label': ROLE_LABEL[r], title: ROLE_LABEL[r] }, r === 'reference' ? (doc ? 'Reference' : 'Example') : 'Capture');
-      role.addEventListener('click', onRole);
-    }
     if (doc) {
       // Documents: a compact card (icon, name, extension · size) instead of a preview.
       const ext = (extOf(att.name) || extFor(att.type, att.name)).toUpperCase();
@@ -1561,25 +1535,16 @@ export class Hitmark {
         { class: 'thumb', 'data-file': '', title: `${att.name || 'file'} · ${att.type} · ${fmtSize(att.size)}${att.pages ? ` · ${plural(att.pages, 'page')}` : ''}` },
         icon('file'),
         h('span', { class: 'fmeta' }, h('span', { class: 'fname' }, att.name || 'file'), small ? null : h('span', { class: 'fsub' }, sub)),
-        role,
         tools,
       );
     }
-    return h('span', { class: 'thumb', title: `${att.type} ${att.width ? `${att.width}×${att.height}` : ''}`.trim() }, media, small || role ? null : h('span', { class: 'kind' }, label), role, tools);
+    return h('span', { class: 'thumb', title: `${att.type} ${att.width ? `${att.width}×${att.height}` : ''}`.trim() }, media, small ? null : h('span', { class: 'kind' }, label), tools);
   }
 
   renderThumbs(ann) {
     this.popThumbs.replaceChildren(
       ...ann.attachments.map((att) =>
         this.thumb(att, {
-          onRole: () => {
-            att.role = roleOf(att) === 'reference' ? 'capture' : 'reference';
-            const focused = this.shadow.activeElement?.classList.contains('role');
-            this.renderThumbs(ann);
-            this.changed(ann);
-            this.announce(ROLE_LABEL[att.role]);
-            if (focused) this.popThumbs.children[ann.attachments.indexOf(att)]?.querySelector('.role')?.focus({ preventScroll: true });
-          },
           onCopy: () => this.copyAttachment(att),
           onRemove: () => {
             ann.attachments = ann.attachments.filter((a) => a !== att);
@@ -1597,201 +1562,6 @@ export class Hitmark {
   copyAttachment(att) {
     const p = this.clipboardWrite({ 'image/png': toPNG(getBlob(att.id)) });
     p.then(() => this.showToast({ msg: 'Copied image', ok: true })).catch((e) => this.showToast({ msg: `Could not copy image: ${e.message}`, error: true }));
-  }
-
-  // ================================================================ Capture
-  regionFor(ann) {
-    const g = this.geom(ann);
-    if (!g) return null;
-    const pad = 16;
-    let r = ann.kind === 'point' ? { x: g.x - 240, y: g.y - 150, w: 480, h: 300 } : { x: g.x - pad, y: g.y - pad, w: g.w + pad * 2, h: g.h + pad * 2 };
-    const x = clamp(r.x, 0, innerWidth - 1);
-    const y = clamp(r.y, 0, innerHeight - 1);
-    return { x, y, w: Math.min(r.w - (x - r.x), innerWidth - x), h: Math.min(r.h - (y - r.y), innerHeight - y) };
-  }
-
-  // Captures always include pins and marks; only our chrome is hidden (see css.js).
-  captureAttrs(on) {
-    this.root.toggleAttribute('data-capturing', on);
-    this.forceMarks = on;
-    this.layout();
-  }
-
-  async captureFor(ann) {
-    try {
-      const region = this.regionFor(ann);
-      const res = await grabFrame({ region, hide: () => this.captureAttrs(true), show: () => this.captureAttrs(false) });
-      this.captureOn();
-      await this.addBlob(ann, res.blob, { source: 'capture', width: res.width, height: res.height });
-    } catch (e) {
-      this.captureFailed(e);
-      this.showToast({ msg: captureError(e), error: true });
-    }
-  }
-
-  async addBlob(ann, blob, meta) {
-    const att = { id: uid(), type: blob.type || 'image/png', size: blob.size, role: 'capture', ...meta };
-    await putBlob(att.id, blob);
-    this.urls.set(att.id, URL.createObjectURL(blob));
-    ann.attachments.push(att);
-    this.changed(ann);
-    if (this.active?.ann === ann) this.renderThumbs(ann);
-    return att;
-  }
-
-  // Every saved Area note gets a cropped capture of the spot (pin + outline in frame). The first one
-  // asks the browser to share this tab, inside the save gesture (the area popover explains it
-  // beforehand). That is the only automatic ask in the page session: once allowed, the share is
-  // kept; once declined or dismissed, capture is off until Enable (list / toolbar menu).
-  async autoCapture(ann) {
-    if (this.recorder) return;
-    if (ann.attachments.some((a) => a.source === 'capture')) return void (ann.autoCapture = { status: 'ok' });
-    if (this.capAsk) await this.capAsk;
-    if (this.cap.state === 'on' && !streamLive()) this.captureOff(); // they pressed Stop sharing
-    if (this.cap.state === 'off' || this.cap.state === 'unsupported') {
-      ann.autoCapture = this.cap.state === 'off' ? { status: 'off' } : { status: 'unsupported', reason: this.cap.reason };
-      return this.persist();
-    }
-    ann.autoCapture = { status: 'pending' };
-    const region = this.regionFor(ann);
-    const asking = this.cap.state !== 'on';
-    let done;
-    if (asking) this.capAsk = new Promise((r) => (done = r));
-    try {
-      const res = await grabFrame({ region, hide: () => this.captureAttrs(true), show: () => this.captureAttrs(false) });
-      this.captureOn();
-      if (!this.batch.annotations.includes(ann)) return;
-      const att = await this.addBlob(ann, res.blob, { source: 'capture', auto: true, width: res.width, height: res.height });
-      ann.autoCapture = { status: 'ok', id: att.id };
-    } catch (e) {
-      const name = e && e.name;
-      const status = name === 'NotAllowedError' ? 'denied' : name === 'NotSupportedError' || name === 'TypeError' ? 'unsupported' : 'failed';
-      ann.autoCapture = { status, reason: captureError(e) };
-      this.captureFailed(e);
-    } finally {
-      if (asking) (this.capAsk = null), done();
-    }
-    this.persist();
-  }
-
-  captureOn() {
-    if (this.cap.state === 'on') return;
-    this.cap = { state: 'on' };
-    holdStream(true);
-    setCaptureOffThisSession(false);
-    this.renderCaptureState();
-  }
-
-  captureOff() {
-    this.cap = { state: 'off' };
-    holdStream(false);
-    setCaptureOffThisSession(true);
-    this.renderCaptureState();
-  }
-
-  // After a failed ask: unsupported stays unsupported; anything else without a live share is off.
-  captureFailed(e) {
-    const name = e && e.name;
-    if (name === 'NotSupportedError' || name === 'TypeError') this.cap = { state: 'unsupported', reason: captureError(e) };
-    else if (streamLive()) this.captureOn();
-    else this.captureOff();
-  }
-
-  renderCaptureState() {
-    if (this.panel === 'list') this.renderList();
-    if (this.panel === 'menu') this.renderMenu(true);
-  }
-
-  // 'Capture off · Enable': one small affordance where the round is managed (list, toolbar menu).
-  capOffNode() {
-    if (this.cap.state !== 'off') return null;
-    const b = h('button', { type: 'button', title: 'Share this tab so area notes include a screenshot' }, 'Enable');
-    b.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.enableCapture();
-    });
-    return h('span', { class: 'capoff' }, icon('camera'), h('span', null, 'Capture off'), h('span', { class: 'dot-sep', 'aria-hidden': 'true' }, '·'), b);
-  }
-
-  // Explicit opt-in (a click): ask for the share, then fill in the visible areas that have no capture.
-  async enableCapture() {
-    try {
-      await requestStream();
-    } catch (e) {
-      this.captureFailed(e);
-      this.renderCaptureState();
-      return this.showToast({ msg: captureError(e), error: true });
-    }
-    this.captureOn();
-    const todo = this.batch.annotations.filter((a) => {
-      if (a.kind !== 'area' || a.resolved || a.detached || a.autoCapture?.status === 'ok') return false;
-      const g = this.geom(a);
-      return g && g.x >= 0 && g.y >= 0 && g.x + g.w <= innerWidth && g.y + g.h <= innerHeight;
-    });
-    for (const a of todo) {
-      delete a.autoCapture;
-      await this.autoCapture(a);
-    }
-    this.renderCaptureState();
-    this.showToast({ msg: 'Tab capture on', detail: todo.length ? `${plural(todo.length, 'area')} captured` : 'New areas include a screenshot', ok: true });
-  }
-
-  async captureScreenshot() {
-    this.togglePanel(null);
-    try {
-      const res = await grabFrame({ region: null, hide: () => this.captureAttrs(true), show: () => this.captureAttrs(false) });
-      const old = this.batch.screenshot;
-      const att = { id: uid(), type: 'image/png', size: res.blob.size, width: res.width, height: res.height, source: 'screenshot' };
-      await putBlob(att.id, res.blob);
-      this.urls.set(att.id, URL.createObjectURL(res.blob));
-      this.batch.screenshot = att;
-      this.captureOn();
-      if (old) deleteBlobs([old.id]);
-      this.persist();
-      this.showToast({ msg: 'Annotated screenshot added to the batch', ok: true });
-    } catch (e) {
-      this.captureFailed(e);
-      this.showToast({ msg: captureError(e), error: true });
-    }
-  }
-
-  async toggleRecord(ann) {
-    if (this.recorder) {
-      const { rec, ann: target } = this.recorder;
-      this.recorder = null;
-      const res = await rec.stop();
-      this.toolbar.removeAttribute('data-recording');
-      this.root.removeAttribute('data-recording');
-      this.placeToolbar();
-      this.actRecord.removeAttribute('data-recording');
-      this.actRecord.lastChild.textContent = 'Record';
-      if (res.blob.size) {
-        await this.addBlob(target, res.blob, { source: 'clip', width: res.width, height: res.height, duration: Math.round(res.duration * 10) / 10 });
-      }
-      this.openPop(target);
-      return;
-    }
-    if (!ann) return;
-    try {
-      const region = ann.kind === 'point' ? null : this.regionFor(ann);
-      this.pop.removeAttribute('data-open');
-      this.root.setAttribute('data-recording', '');
-      this.toolbar.setAttribute('data-recording', '');
-      this.placeToolbar();
-      const rec = await startRecording({
-        region,
-        onTick: (s) => (this.recTime.textContent = `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`),
-      });
-      this.recorder = { rec, ann };
-      this.captureOn();
-      this.announce('Recording. Press Stop in the toolbar to finish.');
-    } catch (e) {
-      this.root.removeAttribute('data-recording');
-      this.toolbar.removeAttribute('data-recording');
-      this.placeToolbar();
-      this.pop.setAttribute('data-open', '');
-      this.showToast({ msg: captureError(e), error: true });
-    }
   }
 
   // ================================================================ Edit text
@@ -2297,7 +2067,6 @@ export class Hitmark {
       this.popSub.textContent = ann.edit?.landed ? `Page already shows the new text: likely fixed · ${sub}` : `Target changed, check it · ${sub}`;
       this.persist();
     }
-    this.capHint.hidden = !(ann.kind === 'area' && !ann.autoCapture && this.cap.state === null && captureSupported());
     this.renderThumbs(ann);
     this.autosize();
     this.pop.setAttribute('data-open', '');
@@ -2357,7 +2126,6 @@ export class Hitmark {
     const empty = !ann.note.trim() && !ann.attachments.length && ann.kind !== 'text';
     if (ann.draft && !empty && save) this.changed(ann);
     else if (!ann.draft && empty && save) this.batch.annotations = this.batch.annotations.filter((x) => x !== ann);
-    if (save && ann.kind === 'area' && !ann.draft && !ann.autoCapture && this.batch.annotations.includes(ann)) this.autoCapture(ann);
     this.selection = [];
     this.persist();
     this.flush();
@@ -2413,25 +2181,11 @@ export class Hitmark {
     const nNew = open.filter((a) => isNewSinceCopy(b, a)).length;
     this.lCount.textContent = `Round ${b.round || 1}${b.copiedAt ? ' · copied' : ''} · ${plural(n, 'note')}${nNew ? ` · ${nNew} new since copy` : ''} · ${plural(nAtt, 'file')}`;
     this.lFootInfo.textContent = '';
-    for (const el of [this.lClear, this.lShot, this.lComplete]) el.style.display = this.tab === 'batch' ? '' : 'none';
-    this.lClear.disabled = !b.annotations.length && !b.screenshot;
-    this.lComplete.disabled = !b.annotations.length && !b.screenshot;
+    for (const el of [this.lClear, this.lComplete]) el.style.display = this.tab === 'batch' ? '' : 'none';
+    this.lClear.disabled = !b.annotations.length;
+    this.lComplete.disabled = !b.annotations.length;
     if (this.tab === 'history') return this.renderHistory();
     const nodes = [];
-    const capOff = this.capOffNode();
-    if (capOff) nodes.push(h('div', { class: 'caprow' }, capOff));
-    if (b.screenshot) {
-      const s = b.screenshot;
-      const copy = h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Copy screenshot image', title: 'Copy image' }, icon('copy'));
-      copy.addEventListener('click', () => this.copyAttachment(s));
-      const rm = h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Remove screenshot', title: 'Remove' }, icon('close'));
-      rm.addEventListener('click', () => {
-        deleteBlobs([s.id]);
-        this.batch.screenshot = null;
-        this.persist();
-      });
-      nodes.push(h('div', { class: 'shot' }, this.thumb(s, {}), h('span', { class: 'l' }, 'Annotated screenshot', h('span', null, `${s.width}×${s.height} · pins included`)), copy, rm));
-    }
     if (!b.annotations.length) {
       nodes.push(
         h(
@@ -2443,7 +2197,7 @@ export class Hitmark {
             'div',
             { class: 'steps' },
             h('div', { class: 'row' }, h('span', { class: 'n' }, '1'), 'Point at a spot or drag an area', h('kbd', null, 'C')),
-            h('div', { class: 'row' }, h('span', { class: 'n' }, '2'), 'Describe it, paste or capture images', h('kbd', null, `${modKey}V`)),
+            h('div', { class: 'row' }, h('span', { class: 'n' }, '2'), 'Describe it, paste or drop files', h('kbd', null, `${modKey}V`)),
             h('div', { class: 'row' }, h('span', { class: 'n' }, '3'), 'Copy the round for chat', h('kbd', null, `${modKey}⇧C`)),
           ),
         ),
@@ -2530,8 +2284,8 @@ export class Hitmark {
           this.history = this.history.filter((x) => x !== hb);
           await deleteBatch(hb.id);
           // Carried-over notes share blobs with the round they came from.
-          const inUse = new Set([...allAtts(this.batch), ...this.history.flatMap(allAtts)].map((a) => a.id));
-          deleteBlobs(allAtts(hb).map((a) => a.id).filter((id) => !inUse.has(id)));
+          const inUse = new Set([...blobIds(this.batch), ...this.history.flatMap(blobIds)]);
+          deleteBlobs(blobIds(hb).filter((id) => !inUse.has(id)));
           this.renderList();
         });
         return h(
@@ -2613,8 +2367,7 @@ export class Hitmark {
       return b;
     });
     const focused = this.shadow.activeElement?.dataset?.target;
-    const off = this.capOffNode();
-    this.menuList.replaceChildren(...items, ...(off ? [h('div', { class: 'msep', role: 'separator' }), h('div', { class: 'menu-cap' }, off)] : []));
+    this.menuList.replaceChildren(...items);
     if (focused) this.menuList.querySelector(`[data-target="${focused}"]`)?.focus({ preventScroll: true });
   }
 
@@ -2629,7 +2382,7 @@ export class Hitmark {
 
   // ================================================================ Notes from older builds
   // Notes saved by an older version lack newer fields (HTML snippet, occurrences, overlaps, insertion
-  // context, area capture status). On Copy, fill them from the live DOM when the target is still
+  // context). On Copy, fill them from the live DOM when the target is still
   // there (text edits: only while the page shows the 'before' or the live edited text); otherwise
   // the note is marked legacy and the copy says its details are unavailable.
   backfill(anns) {
@@ -2674,7 +2427,6 @@ export class Hitmark {
       return true;
     }
     if (a.kind === 'area') {
-      if (!a.autoCapture && !a.attachments.some((x) => x.source === 'capture')) a.autoCapture = { status: 'legacy' };
       const el = a.anchor ? this.anchorOf(a) : null;
       if (a.anchor && !el) return false;
       const g = this.geom(a);
@@ -2704,12 +2456,6 @@ export class Hitmark {
       clipboard: { write: (map) => this.clipboardWrite(map) },
       companion: { url: this.companionUrl, check: () => this.checkCompanion(), save: (o) => this.companionSave(batch, ctx, o) },
       download,
-      toPNG,
-      pickImage: () => {
-        const imgs = atts.filter((a) => a.type.startsWith('image/'));
-        const att = batch.screenshot || (this.active && this.active.ann.attachments.find((a) => a.type.startsWith('image/'))) || imgs[0];
-        return att ? { att, name: names.get(att.id), blobPromise: getBlob(att.id) } : null;
-      },
     };
     return ctx;
   }
@@ -2786,7 +2532,7 @@ export class Hitmark {
       }
       chosen = scope === 'new' ? fresh : open;
       // A note with no words and nothing attached leaves the LLM guessing: say so before copying.
-      // Text edits carry a diff; any attachment (file, image, video, capture) carries the intent.
+      // Text edits carry a diff; any attachment (file, image, video) carries the intent.
       const blank = target.finishes && !opts.allowBlank
         ? chosen.filter((a) => a.kind !== 'text' && !(a.note || '').trim() && !(a.attachments || []).length)
         : [];
@@ -2806,7 +2552,7 @@ export class Hitmark {
       const number = new Map(batch.annotations.map((a, i) => [a, i + 1]));
       payload = { ...batch, scope, annotations: chosen.map((a) => ({ ...a, number: number.get(a) })) };
     }
-    if (target.finishes && !payload.annotations.length && !payload.screenshot && !opts.force) {
+    if (target.finishes && !payload.annotations.length && !opts.force) {
       this.showToast({ msg: 'This round has nothing to copy.', action: { label: 'Copy anyway', fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
       return;
     }
@@ -2929,11 +2675,11 @@ export class Hitmark {
   }
 
   drawOutlines() {
-    // Persistent marks: area rectangles (and element boxes while capturing).
+    // Persistent marks: area rectangles.
     const marks = [];
     for (const a of this.batch.annotations.concat(this.active?.ann.draft ? [this.active.ann] : [])) {
       if (a.resolved || a.detached) continue;
-      if (a.kind === 'area' || (this.forceMarks && a.kind === 'element')) {
+      if (a.kind === 'area') {
         const g = this.geom(a);
         if (g) marks.push([g, this.active?.ann === a, a._leaving]);
       }
@@ -3078,8 +2824,6 @@ export class Hitmark {
 
   destroy() {
     this.flush();
-    this.recorder?.rec.stop();
-    stopStream();
     (this.offs || []).forEach((f) => f());
     this.mo.disconnect();
     cancelAnimationFrame(this.raf);
@@ -3095,13 +2839,6 @@ function sync(container, n, make) {
 function place(el, g, active) {
   Object.assign(el.style, { width: `${g.w}px`, height: `${g.h}px`, transform: `translate(${g.x}px, ${g.y}px)` });
   if (active !== undefined) el.toggleAttribute('data-active', !!active);
-}
-
-function captureError(e) {
-  const name = e && e.name;
-  if (name === 'NotAllowedError') return 'Capture cancelled or blocked. Allow “Share this tab” to capture.';
-  if (name === 'NotSupportedError' || name === 'TypeError') return 'Screen capture is not available here (needs Chromium and a secure context such as localhost).';
-  return `Capture failed: ${(e && e.message) || e}`;
 }
 
 export function download(blob, name) {

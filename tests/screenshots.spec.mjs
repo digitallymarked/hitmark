@@ -1,7 +1,7 @@
 // Visual QA screenshots in light and dark. Output: screenshots/<scheme>-<surface>.png
 import { test, expect } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { ui, ready, fakeCapture, pasteImage, waitThumbs, writeNote, save, center } from './helpers.mjs';
+import { ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center } from './helpers.mjs';
 
 const SHOTS = new URL('../screenshots/', import.meta.url).pathname;
 mkdirSync(SHOTS, { recursive: true });
@@ -13,7 +13,6 @@ for (const scheme of ['light', 'dark']) {
     const page = await context.newPage();
     await page.goto('/demo/');
     await ready(page);
-    await fakeCapture(page);
     const shot = (name, opts = {}) => page.screenshot({ path: `${SHOTS}${scheme}-${name}.png`, ...opts });
     const settle = () => page.waitForTimeout(450);
 
@@ -45,7 +44,7 @@ for (const scheme of ['light', 'dark']) {
     await page.mouse.click(up.x - 30, up.y - 4);
     await writeNote(page, 'Make this the obvious primary action. It competes with "Compare plans".');
     await pasteImage(page, { w: 320, h: 200 });
-    await ui(page, '.pop .act').filter({ hasText: 'Capture' }).click();
+    await dropImage(page);
     await waitThumbs(page, 2);
     await save(page);
     const stats = await page.locator('.stats').boundingBox();

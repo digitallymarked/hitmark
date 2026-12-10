@@ -1,6 +1,6 @@
 // End-to-end, headless: script-tag + bookmarklet injection, point/area/element notes,
-// attachments (paste, drop, fake tab capture, fake recording), IndexedDB persistence,
-// and the copy targets: chat (1), paths (2), files (3, macOS), image (4), zip (5).
+// attachments (paste, drop), IndexedDB persistence,
+// and the copy targets: chat (1), paths (2), files (3, macOS), zip (4).
 import { test, expect } from '@playwright/test';
 import http from 'node:http';
 import { readFile, mkdir, rm } from 'node:fs/promises';
@@ -8,7 +8,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { platform } from 'node:os';
-import { ui, ready, fakeCapture, watchCapture, captureSnaps, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastText, idbSummary } from './helpers.mjs';
+import { ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastText, idbSummary } from './helpers.mjs';
 
 const COMPANION = 'http://127.0.0.1:4997';
 const TEST_HOME = process.env.HITMARK_TEST_HOME;
@@ -20,7 +20,7 @@ test.beforeAll(async () => {
   await mkdir(OUT, { recursive: true });
 });
 
-test('script tag: point, area and element notes with attachments; copy targets 1-5', async ({ browser }) => {
+test('script tag: point, area and element notes with attachments; copy targets 1-4', async ({ browser }) => {
   const context = await browser.newContext({ acceptDownloads: true });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: COMPANION });
   const page = await context.newPage();
@@ -44,30 +44,31 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     expect(info).toEqual({ host: true, shadow: true, mode: 'open', parent: 'HTML', styles: 1 });
   });
 
-  await fakeCapture(page);
-  await watchCapture(page);
   const up = await center(page, '[data-testid=upgrade]');
   const price = await center(page, '.price');
   const p1 = { x: up.x - 30, y: up.y - 4 };
   const p2 = { x: Math.round(price.box.x + 20), y: price.y };
 
-  await test.step('point 1 on the upgrade button: note + pasted image + tab capture', async () => {
+  await test.step('point 1 on the upgrade button: note + pasted image', async () => {
     await page.keyboard.press('c');
     await expect(ui(page, '.tb[data-action=point]')).toHaveAttribute('aria-pressed', 'true');
     await page.mouse.click(p1.x, p1.y);
     await writeNote(page, 'Make "Upgrade to Team" the obvious primary action; it competes with Compare plans.');
     await pasteImage(page);
     await waitThumbs(page, 1);
-    await test.step('no "Pins in capture" control: pins are always captured', async () => {
-      await expect(ui(page, '.pop [role=radiogroup]')).toHaveCount(0);
-      await expect(ui(page, '[aria-label="Pins in capture"]')).toHaveCount(0);
-      await expect(ui(page, '.pop')).not.toContainText(/pins in capture/i);
+    await test.step('no capture controls: Attach is the only action, no role chip, no capture hint', async () => {
+      await expect(ui(page, '.pop .act')).toHaveText(['Attach']);
+      await expect(ui(page, '.pop .thumb .role')).toHaveCount(0);
+      await expect(ui(page, '.pop')).not.toContainText(/capture|record|screenshot/i);
+      await expect(ui(page, '[data-capturing], [data-recording]')).toHaveCount(0);
     });
-    await ui(page, '.pop .act').filter({ hasText: 'Capture' }).click();
-    await waitThumbs(page, 2);
-    const snaps = await captureSnaps(page);
-    log('capture frame:', JSON.stringify(snaps));
-    expect(snaps[0]).toMatchObject({ mode: 'capture', pins: 1, toolbar: false, pop: false, panel: false });
+    await test.step('the thumbnail copy button puts the pasted image on the clipboard as PNG', async () => {
+      await ui(page, '.pop .thumb').first().hover();
+      await ui(page, '.pop .thumb .tools button[aria-label="Copy image"]').click();
+      await toastText(page, 'Copied image');
+      const clip = await clipboard(page);
+      expect(clip['image/png'].size).toBeGreaterThan(100);
+    });
     await save(page);
   });
 
@@ -81,7 +82,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
 
   const stats = (await page.locator('.stats').boundingBox());
   const area = { x: Math.round(stats.x - 8), y: Math.round(stats.y - 8), w: Math.round(stats.width + 16), h: Math.round(stats.height + 16) };
-  await test.step('area drag around the stats row', async () => {
+  await test.step('area drag around the stats row: saving attaches nothing on its own', async () => {
     await page.mouse.move(area.x, area.y);
     await page.mouse.down();
     await page.mouse.move(area.x + area.w / 2, area.y + area.h / 2, { steps: 6 });
@@ -91,24 +92,15 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await save(page);
     await page.keyboard.press('Escape');
     await expect(ui(page, '.tb[data-action=point]')).toHaveAttribute('aria-pressed', 'false');
-    // Saving an area attaches an area capture on its own: pins + the area outline in frame, no chrome.
-    await expect.poll(() => page.evaluate(() => window.__hitmark.batch().annotations[2].autoCapture?.status)).toBe('ok');
-    const snaps = await captureSnaps(page);
-    log('auto area capture frame:', JSON.stringify(snaps));
-    expect(snaps[0]).toMatchObject({ mode: 'capture', pins: 3, marks: 1, toolbar: false, pop: false, panel: false });
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.__hitmark.batch().annotations[2].attachments.length)).toBe(0);
   });
 
-  await test.step('record a clip on the area note (fake stream, cropped)', async () => {
+  await test.step('paste a reference image on the area note', async () => {
     await ui(page, '.pin').filter({ hasText: /^3$/ }).click();
     await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
-    await ui(page, '.pop .act').filter({ hasText: 'Record' }).click();
-    await expect(ui(page, '.toolbar')).toHaveAttribute('data-recording', '');
-    await page.waitForTimeout(1500);
-    const snaps = await captureSnaps(page);
-    log('record frame:', JSON.stringify(snaps));
-    expect(snaps[0]).toMatchObject({ mode: 'record', pins: 3, marks: 1, pop: false });
-    await ui(page, '.recbar button').click();
-    await waitThumbs(page, 2);
+    await pasteImage(page, { name: 'stats-reference.png' });
+    await waitThumbs(page, 1);
     await save(page);
   });
 
@@ -126,16 +118,13 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await page.keyboard.press('Escape');
   });
 
-  await test.step('annotated screenshot from the list panel', async () => {
+  await test.step('list panel: no Screenshot button, no capture status', async () => {
     await page.keyboard.press('l');
     await expect(ui(page, '.panel[aria-label=Annotations]')).toHaveAttribute('data-open', '');
     await expect(ui(page, '.panel .item')).toHaveCount(4);
-    await ui(page, '.panel-foot .btn').filter({ hasText: 'Screenshot' }).click();
-    await page.waitForFunction(() => !!window.__hitmark.batch().screenshot);
-    // All four pins plus the area outline and the element note's box are in the frame; chrome is not.
-    const snaps = await captureSnaps(page);
-    log('screenshot frame:', JSON.stringify(snaps));
-    expect(snaps[0]).toMatchObject({ mode: 'capture', pins: 4, marks: 2, toolbar: false, pop: false, panel: false });
+    await expect(ui(page, '.panel-foot .btn')).toHaveText(['Complete round']);
+    await expect(ui(page, '.panel')).not.toContainText(/capture|screenshot/i);
+    await page.keyboard.press('Escape');
   });
 
   await test.step('IndexedDB holds the draft batch and every blob; reload restores pins', async () => {
@@ -143,9 +132,9 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     const idb = await idbSummary(page);
     log('IndexedDB:', JSON.stringify({ batches: idb.batches, blobs: idb.blobs }));
     const draft = idb.batches.find((b) => b.status === 'draft');
-    expect(draft).toMatchObject({ n: 4, atts: 5, screenshot: true });
-    expect(idb.blobs.length).toBe(6);
-    expect(idb.blobs.map((b) => b.type).sort()).toEqual(['image/jpeg', 'image/png', 'image/png', 'image/png', 'image/png', 'video/webm']);
+    expect(draft).toMatchObject({ n: 4, atts: 3 });
+    expect(idb.blobs.length).toBe(3);
+    expect(idb.blobs.map((b) => b.type).sort()).toEqual(['image/jpeg', 'image/png', 'image/png']);
     await page.reload();
     await ready(page);
     await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(4);
@@ -164,7 +153,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     // Every attachment path in the plain text is absolute and exists in the test inbox.
     const abs = [...md.matchAll(/`([^`]+\/attachments\/[\w.-]+)`/g)].map((m) => m[1]);
     log('absolute paths in text/plain:', abs.length);
-    expect(abs.length).toBe(6);
+    expect(abs.length).toBe(3);
     for (const p of abs) {
       expect(p.startsWith(join(TEST_HOME, 'inbox')), p).toBe(true);
       expect(existsSync(p), p).toBe(true);
@@ -190,16 +179,15 @@ test('script tag: point, area and element notes with attachments; copy targets 1
       'Text: "Overview"',
       'Text: "Billing"',
       'attachments/01-a.png',
-      'attachments/01-b.png',
       'attachments/02-a.jpg',
       'attachments/03-a.png',
-      'attachments/03-b.webm',
-      'attachments/annotated-screenshot.png',
+      'they are references the user supplied',
     ])
       expect(md, s).toContain(s);
+    expect(md).not.toMatch(/captur|screenshot|recording/i);
     const imgs = (clip['text/html'].match(/<img src="data:image\/(png|jpeg);base64,/g) || []).length;
     log(`html flavour: ${clip['text/html'].length} chars, ${imgs} inline images`);
-    expect(imgs).toBe(5);
+    expect(imgs).toBe(3);
     // Copy never clears: all four pins stay, now in the quiet copied style.
     expect(await page.evaluate(() => window.__hitmark.history().length)).toBe(0);
     expect(await page.evaluate(() => window.__hitmark.batch().annotations.length)).toBe(4);
@@ -208,7 +196,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     expect(await page.evaluate(() => window.__hitmark.round())).toEqual({ round: 1, copied: true, copies: 1 });
   });
 
-  await test.step('target 5: Export .zip (E) is a valid archive', async () => {
+  await test.step('target 4: Export .zip (E) is a valid archive', async () => {
     const dl = page.waitForEvent('download');
     await page.keyboard.press('e');
     const download = await dl;
@@ -216,20 +204,21 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await download.saveAs(zipPath);
     const listing = execFileSync('unzip', ['-l', zipPath], { encoding: 'utf8' });
     log('unzip -l:\n' + listing.split('\n').map((l) => '      ' + l).join('\n'));
-    for (const n of ['notes.md', 'batch.json', 'attachments/01-a.png', 'attachments/01-b.png', 'attachments/02-a.jpg', 'attachments/03-a.png', 'attachments/03-b.webm', 'attachments/annotated-screenshot.png']) expect(listing).toContain(n);
+    for (const n of ['notes.md', 'batch.json', 'attachments/01-a.png', 'attachments/02-a.jpg', 'attachments/03-a.png']) expect(listing).toContain(n);
     execFileSync('unzip', ['-tq', zipPath]); // CRC check; throws on corruption
     const notes = execFileSync('unzip', ['-p', zipPath, 'notes.md'], { encoding: 'utf8' });
     expect(notes).toContain('These stats need more breathing room');
+    const json = JSON.parse(execFileSync('unzip', ['-p', zipPath, 'batch.json'], { encoding: 'utf8' }));
+    expect('screenshot' in json).toBe(false);
+    expect(json.annotations.every((a) => !('autoCapture' in a))).toBe(true);
   });
 
-  await test.step('target 4: Copy image (annotated screenshot as PNG, keeps the batch)', async () => {
+  await test.step('the Copy image target is gone from the menu', async () => {
     await ui(page, '.send .more').click();
-    await ui(page, '.mi[data-target=image]').click();
-    await toastText(page, 'Copied image');
-    const clip = await clipboard(page);
-    log('image clipboard:', JSON.stringify(clip));
-    expect(clip['image/png'].size).toBeGreaterThan(1000);
-    expect(await page.evaluate(() => window.__hitmark.batch().annotations.length)).toBe(4);
+    await expect(ui(page, '.mi[data-target]')).toHaveCount(4);
+    await expect(ui(page, '.mi[data-target=image]')).toHaveCount(0);
+    await expect(ui(page, '.menu')).not.toContainText(/capture|screenshot/i);
+    await page.keyboard.press('Escape');
   });
 
   await test.step('target 2: Copy with file paths (companion saves to the inbox)', async () => {
@@ -241,7 +230,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     const text = clip['text/plain'];
     const paths = [...text.matchAll(/`(\/[^`]+\/attachments\/[\w.-]+)`/g)].map((m) => m[1]);
     log('absolute attachment paths:', paths.length);
-    expect(paths.length).toBeGreaterThanOrEqual(5);
+    expect(paths.length).toBe(3);
     for (const p of paths) expect(existsSync(p), p).toBe(true);
     const dir = dirname(dirname(paths[0]));
     expect(dir.startsWith(join(TEST_HOME, 'inbox'))).toBe(true);
@@ -273,7 +262,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
       const files = JSON.parse(read);
       log('pasteboard file URLs:', files.map((f) => f.replace(TEST_HOME, '$TEST_HOME')).join(', '));
       expect(files[0].endsWith('/notes.md')).toBe(true);
-      expect(files.length).toBe(7); // notes.md + 6 attachments (incl. the automatic area capture)
+      expect(files.length).toBe(4); // notes.md + 3 attachments
       for (const f of files) expect(statSync(f).size).toBeGreaterThan(0);
     } finally {
       if (before != null) execFileSync('pbcopy', { input: before }); // restore the user's text clipboard
@@ -342,7 +331,7 @@ test('companion offline shows a clear error and Copy for chat still works', asyn
   await waitThumbs(page, 1);
   await save(page);
   await page.evaluate(() => window.__hitmark.copy('chat'));
-  const toast = await toastText(page, 'Image not included in plain-text paste - start companion or use Copy image/Export');
+  const toast = await toastText(page, 'Image not included in plain-text paste - start companion or use Export .zip');
   log('offline chat toast:', toast);
   const clip = await clipboard(page);
   expect(clip['text/plain']).toContain('**Attachments not included:**');

@@ -7,12 +7,11 @@ const EXT = {
   'video/webm': 'webm', 'video/mp4': 'mp4', 'video/quicktime': 'mov',
 };
 export const extFor = (type, name) => EXT[(type || '').split(';')[0]] || (name && name.includes('.') ? name.split('.').pop().toLowerCase() : 'bin');
-export const SCREENSHOT_NAME = 'annotated-screenshot.png';
 export const isMedia = (att) => /^(image|video)\//.test((att && att.type) || '');
 export const fmtSize = (n) => (n == null ? '? B' : n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 const FENCE = { md: 'md', markdown: 'md', txt: 'text', json: 'json', css: 'css', html: 'html', htm: 'html', csv: 'csv' };
 
-// Deterministic file names: 01-a.png, 01-b.webm, 02-a.png ... plus the page-level screenshot.
+// Deterministic file names: 01-a.png, 01-b.webm, 02-a.png ...
 export function assignNames(batch) {
   const names = new Map();
   batch.annotations.forEach((a, i) => {
@@ -20,7 +19,6 @@ export function assignNames(batch) {
     const num = a.number || i + 1;
     (a.attachments || []).forEach((att, j) => names.set(att.id, `${pad(num)}-${String.fromCharCode(97 + (j % 26))}${j >= 26 ? Math.floor(j / 26) : ''}.${extFor(att.type, att.name)}`));
   });
-  if (batch.screenshot) names.set(batch.screenshot.id, SCREENSHOT_NAME);
   return names;
 }
 
@@ -28,21 +26,12 @@ const KIND = { point: 'Point', area: 'Area', element: 'Element', text: 'Text edi
 const nrm = (s) => String(s ?? '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 // Exact strings for search: never truncated, quotes kept as-is.
 const exact = (s) => `"${s}"`;
-const SOURCE = { capture: 'area capture', clip: 'screen recording', paste: 'pasted', drop: 'dropped', file: 'file', screenshot: 'annotated screenshot' };
-const CAPTURE_MISSING = {
-  denied: 'tab capture was declined: the share prompt was dismissed or blocked',
-  off: 'tab capture is off for this session',
-  legacy: 'note made with an older version',
-  unsupported: 'screen capture is not available in this browser or context',
-  failed: 'the capture failed',
-};
-
-// Attachment role. capture: auto/area capture, clip, screenshot (shows the spot as it is now).
-// reference: pasted, dropped or picked files (an example of what is wanted).
-export const roleOf = (att) => att.role || (/^(paste|drop|file)$/.test(att.source || '') ? 'reference' : 'capture');
-const ROLE_TEXT = { capture: 'capture: shows the annotated spot', reference: 'reference: example of the desired result' };
-const DOC_ROLE_TEXT = { capture: 'capture: shows the annotated spot', reference: 'reference: supporting file for this note (brief, spec or example), not the current page' };
-const attRuns = (pathFor, names) => (att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)}) — ${(isMedia(att) ? ROLE_TEXT : DOC_ROLE_TEXT)[roleOf(att)]}`];
+// How the file got here. 'capture' and 'clip' only appear on attachments stored by older builds.
+const SOURCE = { paste: 'pasted', drop: 'dropped', file: 'file', capture: 'area capture', clip: 'screen recording' };
+// Every attachment is a reference the user supplied for the note.
+const REF_TEXT = 'reference: example of the desired result';
+const DOC_REF_TEXT = 'reference: supporting file for this note (brief, spec or example), not the current page';
+const attRuns = (pathFor, names) => (att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)}) — ${isMedia(att) ? REF_TEXT : DOC_REF_TEXT}`];
 
 // Text files carry their content (first 16 KB) so the copy works without opening them.
 function fileContentBlocks(B, atts, pathFor, names) {
@@ -160,13 +149,13 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
   const names = assignNames(batch);
   const meta = batch.page || {};
   const B = [];
-  const nAtt = batch.annotations.reduce((s, a) => s + (a.attachments || []).length, 0) + (batch.screenshot ? 1 : 0);
+  const nAtt = batch.annotations.reduce((s, a) => s + (a.attachments || []).length, 0);
   B.push({ h: 1, text: 'UI feedback (hitmark)' });
   B.push({
     p: [
       'Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. ' +
         'Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not.' +
-        (nAtt ? ' Open the attachments before editing: "capture" attachments show the annotated spot as it is now; "reference" attachments are examples of the desired result (not the current page).' : '') +
+        (nAtt ? ' Open the attachments before editing: they are references the user supplied (examples of the desired result, briefs or specs), not the current page.' : '') +
         (batch.annotations.some((a) => a.kind === 'text')
           ? ' Text edits were typed live on the page: for each one, find the element by its selector and HTML snippet, then replace the exact "before" string with the "after" string in that element only (the same string can appear elsewhere on the page).'
           : ''),
@@ -179,11 +168,9 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
   if (meta.viewport) head.push([`Viewport: ${meta.viewport.width}×${meta.viewport.height} @${meta.viewport.dpr}x, ${meta.colorScheme || 'light'} scheme, scrolled to y=${meta.scroll ? meta.scroll.y : 0}`]);
   if (batch.round) head.push([`Round: ${batch.round}${batch.scope === 'new' ? ' · only notes added since the last copy (earlier notes were sent before)' : ''}`]);
   head.push([`Annotations: ${batch.annotations.length} · Attachments: ${nAtt}`]);
-  if (batch.screenshot) head.push(['Annotated screenshot (numbered pins match the list below): ', { code: pathFor(names.get(batch.screenshot.id)) }]);
   B.push({ ul: head });
   if (attachmentsMissing && nAtt)
-    B.push({ p: [{ b: 'Attachments not included:' }, ` this plain-text copy only names the ${nAtt === 1 ? 'file' : 'files'} below (relative paths); the ${nAtt === 1 ? 'image is' : 'images are'} not attached. Ask for them, or re-send with the companion running, Copy image, or Export .zip.`] });
-  if (batch.screenshot && inlineImages) B.push({ img: names.get(batch.screenshot.id), alt: 'Annotated screenshot' });
+    B.push({ p: [{ b: 'Attachments not included:' }, ` this plain-text copy only names the ${nAtt === 1 ? 'file' : 'files'} below (relative paths); the ${nAtt === 1 ? 'image is' : 'images are'} not attached. Ask for them, or re-send with the companion running, or use Export .zip.`] });
 
   batch.annotations.forEach((a, i) => {
     B.push({ h: 2, text: `${a.number || i + 1}. ${title(a)}` });
@@ -241,8 +228,6 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
         { sub: atts.map(attRuns(pathFor, names)) },
       ]);
     }
-    const cap = a.kind === 'area' && a.autoCapture && CAPTURE_MISSING[a.autoCapture.status];
-    if (cap) L.push([`Area capture: not attached (${cap}).`]);
     if (a.legacy) L.push([LEGACY]);
     B.push({ ul: L });
     fileContentBlocks(B, atts, pathFor, names);
@@ -372,14 +357,13 @@ export function toHTML(batch, { srcFor = () => null, pathFor } = {}) {
 
 export function toJSON(batch, { pathFor = (n) => `attachments/${n}` } = {}) {
   const names = assignNames(batch);
-  const att = (a) => ({ file: pathFor(names.get(a.id)), name: a.name, type: a.type, size: a.size, pages: a.pages, text: a.text, textTruncated: a.textTruncated, width: a.width, height: a.height, duration: a.duration, source: a.source, role: roleOf(a) });
+  const att = (a) => ({ file: pathFor(names.get(a.id)), name: a.name, type: a.type, size: a.size, pages: a.pages, text: a.text, textTruncated: a.textTruncated, width: a.width, height: a.height, duration: a.duration, source: a.source });
   return JSON.stringify(
     {
       tool: 'hitmark',
       version: 2,
       batch: { id: batch.id, created: batch.created && new Date(batch.created).toISOString() },
       page: batch.page,
-      screenshot: batch.screenshot ? att(batch.screenshot) : null,
       round: batch.round,
       scope: batch.scope,
       annotations: batch.annotations.map((a, i) => ({
@@ -391,7 +375,6 @@ export function toJSON(batch, { pathFor = (n) => `attachments/${n}` } = {}) {
         container: a.container,
         overlaps: a.overlaps,
         common: a.common,
-        autoCapture: a.autoCapture,
         targets: a.targets,
         nearest: a.nearest,
         insertion: a.insertion,

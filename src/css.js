@@ -59,7 +59,6 @@ export const css = /* css */ `
   --ring-color: #737373; /* 4.74:1 on white offset, 3.78:1 next to the #171717 primary */
   --danger: #d93036;
   --danger-soft: rgba(217, 48, 54, 0.08);
-  --rec: #e5484d;
   --chip-bg: #171717;
   --chip-fg: #ffffff;
   --chip-fg2: #a1a1a1;
@@ -180,14 +179,6 @@ kbd {
   transition: opacity 150ms ease, scale 300ms var(--spring), visibility 0s;
 }
 
-/* Capture: hide our chrome from the frame; pins + marks always stay in. */
-.root[data-capturing] .toolbar, .root[data-capturing] .float, .root[data-capturing] .tip,
-.root[data-capturing] .chip, .root[data-capturing] .hl, .root[data-capturing] .drawing, .root[data-capturing] .ehl, .root[data-capturing] .ering,
-.root[data-capturing] .outline:not([data-mark]) { visibility: hidden !important; transition: none !important; }
-.root[data-capturing] .outline[data-mark] { visibility: visible !important; }
-.root[data-capturing] .pin > span { animation: none !important; }
-.root[data-recording] .chip, .root[data-recording] .hl, .root[data-recording] .pop, .root[data-recording] .tip { visibility: hidden !important; transition: none !important; }
-
 /* ---------- Toolbar ---------- */
 /* Layout box = the fully open pill, always; it never moves on collapse/expand. What you see is
    .tbar-shell (the surface) and .tbar-clip (the controls), which animate the same inset between the pill and a
@@ -297,11 +288,6 @@ kbd {
 @media (hover: hover) and (pointer: fine) { .send > button:hover { opacity: 0.86; } }
 .send > button:active { transform: scale(0.97); }
 .send[data-busy] .go { opacity: 0.6; pointer-events: none; }
-.rec-dot { width: 8px; height: 8px; border-radius: 99px; background: var(--rec); flex: none; animation: rec 1s ease-in-out infinite alternate; }
-@keyframes rec { from { opacity: 1; } to { opacity: 0.35; } }
-.recbar { display: none; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; border-radius: 9px; background: var(--danger-soft); color: var(--danger); font: 500 12px/1 var(--font); font-variant-numeric: tabular-nums; }
-.toolbar[data-recording] .recbar { display: flex; }
-.recbar button { height: 24px; padding: 0 8px; border-radius: 6px; display: flex; align-items: center; gap: 4px; color: var(--danger); background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line2); font-size: 12px; }
 
 /* Tooltip */
 .tip {
@@ -433,18 +419,16 @@ kbd {
 }
 .row > .l { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row > .v { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
-.actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.actions { display: flex; gap: 4px; }
 .act {
   height: 32px; border-radius: 8px; background: var(--row); color: var(--fg); font-size: 12px; font-weight: 500;
-  display: flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+  display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; white-space: nowrap;
   transition: background-color 120ms ease, transform 160ms var(--ease-out);
 }
 .act .ic { color: var(--fg2); }
 @media (hover: hover) and (pointer: fine) { .act:hover { background: var(--row-hover); } }
 .act:active { transform: scale(0.97); }
 .act:focus-visible { box-shadow: var(--ring); }
-.act[data-recording] { background: var(--danger-soft); color: var(--danger); }
-.act[data-recording] .ic { color: var(--danger); }
 
 .note {
   display: block; width: 100%; min-height: 64px; max-height: 180px; resize: none;
@@ -469,14 +453,6 @@ kbd {
 .thumb .tools button { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; background: rgba(0,0,0,0.62); color: #fff; }
 .thumb .tools .ic, .thumb .tools svg { width: 12px; height: 12px; }
 .thumb .tools button:focus-visible { box-shadow: var(--ring); }
-.thumb .role {
-  position: absolute; left: 3px; bottom: 3px; height: 15px; padding: 0 5px; border-radius: 5px;
-  font: 600 9px/15px var(--font); letter-spacing: 0.01em; background: rgba(0,0,0,0.62); color: #fff;
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18);
-}
-.thumb .role[data-role="reference"] { background: rgba(255,255,255,0.92); color: #171717; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.14); }
-@media (hover: hover) and (pointer: fine) { .thumb .role:hover { filter: brightness(1.12); } }
-.thumb .role:focus-visible { box-shadow: var(--ring); }
 .thumbs.sm .thumb { width: 36px; height: 26px; border-radius: 5px; }
 .thumbs.sm .thumb .kind, .thumbs.sm .thumb .tools { display: none; }
 /* Documents (PDF, Markdown, any file): a compact card instead of a preview. */
@@ -485,7 +461,6 @@ kbd {
 .thumb[data-file] .fmeta { min-width: 0; flex: 1; display: flex; flex-direction: column; }
 .thumb[data-file] .fname { font-size: 12px; line-height: 16px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .thumb[data-file] .fsub { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.thumb[data-file] .role { position: static; flex: none; align-self: flex-end; margin-bottom: 4px; }
 .thumbs.sm .thumb[data-file] { width: auto; min-width: 0; max-width: 132px; padding: 0 6px; gap: 4px; }
 .thumbs.sm .thumb[data-file] .fname { font-size: 11px; line-height: 14px; }
 .drop { position: relative; }
@@ -516,20 +491,6 @@ kbd {
 .pdiff .dattr { padding: 3px 10px 5px; background: var(--row); color: var(--fg3); font: 11px/14px var(--font); }
 .item .meta .n.edit { font-family: var(--mono); font-size: 11px; line-height: 16px; -webkit-line-clamp: 2; }
 .pop-foot .grow { flex: 1; }
-.hint { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 0 2px; }
-.caphint { display: flex; align-items: center; gap: 6px; color: var(--fg2); padding: 0 4px; }
-.caphint[hidden] { display: none; }
-.caphint > .ic { color: var(--fg3); flex: none; display: grid; }
-.caphint .sub { color: var(--fg3); }
-/* Tab capture declined: a quiet status with one action. */
-.capoff { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--fg2); white-space: nowrap; }
-.capoff > .ic { color: var(--fg3); display: grid; }
-.capoff .dot-sep { color: var(--fg3); }
-.capoff button { height: 24px; padding: 0 8px; margin-left: -2px; border-radius: 6px; color: var(--fg); font-size: 12px; font-weight: 500; }
-@media (hover: hover) and (pointer: fine) { .capoff button:hover { background: var(--row-hover); } }
-.capoff button:focus-visible { box-shadow: var(--ring); }
-.menu-cap { padding: 4px 8px 4px 10px; }
-.caprow { display: flex; align-items: center; min-height: 32px; padding: 0 4px 0 8px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); }
 
 /* ---------- List / history ---------- */
 .tabs { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--row); margin: 0 0 4px; }
@@ -558,10 +519,6 @@ kbd {
 .item .status { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--fg2); }
 .item .status i { width: 6px; height: 6px; border-radius: 9px; background: #3fb950; }
 .item .status.err i { background: var(--danger); }
-.shot { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 8px; border-radius: 8px; background: var(--row); }
-.shot .thumb { width: 48px; height: 32px; }
-.shot .l { flex: 1; font-size: 12px; color: var(--fg); }
-.shot .l span { display: block; font-size: 11px; color: var(--fg3); }
 
 /* Menu (send targets) */
 .menu { width: 320px; border-radius: 14px; padding: 4px; }
@@ -575,7 +532,6 @@ kbd {
 .mi:focus-visible, .mi:hover { background: var(--row-hover); }
 .mi:focus-visible { box-shadow: inset 0 0 0 2px var(--ring-color); }
 .mi[disabled] { opacity: 0.45; }
-.msep { height: 1px; background: var(--line); margin: 4px 0; }
 
 /* Round state: tags in the list, section headings, confirm dialog. */
 .tag { display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border-radius: 5px; font-size: 10px; line-height: 16px; font-weight: 500; background: var(--row-on); color: var(--fg2); white-space: nowrap; }
@@ -642,7 +598,6 @@ kbd {
   .dot:active { transform: none; }
   .pin > span { animation: none; }
   .pin, .outline[data-mark] { transition: none; }
-  .rec-dot { animation: none; }
   .tb, .btn, .act, .send > button, .swap > .ic { transition: none; }
   .tb:active, .btn:active, .act:active, .send > button:active { transform: none; }
 }

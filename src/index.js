@@ -2,7 +2,6 @@
 // Single-file IIFE build; mounts once per page and exposes window.__hitmark.
 import { Hitmark } from './app.js';
 import { registerTarget, getTargets } from './targets/index.js';
-import { setStreamProvider } from './capture.js';
 import { getBlob } from './store.js';
 import { toMarkdown, toJSON } from './format.js';
 import { robustSelector } from './inspect.js';
@@ -57,7 +56,6 @@ function mount() {
       instance.renderGo();
       return off;
     },
-    setStreamProvider,
     getBlob,
     selectorFor: (el) => robustSelector(el),
     get lastResult() {

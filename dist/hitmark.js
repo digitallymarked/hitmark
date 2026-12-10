@@ -48,7 +48,6 @@
   --ring-color: #737373; /* 4.74:1 on white offset, 3.78:1 next to the #171717 primary */
   --danger: #d93036;
   --danger-soft: rgba(217, 48, 54, 0.08);
-  --rec: #e5484d;
   --chip-bg: #171717;
   --chip-fg: #ffffff;
   --chip-fg2: #a1a1a1;
@@ -169,14 +168,6 @@ kbd {
   transition: opacity 150ms ease, scale 300ms var(--spring), visibility 0s;
 }
 
-/* Capture: hide our chrome from the frame; pins + marks always stay in. */
-.root[data-capturing] .toolbar, .root[data-capturing] .float, .root[data-capturing] .tip,
-.root[data-capturing] .chip, .root[data-capturing] .hl, .root[data-capturing] .drawing, .root[data-capturing] .ehl, .root[data-capturing] .ering,
-.root[data-capturing] .outline:not([data-mark]) { visibility: hidden !important; transition: none !important; }
-.root[data-capturing] .outline[data-mark] { visibility: visible !important; }
-.root[data-capturing] .pin > span { animation: none !important; }
-.root[data-recording] .chip, .root[data-recording] .hl, .root[data-recording] .pop, .root[data-recording] .tip { visibility: hidden !important; transition: none !important; }
-
 /* ---------- Toolbar ---------- */
 /* Layout box = the fully open pill, always; it never moves on collapse/expand. What you see is
    .tbar-shell (the surface) and .tbar-clip (the controls), which animate the same inset between the pill and a
@@ -286,11 +277,6 @@ kbd {
 @media (hover: hover) and (pointer: fine) { .send > button:hover { opacity: 0.86; } }
 .send > button:active { transform: scale(0.97); }
 .send[data-busy] .go { opacity: 0.6; pointer-events: none; }
-.rec-dot { width: 8px; height: 8px; border-radius: 99px; background: var(--rec); flex: none; animation: rec 1s ease-in-out infinite alternate; }
-@keyframes rec { from { opacity: 1; } to { opacity: 0.35; } }
-.recbar { display: none; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; border-radius: 9px; background: var(--danger-soft); color: var(--danger); font: 500 12px/1 var(--font); font-variant-numeric: tabular-nums; }
-.toolbar[data-recording] .recbar { display: flex; }
-.recbar button { height: 24px; padding: 0 8px; border-radius: 6px; display: flex; align-items: center; gap: 4px; color: var(--danger); background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line2); font-size: 12px; }
 
 /* Tooltip */
 .tip {
@@ -422,18 +408,16 @@ kbd {
 }
 .row > .l { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row > .v { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
-.actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.actions { display: flex; gap: 4px; }
 .act {
   height: 32px; border-radius: 8px; background: var(--row); color: var(--fg); font-size: 12px; font-weight: 500;
-  display: flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+  display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; white-space: nowrap;
   transition: background-color 120ms ease, transform 160ms var(--ease-out);
 }
 .act .ic { color: var(--fg2); }
 @media (hover: hover) and (pointer: fine) { .act:hover { background: var(--row-hover); } }
 .act:active { transform: scale(0.97); }
 .act:focus-visible { box-shadow: var(--ring); }
-.act[data-recording] { background: var(--danger-soft); color: var(--danger); }
-.act[data-recording] .ic { color: var(--danger); }
 
 .note {
   display: block; width: 100%; min-height: 64px; max-height: 180px; resize: none;
@@ -458,14 +442,6 @@ kbd {
 .thumb .tools button { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; background: rgba(0,0,0,0.62); color: #fff; }
 .thumb .tools .ic, .thumb .tools svg { width: 12px; height: 12px; }
 .thumb .tools button:focus-visible { box-shadow: var(--ring); }
-.thumb .role {
-  position: absolute; left: 3px; bottom: 3px; height: 15px; padding: 0 5px; border-radius: 5px;
-  font: 600 9px/15px var(--font); letter-spacing: 0.01em; background: rgba(0,0,0,0.62); color: #fff;
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18);
-}
-.thumb .role[data-role="reference"] { background: rgba(255,255,255,0.92); color: #171717; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.14); }
-@media (hover: hover) and (pointer: fine) { .thumb .role:hover { filter: brightness(1.12); } }
-.thumb .role:focus-visible { box-shadow: var(--ring); }
 .thumbs.sm .thumb { width: 36px; height: 26px; border-radius: 5px; }
 .thumbs.sm .thumb .kind, .thumbs.sm .thumb .tools { display: none; }
 /* Documents (PDF, Markdown, any file): a compact card instead of a preview. */
@@ -474,7 +450,6 @@ kbd {
 .thumb[data-file] .fmeta { min-width: 0; flex: 1; display: flex; flex-direction: column; }
 .thumb[data-file] .fname { font-size: 12px; line-height: 16px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .thumb[data-file] .fsub { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.thumb[data-file] .role { position: static; flex: none; align-self: flex-end; margin-bottom: 4px; }
 .thumbs.sm .thumb[data-file] { width: auto; min-width: 0; max-width: 132px; padding: 0 6px; gap: 4px; }
 .thumbs.sm .thumb[data-file] .fname { font-size: 11px; line-height: 14px; }
 .drop { position: relative; }
@@ -505,20 +480,6 @@ kbd {
 .pdiff .dattr { padding: 3px 10px 5px; background: var(--row); color: var(--fg3); font: 11px/14px var(--font); }
 .item .meta .n.edit { font-family: var(--mono); font-size: 11px; line-height: 16px; -webkit-line-clamp: 2; }
 .pop-foot .grow { flex: 1; }
-.hint { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 0 2px; }
-.caphint { display: flex; align-items: center; gap: 6px; color: var(--fg2); padding: 0 4px; }
-.caphint[hidden] { display: none; }
-.caphint > .ic { color: var(--fg3); flex: none; display: grid; }
-.caphint .sub { color: var(--fg3); }
-/* Tab capture declined: a quiet status with one action. */
-.capoff { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--fg2); white-space: nowrap; }
-.capoff > .ic { color: var(--fg3); display: grid; }
-.capoff .dot-sep { color: var(--fg3); }
-.capoff button { height: 24px; padding: 0 8px; margin-left: -2px; border-radius: 6px; color: var(--fg); font-size: 12px; font-weight: 500; }
-@media (hover: hover) and (pointer: fine) { .capoff button:hover { background: var(--row-hover); } }
-.capoff button:focus-visible { box-shadow: var(--ring); }
-.menu-cap { padding: 4px 8px 4px 10px; }
-.caprow { display: flex; align-items: center; min-height: 32px; padding: 0 4px 0 8px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); }
 
 /* ---------- List / history ---------- */
 .tabs { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--row); margin: 0 0 4px; }
@@ -547,10 +508,6 @@ kbd {
 .item .status { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--fg2); }
 .item .status i { width: 6px; height: 6px; border-radius: 9px; background: #3fb950; }
 .item .status.err i { background: var(--danger); }
-.shot { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 8px; border-radius: 8px; background: var(--row); }
-.shot .thumb { width: 48px; height: 32px; }
-.shot .l { flex: 1; font-size: 12px; color: var(--fg); }
-.shot .l span { display: block; font-size: 11px; color: var(--fg3); }
 
 /* Menu (send targets) */
 .menu { width: 320px; border-radius: 14px; padding: 4px; }
@@ -564,7 +521,6 @@ kbd {
 .mi:focus-visible, .mi:hover { background: var(--row-hover); }
 .mi:focus-visible { box-shadow: inset 0 0 0 2px var(--ring-color); }
 .mi[disabled] { opacity: 0.45; }
-.msep { height: 1px; background: var(--line); margin: 4px 0; }
 
 /* Round state: tags in the list, section headings, confirm dialog. */
 .tag { display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border-radius: 5px; font-size: 10px; line-height: 16px; font-weight: 500; background: var(--row-on); color: var(--fg2); white-space: nowrap; }
@@ -631,7 +587,6 @@ kbd {
   .dot:active { transform: none; }
   .pin > span { animation: none; }
   .pin, .outline[data-mark] { transition: none; }
-  .rec-dot { animation: none; }
   .tb, .btn, .act, .send > button, .swap > .ic { transition: none; }
   .tb:active, .btn:active, .act:active, .send > button:active { transform: none; }
 }
@@ -659,14 +614,10 @@ kbd {
     logoOpen: '<path fill="currentColor" stroke="none" d="M3 8.5A4.5 4.5 0 1 1 7.5 13H3.75A0.75 0.75 0 0 1 3 12.25Z"/>',
     json: '<path d="M5.5 2.75H5A1.5 1.5 0 0 0 3.5 4.25V6.5L2.5 8l1 1.5v2.25A1.5 1.5 0 0 0 5 13.25h.5M10.5 2.75h.5a1.5 1.5 0 0 1 1.5 1.5V6.5l1 1.5-1 1.5v2.25a1.5 1.5 0 0 1-1.5 1.5h-.5"/>',
     undo: '<path d="M5.5 6.75H10a2.75 2.75 0 0 1 0 5.5H7.25"/><path d="m7.75 4.25-2.5 2.5 2.5 2.5"/>',
-    camera: '<path d="M2.75 5.75a1.5 1.5 0 0 1 1.5-1.5h1.25L6.5 2.75h3l1 1.5h1.25a1.5 1.5 0 0 1 1.5 1.5v5.5a1.5 1.5 0 0 1-1.5 1.5h-7.5a1.5 1.5 0 0 1-1.5-1.5Z"/><circle cx="8" cy="8.25" r="2.25"/>',
-    video: '<rect x="2.25" y="4.25" width="8.5" height="7.5" rx="1.5"/><path d="m10.75 7 3-1.75v5.5l-3-1.75"/>',
     clip: '<path d="m13 7.25-5.1 5.1a3 3 0 0 1-4.25-4.25l5.3-5.3a2 2 0 0 1 2.83 2.83l-5.3 5.3a1 1 0 0 1-1.42-1.41L10 4.6"/>',
     download: '<path d="M8 2.75v7.5M5 7.5l3 3 3-3"/><path d="M2.75 10.75v1a1.5 1.5 0 0 0 1.5 1.5h7.5a1.5 1.5 0 0 0 1.5-1.5v-1"/>',
-    image: '<rect x="2.75" y="2.75" width="10.5" height="10.5" rx="2"/><circle cx="6" cy="6" r="1"/><path d="m13.25 10.25-3-3-6.5 6"/>',
     send: '<path d="M13.25 2.75 6.75 9.25"/><path d="M13.25 2.75 9.25 13.25l-2.5-4-4-2.5Z"/>',
     history: '<path d="M2.75 8a5.25 5.25 0 1 0 1.54-3.71"/><path d="M2.75 2.75v2.5h2.5"/><path d="M8 5.25V8l1.75 1.25"/>',
-    stop: '<rect x="4.25" y="4.25" width="7.5" height="7.5" rx="1.5"/>',
     plus: '<path d="M8 3.25v9.5M3.25 8h9.5"/>',
     folder: '<path d="M2.75 4.5a1.25 1.25 0 0 1 1.25-1.25h2.5l1.5 1.5H12a1.25 1.25 0 0 1 1.25 1.25v5.5A1.25 1.25 0 0 1 12 12.75H4a1.25 1.25 0 0 1-1.25-1.25Z"/>',
     file: '<path d="M9.25 2.75H5a1.25 1.25 0 0 0-1.25 1.25v8A1.25 1.25 0 0 0 5 13.25h6A1.25 1.25 0 0 0 12.25 12V5.75Z"/><path d="M9.25 2.75v3h3M6.25 8.75h3.5M6.25 10.75h2"/>',
@@ -1190,7 +1141,6 @@ kbd {
     "video/quicktime": "mov"
   };
   var extFor = (type, name) => EXT[(type || "").split(";")[0]] || (name && name.includes(".") ? name.split(".").pop().toLowerCase() : "bin");
-  var SCREENSHOT_NAME = "annotated-screenshot.png";
   var isMedia = (att) => /^(image|video)\//.test(att && att.type || "");
   var fmtSize = (n) => n == null ? "? B" : n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
   var FENCE = { md: "md", markdown: "md", txt: "text", json: "json", css: "css", html: "html", htm: "html", csv: "csv" };
@@ -1200,24 +1150,15 @@ kbd {
       const num = a.number || i + 1;
       (a.attachments || []).forEach((att, j) => names.set(att.id, `${pad(num)}-${String.fromCharCode(97 + j % 26)}${j >= 26 ? Math.floor(j / 26) : ""}.${extFor(att.type, att.name)}`));
     });
-    if (batch.screenshot) names.set(batch.screenshot.id, SCREENSHOT_NAME);
     return names;
   }
   var KIND = { point: "Point", area: "Area", element: "Element", text: "Text edit" };
   var nrm = (s) => String(s ?? "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
   var exact = (s) => `"${s}"`;
-  var SOURCE = { capture: "area capture", clip: "screen recording", paste: "pasted", drop: "dropped", file: "file", screenshot: "annotated screenshot" };
-  var CAPTURE_MISSING = {
-    denied: "tab capture was declined: the share prompt was dismissed or blocked",
-    off: "tab capture is off for this session",
-    legacy: "note made with an older version",
-    unsupported: "screen capture is not available in this browser or context",
-    failed: "the capture failed"
-  };
-  var roleOf = (att) => att.role || (/^(paste|drop|file)$/.test(att.source || "") ? "reference" : "capture");
-  var ROLE_TEXT = { capture: "capture: shows the annotated spot", reference: "reference: example of the desired result" };
-  var DOC_ROLE_TEXT = { capture: "capture: shows the annotated spot", reference: "reference: supporting file for this note (brief, spec or example), not the current page" };
-  var attRuns = (pathFor, names) => (att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)}) \u2014 ${(isMedia(att) ? ROLE_TEXT : DOC_ROLE_TEXT)[roleOf(att)]}`];
+  var SOURCE = { paste: "pasted", drop: "dropped", file: "file", capture: "area capture", clip: "screen recording" };
+  var REF_TEXT = "reference: example of the desired result";
+  var DOC_REF_TEXT = "reference: supporting file for this note (brief, spec or example), not the current page";
+  var attRuns = (pathFor, names) => (att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)}) \u2014 ${isMedia(att) ? REF_TEXT : DOC_REF_TEXT}`];
   function fileContentBlocks(B, atts, pathFor, names) {
     for (const att of atts) {
       if (att.text == null) continue;
@@ -1319,11 +1260,11 @@ kbd {
     const names = assignNames(batch);
     const meta = batch.page || {};
     const B = [];
-    const nAtt = batch.annotations.reduce((s, a) => s + (a.attachments || []).length, 0) + (batch.screenshot ? 1 : 0);
+    const nAtt = batch.annotations.reduce((s, a) => s + (a.attachments || []).length, 0);
     B.push({ h: 1, text: "UI feedback (hitmark)" });
     B.push({
       p: [
-        'Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not.' + (nAtt ? ' Open the attachments before editing: "capture" attachments show the annotated spot as it is now; "reference" attachments are examples of the desired result (not the current page).' : "") + (batch.annotations.some((a) => a.kind === "text") ? ' Text edits were typed live on the page: for each one, find the element by its selector and HTML snippet, then replace the exact "before" string with the "after" string in that element only (the same string can appear elsewhere on the page).' : "")
+        'Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not.' + (nAtt ? " Open the attachments before editing: they are references the user supplied (examples of the desired result, briefs or specs), not the current page." : "") + (batch.annotations.some((a) => a.kind === "text") ? ' Text edits were typed live on the page: for each one, find the element by its selector and HTML snippet, then replace the exact "before" string with the "after" string in that element only (the same string can appear elsewhere on the page).' : "")
       ]
     });
     const head = [];
@@ -1333,11 +1274,9 @@ kbd {
     if (meta.viewport) head.push([`Viewport: ${meta.viewport.width}\xD7${meta.viewport.height} @${meta.viewport.dpr}x, ${meta.colorScheme || "light"} scheme, scrolled to y=${meta.scroll ? meta.scroll.y : 0}`]);
     if (batch.round) head.push([`Round: ${batch.round}${batch.scope === "new" ? " \xB7 only notes added since the last copy (earlier notes were sent before)" : ""}`]);
     head.push([`Annotations: ${batch.annotations.length} \xB7 Attachments: ${nAtt}`]);
-    if (batch.screenshot) head.push(["Annotated screenshot (numbered pins match the list below): ", { code: pathFor(names.get(batch.screenshot.id)) }]);
     B.push({ ul: head });
     if (attachmentsMissing && nAtt)
-      B.push({ p: [{ b: "Attachments not included:" }, ` this plain-text copy only names the ${nAtt === 1 ? "file" : "files"} below (relative paths); the ${nAtt === 1 ? "image is" : "images are"} not attached. Ask for them, or re-send with the companion running, Copy image, or Export .zip.`] });
-    if (batch.screenshot && inlineImages) B.push({ img: names.get(batch.screenshot.id), alt: "Annotated screenshot" });
+      B.push({ p: [{ b: "Attachments not included:" }, ` this plain-text copy only names the ${nAtt === 1 ? "file" : "files"} below (relative paths); the ${nAtt === 1 ? "image is" : "images are"} not attached. Ask for them, or re-send with the companion running, or use Export .zip.`] });
     batch.annotations.forEach((a, i) => {
       B.push({ h: 2, text: `${a.number || i + 1}. ${title(a)}` });
       const note = (a.note || "").trim();
@@ -1394,8 +1333,6 @@ kbd {
           { sub: atts.map(attRuns(pathFor, names)) }
         ]);
       }
-      const cap = a.kind === "area" && a.autoCapture && CAPTURE_MISSING[a.autoCapture.status];
-      if (cap) L.push([`Area capture: not attached (${cap}).`]);
       if (a.legacy) L.push([LEGACY]);
       B.push({ ul: L });
       fileContentBlocks(B, atts, pathFor, names);
@@ -1505,14 +1442,13 @@ kbd {
   }
   function toJSON(batch, { pathFor = (n) => `attachments/${n}` } = {}) {
     const names = assignNames(batch);
-    const att = (a) => ({ file: pathFor(names.get(a.id)), name: a.name, type: a.type, size: a.size, pages: a.pages, text: a.text, textTruncated: a.textTruncated, width: a.width, height: a.height, duration: a.duration, source: a.source, role: roleOf(a) });
+    const att = (a) => ({ file: pathFor(names.get(a.id)), name: a.name, type: a.type, size: a.size, pages: a.pages, text: a.text, textTruncated: a.textTruncated, width: a.width, height: a.height, duration: a.duration, source: a.source });
     return JSON.stringify(
       {
         tool: "hitmark",
         version: 2,
         batch: { id: batch.id, created: batch.created && new Date(batch.created).toISOString() },
         page: batch.page,
-        screenshot: batch.screenshot ? att(batch.screenshot) : null,
         round: batch.round,
         scope: batch.scope,
         annotations: batch.annotations.map((a, i) => ({
@@ -1524,7 +1460,6 @@ kbd {
           container: a.container,
           overlaps: a.overlaps,
           common: a.common,
-          autoCapture: a.autoCapture,
           targets: a.targets,
           nearest: a.nearest,
           insertion: a.insertion,
@@ -1697,162 +1632,6 @@ kbd {
     } catch {
     }
   }
-  var CAPTURE_KEY = `${NS}:capture-off`;
-  function captureOffThisSession() {
-    try {
-      return legacyGet(sessionStorage, "capture-off") === "1";
-    } catch {
-      return false;
-    }
-  }
-  function setCaptureOffThisSession(off) {
-    try {
-      if (off) sessionStorage.setItem(CAPTURE_KEY, "1");
-      else {
-        sessionStorage.removeItem(CAPTURE_KEY);
-        sessionStorage.removeItem(`${LEGACY_NS}:capture-off`);
-      }
-    } catch {
-    }
-  }
-
-  // src/capture.js
-  var provider = () => navigator.mediaDevices.getDisplayMedia({
-    video: { displaySurface: "browser", frameRate: 30 },
-    audio: false,
-    preferCurrentTab: true,
-    selfBrowserSurface: "include",
-    surfaceSwitching: "exclude"
-  });
-  function setStreamProvider(fn) {
-    provider = fn;
-    stopStream();
-  }
-  function captureSupported() {
-    return !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) || provider.custom;
-  }
-  var cached = null;
-  var idleT = 0;
-  var held = false;
-  async function getStream() {
-    if (cached && cached.getVideoTracks().some((t) => t.readyState === "live")) return cached;
-    cached = await provider();
-    const track = cached.getVideoTracks()[0];
-    if (track) track.addEventListener("ended", () => cached = null);
-    return cached;
-  }
-  function keepAlive() {
-    clearTimeout(idleT);
-    if (!held) idleT = setTimeout(stopStream, 9e4);
-  }
-  function holdStream(on) {
-    held = !!on;
-    keepAlive();
-  }
-  var streamLive = () => !!(cached && cached.getVideoTracks().some((t) => t.readyState === "live"));
-  async function requestStream() {
-    const s = await getStream();
-    keepAlive();
-    return s;
-  }
-  function stopStream() {
-    if (cached) cached.getTracks().forEach((t) => t.stop());
-    cached = null;
-  }
-  async function videoFor(stream) {
-    const v = document.createElement("video");
-    v.muted = true;
-    v.playsInline = true;
-    v.srcObject = stream;
-    await v.play().catch(() => {
-    });
-    if (!v.videoWidth) await new Promise((r) => v.addEventListener("loadedmetadata", r, { once: true }));
-    return v;
-  }
-  function freshFrame(v) {
-    return new Promise((resolve2) => {
-      let done = false;
-      const fin = () => !done && (done = true, resolve2());
-      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => v.requestVideoFrameCallback(fin));
-      setTimeout(fin, 500);
-    });
-  }
-  var raf2 = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  function cropRect(v, region) {
-    const sx = v.videoWidth / innerWidth;
-    const sy = v.videoHeight / innerHeight;
-    const r = region || { x: 0, y: 0, w: innerWidth, h: innerHeight };
-    const x = Math.max(0, r.x);
-    const y = Math.max(0, r.y);
-    const w = Math.min(innerWidth - x, r.w);
-    const h2 = Math.min(innerHeight - y, r.h);
-    return { sx: x * sx, sy: y * sy, sw: w * sx, sh: h2 * sy, w: Math.round(w * sx), h: Math.round(h2 * sy) };
-  }
-  async function grabFrame({ region, hide, show }) {
-    const stream = await getStream();
-    keepAlive();
-    const v = await videoFor(stream);
-    try {
-      hide();
-      await raf2();
-      await freshFrame(v);
-      const c = cropRect(v, region);
-      const canvas = document.createElement("canvas");
-      canvas.width = c.w;
-      canvas.height = c.h;
-      canvas.getContext("2d").drawImage(v, c.sx, c.sy, c.sw, c.sh, 0, 0, c.w, c.h);
-      show();
-      const blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
-      return { blob, width: c.w, height: c.h };
-    } finally {
-      show();
-      v.srcObject = null;
-    }
-  }
-  async function startRecording({ region, maxMs = 3e4, onTick }) {
-    const stream = await getStream();
-    clearTimeout(idleT);
-    const v = await videoFor(stream);
-    const c = cropRect(v, region);
-    const canvas = document.createElement("canvas");
-    canvas.width = c.w;
-    canvas.height = c.h;
-    const ctx = canvas.getContext("2d");
-    let raf = 0;
-    const draw = () => {
-      ctx.drawImage(v, c.sx, c.sy, c.sw, c.sh, 0, 0, c.w, c.h);
-      raf = requestAnimationFrame(draw);
-    };
-    draw();
-    const out = canvas.captureStream(30);
-    const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || "";
-    const rec = new MediaRecorder(out, mime ? { mimeType: mime } : void 0);
-    const chunks = [];
-    rec.ondataavailable = (e) => e.data && e.data.size && chunks.push(e.data);
-    const started = performance.now();
-    rec.start(250);
-    const tick = setInterval(() => onTick && onTick((performance.now() - started) / 1e3), 250);
-    let stopping = null;
-    const stop = () => {
-      if (stopping) return stopping;
-      stopping = new Promise((resolve2) => {
-        rec.onstop = () => {
-          cancelAnimationFrame(raf);
-          clearInterval(tick);
-          clearTimeout(limit);
-          out.getTracks().forEach((t) => t.stop());
-          v.srcObject = null;
-          keepAlive();
-          const type = (rec.mimeType || "video/webm").split(";")[0];
-          resolve2({ blob: new Blob(chunks, { type }), width: c.w, height: c.h, duration: (performance.now() - started) / 1e3 });
-        };
-        rec.stop();
-      });
-      return stopping;
-    };
-    const limit = setTimeout(stop, maxMs);
-    return { stop };
-  }
 
   // src/targets/registry.js
   var targets = /* @__PURE__ */ new Map();
@@ -1866,7 +1645,7 @@ kbd {
 
   // src/targets/chat.js
   var MAX_INLINE = 8 * 1024 * 1024;
-  var OFFLINE_HINT = (n, word = "Image") => `${n === 1 ? word : word + "s"} not included in plain-text paste - start companion or use Copy image/Export`;
+  var OFFLINE_HINT = (n, word = "Image") => `${n === 1 ? word : word + "s"} not included in plain-text paste - start companion or use Export .zip`;
   var toDataURI = (blob) => new Promise((resolve2, reject) => {
     const r = new FileReader();
     r.onload = () => resolve2(r.result);
@@ -1913,7 +1692,7 @@ kbd {
       const inl = inlined ? ` \xB7 ${inlined} image${inlined === 1 ? "" : "s"} inline in rich text` : "";
       if (r.dir) return { message, detail: `Files saved to ${r.dir}${inl}`, saved: r.dir };
       if (!nAtt) return { message, detail: r.error ? `Companion save failed: ${r.error.message}` : "Text only (no images attached)" };
-      const images = ctx.batch.annotations.reduce((s, a) => s + (a.attachments || []).filter((x) => (x.type || "").startsWith("image/")).length, 0) + (ctx.batch.screenshot ? 1 : 0);
+      const images = ctx.batch.annotations.reduce((s, a) => s + (a.attachments || []).filter((x) => (x.type || "").startsWith("image/")).length, 0);
       return { message, detail: `${images === nAtt ? OFFLINE_HINT(nAtt) : OFFLINE_HINT(nAtt, "File")}${r.error ? ` (companion save failed: ${r.error.message})` : ""}`, warn: true };
     }
   };
@@ -1953,21 +1732,6 @@ kbd {
       const pb = r.pasteboard || {};
       if (!pb.ok) throw new Error(pb.error || "The companion could not write to the pasteboard");
       return { message: `Copied ${pb.readBack.length} file${pb.readBack.length === 1 ? "" : "s"} to the pasteboard`, detail: r.dir };
-    }
-  };
-
-  // src/targets/image.js
-  var image_default = {
-    id: "image",
-    label: "Copy image",
-    description: "Annotated screenshot or first image, as PNG",
-    icon: "image",
-    finishes: false,
-    async run(ctx) {
-      const pick = ctx.pickImage();
-      if (!pick) throw new Error("No image yet. Capture an annotated screenshot or attach an image first.");
-      await ctx.clipboard.write({ "image/png": ctx.toPNG(pick.blobPromise) });
-      return { message: "Copied image", detail: pick.name };
     }
   };
 
@@ -2072,7 +1836,7 @@ kbd {
   };
 
   // src/targets/index.js
-  [chat_default, paths_default, files_default, image_default, zip_default].forEach(registerTarget);
+  [chat_default, paths_default, files_default, zip_default].forEach(registerTarget);
 
   // src/textedit.js
   var norm = (s) => String(s ?? "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
@@ -2227,20 +1991,17 @@ kbd {
       capturedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
   }
-  var newDraft = (round = 1) => ({ id: draftId(), pageKey: pageKey(), status: "draft", round, created: Date.now(), annotations: [], screenshot: null });
+  var newDraft = (round = 1) => ({ id: draftId(), pageKey: pageKey(), status: "draft", round, created: Date.now(), annotations: [] });
   var isOpen = (a) => !a.resolved;
   var isNewSinceCopy = (b, a) => !!b.copiedAt && !a.copiedAt;
-  var allAtts = (batch) => [...batch.annotations.flatMap((a) => a.attachments || []), ...batch.screenshot ? [batch.screenshot] : []];
+  var allAtts = (batch) => batch.annotations.flatMap((a) => a.attachments || []);
+  var blobIds = (batch) => [...allAtts(batch), ...batch.screenshot ? [batch.screenshot] : []].map((a) => a.id);
   var stamp = (d = /* @__PURE__ */ new Date()) => {
     const p = (n) => String(n).padStart(2, "0");
     return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
   };
   var fmtTime = (t) => new Date(t).toLocaleString(void 0, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   var plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-  var ROLE_LABEL = {
-    reference: "Reference: an example of the desired result. Click to mark it as a capture of the spot.",
-    capture: "Capture: shows the annotated spot as it is now. Click to mark it as a reference example."
-  };
   var Hitmark = class {
     constructor({ companion } = {}) {
       this.companionUrl = companion;
@@ -2257,7 +2018,6 @@ kbd {
       this.urls = /* @__PURE__ */ new Map();
       this.raf = 0;
       this.lastTipAt = 0;
-      this.cap = { state: captureOffThisSession() ? "off" : null };
       this.build();
       this.bind();
       this.placeToolbar();
@@ -2300,9 +2060,6 @@ kbd {
       this.popNote = h("textarea", { class: "note", rows: "3", placeholder: "What should change? Paste or drop images, videos or files here.", spellcheck: "true", "aria-label": "Note" });
       this.popDrop = h("div", { class: "drop" }, this.popNote);
       this.popThumbs = h("div", { class: "thumbs", "aria-label": "Attachments" });
-      this.capHint = h("div", { class: "hint caphint" }, icon("camera"), h("span", null, "Allow tab capture so areas include a screenshot", h("span", { class: "sub" }, " \xB7 Chrome asks once, when you save")));
-      this.actCapture = h("button", { class: "act", type: "button", title: "Grab a PNG of this spot from the tab" }, icon("camera"), "Capture");
-      this.actRecord = h("button", { class: "act", type: "button", title: "Record a short clip (max 30s)" }, icon("video"), h("span", null, "Record"));
       this.actAttach = h("button", { class: "act", type: "button", title: "Attach images, videos or files (max 50 MB each)" }, icon("clip"), "Attach");
       this.popDelete = h("button", { class: "btn danger", type: "button" }, icon("trash"), "Delete");
       this.popRevert = h("button", { class: "btn", type: "button", title: "Put the original text back and drop this edit (undo available)" }, icon("undo"), "Revert");
@@ -2326,8 +2083,7 @@ kbd {
         this.popDiff,
         this.popDrop,
         this.popThumbs,
-        this.capHint,
-        h("div", { class: "actions" }, this.actCapture, this.actRecord, this.actAttach),
+        h("div", { class: "actions" }, this.actAttach),
         h("div", { class: "pop-foot" }, this.popDelete, this.popRevert, this.popResolve, h("span", { class: "grow" }), this.popSave)
       );
       this.lCount = h("span");
@@ -2336,7 +2092,6 @@ kbd {
       this.lBody = h("div", { class: "panel-body" });
       this.lFootInfo = h("span", { class: "grow", style: { fontSize: "12px", color: "var(--fg3)", paddingLeft: "4px" } });
       this.lClear = h("button", { class: "ib danger", type: "button", "aria-label": "Clear round", title: "Clear round (undo available)" }, icon("trash"));
-      this.lShot = h("button", { class: "btn", type: "button", title: "Capture the viewport with numbered pins" }, icon("camera"), "Screenshot");
       this.lComplete = h("button", { class: "btn primary", type: "button", title: "Archive this round to History and start the next one" }, icon("check"), "Complete round");
       this.list = h(
         "div",
@@ -2349,7 +2104,7 @@ kbd {
         ),
         h("div", { style: { padding: "0 8px" } }, h("div", { class: "tabs", role: "tablist" }, this.tabBatch, this.tabHist)),
         this.lBody,
-        h("div", { class: "panel-foot" }, this.lClear, this.lFootInfo, this.lShot, this.lComplete)
+        h("div", { class: "panel-foot" }, this.lClear, this.lFootInfo, this.lComplete)
       );
       this.menuList = h("div", { role: "menu", "aria-label": "Copy targets" });
       this.menu = h("div", { class: "surface float menu" }, h("div", { class: "menu-label" }, "Copy the round with"), this.menuList);
@@ -2370,9 +2125,6 @@ kbd {
       this.go = h("button", { class: "go", type: "button", "data-tip": "Copy", "data-keys": `${modKey} \u21E7 C` }, this.goIcon, this.goLabel);
       this.more = h("button", { class: "more", type: "button", "aria-label": "Choose copy target", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("chevron"));
       this.send = h("div", { class: "send" }, this.go, this.more);
-      this.recTime = h("span", null, "0:00");
-      this.recStop = h("button", { type: "button" }, icon("stop"), "Stop");
-      this.recbar = h("div", { class: "recbar", role: "status" }, h("span", { class: "rec-dot" }), this.recTime, this.recStop);
       this.grip = h("button", { class: "grip", type: "button", "aria-label": "Move toolbar (drag, or arrow keys)", "data-tip": "Drag to move" }, icon("grip"));
       this.dot = h("button", { class: "dot", type: "button", "aria-label": "Open hitmark", "aria-expanded": "true", "data-tip": "hitmark", "data-keys": "\u2325 D" }, icon("logo"), icon("logoOpen"));
       this.tools = h(
@@ -2385,7 +2137,6 @@ kbd {
         h("span", { class: "sep", role: "separator" }),
         this.btn.list,
         this.btn.clear,
-        this.recbar,
         this.send,
         this.btn.collapse
       );
@@ -2458,7 +2209,6 @@ kbd {
       });
       this.go.addEventListener("click", () => this.runTarget(getTarget(this.ui.target)));
       this.more.addEventListener("click", () => this.togglePanel("menu"));
-      this.recStop.addEventListener("click", () => this.toggleRecord());
       this.dot.addEventListener("click", () => !this.dragMoved && this.setCollapsed(!this.ui.collapsed));
       this.toolbar.addEventListener("keydown", (e) => {
         if (e.target === this.grip || e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
@@ -2548,13 +2298,10 @@ kbd {
         if (this.active && this.fileInput.files.length) this.addFiles(this.active.ann, [...this.fileInput.files], "file");
         this.fileInput.value = "";
       });
-      this.actCapture.addEventListener("click", () => this.active && this.captureFor(this.active.ann));
-      this.actRecord.addEventListener("click", () => this.toggleRecord(this.active?.ann));
       this.list.querySelector("[data-close]").addEventListener("click", () => this.togglePanel(null));
       this.tabBatch.addEventListener("click", () => this.setTab("batch"));
       this.tabHist.addEventListener("click", () => this.setTab("history"));
       this.lClear.addEventListener("click", () => this.clearBatch());
-      this.lShot.addEventListener("click", () => this.captureScreenshot());
       this.lComplete.addEventListener("click", () => this.completeRound());
       this.lBody.addEventListener("keydown", (e) => {
         const items = [...this.lBody.querySelectorAll(".item")];
@@ -3125,7 +2872,7 @@ kbd {
     flush() {
       clearTimeout(this.saveT);
       const b = this.batch;
-      const p = b.annotations.length || b.screenshot ? putBatch(b) : deleteBatch(b.id);
+      const p = b.annotations.length ? putBatch(b) : deleteBatch(b.id);
       this.lastSave = p.catch((e) => console.warn("[hitmark] save failed", e));
       return this.lastSave;
     }
@@ -3143,9 +2890,9 @@ kbd {
     }
     clearBatch() {
       const b = this.batch;
-      if (!b.annotations.length && !b.screenshot) return this.showToast({ msg: "Nothing to clear" });
+      if (!b.annotations.length) return this.showToast({ msg: "Nothing to clear" });
       const snapshot = this.snapshot();
-      const ids = allAtts(b).map((a) => a.id);
+      const ids = blobIds(b);
       const n = b.annotations.length;
       this.closeActive(true, true);
       this.togglePanel(null);
@@ -3259,7 +3006,7 @@ kbd {
     }
     completeRound() {
       const b = this.batch;
-      if (!b.annotations.length && !b.screenshot) return this.showToast({ msg: "Nothing in this round yet" });
+      if (!b.annotations.length) return this.showToast({ msg: "Nothing in this round yet" });
       const open = b.annotations.filter(isOpen);
       if (!open.length) return this.finishRound(false);
       this.confirm({
@@ -3335,7 +3082,7 @@ kbd {
     updateFixPrompt() {
       if (!this.fixp) return;
       let st = this.fixState();
-      const blocked = !!this.panel || this.confirmEl.hasAttribute("data-open") || !!this.recorder;
+      const blocked = !!this.panel || this.confirmEl.hasAttribute("data-open");
       if (st?.kind === "fixed") this.fixSeen = true;
       else if (this.fixSeen) {
         this.fixSeen = false;
@@ -3535,7 +3282,7 @@ kbd {
           problems.push(`${name} is over 50 MB (${fmtSize(f.size)}) \xB7 not attached`);
           continue;
         }
-        const att = { id: uid(), type: f.type || TYPE_BY_EXT[extOf(name)] || "application/octet-stream", size: f.size, name, source, role: "reference" };
+        const att = { id: uid(), type: f.type || TYPE_BY_EXT[extOf(name)] || "application/octet-stream", size: f.size, name, source };
         try {
           await f.slice(0, 1).arrayBuffer();
           await this.readDocument(att, f);
@@ -3610,7 +3357,7 @@ kbd {
       this.urls.set(att.id, u);
       return u;
     }
-    thumb(att, { onRemove, onCopy, onRole, small } = {}) {
+    thumb(att, { onRemove, onCopy, small } = {}) {
       const isVideo = att.type.startsWith("video/");
       const isImage = att.type.startsWith("image/");
       const doc = !isMedia(att);
@@ -3628,12 +3375,6 @@ kbd {
         tools.append(b);
       }
       const label = isVideo ? att.duration ? `${att.duration.toFixed(0)}s` : "VID" : (att.type.split("/")[1] || "IMG").toUpperCase().slice(0, 4);
-      let role = null;
-      if (onRole) {
-        const r = roleOf(att);
-        role = h("button", { class: "role", type: "button", "data-role": r, "aria-label": ROLE_LABEL[r], title: ROLE_LABEL[r] }, r === "reference" ? doc ? "Reference" : "Example" : "Capture");
-        role.addEventListener("click", onRole);
-      }
       if (doc) {
         const ext = (extOf(att.name) || extFor(att.type, att.name)).toUpperCase();
         const sub = `${ext} \xB7 ${fmtSize(att.size)}`;
@@ -3642,24 +3383,15 @@ kbd {
           { class: "thumb", "data-file": "", title: `${att.name || "file"} \xB7 ${att.type} \xB7 ${fmtSize(att.size)}${att.pages ? ` \xB7 ${plural(att.pages, "page")}` : ""}` },
           icon("file"),
           h("span", { class: "fmeta" }, h("span", { class: "fname" }, att.name || "file"), small ? null : h("span", { class: "fsub" }, sub)),
-          role,
           tools
         );
       }
-      return h("span", { class: "thumb", title: `${att.type} ${att.width ? `${att.width}\xD7${att.height}` : ""}`.trim() }, media, small || role ? null : h("span", { class: "kind" }, label), role, tools);
+      return h("span", { class: "thumb", title: `${att.type} ${att.width ? `${att.width}\xD7${att.height}` : ""}`.trim() }, media, small ? null : h("span", { class: "kind" }, label), tools);
     }
     renderThumbs(ann) {
       this.popThumbs.replaceChildren(
         ...ann.attachments.map(
           (att) => this.thumb(att, {
-            onRole: () => {
-              att.role = roleOf(att) === "reference" ? "capture" : "reference";
-              const focused = this.shadow.activeElement?.classList.contains("role");
-              this.renderThumbs(ann);
-              this.changed(ann);
-              this.announce(ROLE_LABEL[att.role]);
-              if (focused) this.popThumbs.children[ann.attachments.indexOf(att)]?.querySelector(".role")?.focus({ preventScroll: true });
-            },
             onCopy: () => this.copyAttachment(att),
             onRemove: () => {
               ann.attachments = ann.attachments.filter((a) => a !== att);
@@ -3676,188 +3408,6 @@ kbd {
     copyAttachment(att) {
       const p = this.clipboardWrite({ "image/png": toPNG(getBlob(att.id)) });
       p.then(() => this.showToast({ msg: "Copied image", ok: true })).catch((e) => this.showToast({ msg: `Could not copy image: ${e.message}`, error: true }));
-    }
-    // ================================================================ Capture
-    regionFor(ann) {
-      const g = this.geom(ann);
-      if (!g) return null;
-      const pad2 = 16;
-      let r = ann.kind === "point" ? { x: g.x - 240, y: g.y - 150, w: 480, h: 300 } : { x: g.x - pad2, y: g.y - pad2, w: g.w + pad2 * 2, h: g.h + pad2 * 2 };
-      const x = clamp(r.x, 0, innerWidth - 1);
-      const y = clamp(r.y, 0, innerHeight - 1);
-      return { x, y, w: Math.min(r.w - (x - r.x), innerWidth - x), h: Math.min(r.h - (y - r.y), innerHeight - y) };
-    }
-    // Captures always include pins and marks; only our chrome is hidden (see css.js).
-    captureAttrs(on) {
-      this.root.toggleAttribute("data-capturing", on);
-      this.forceMarks = on;
-      this.layout();
-    }
-    async captureFor(ann) {
-      try {
-        const region = this.regionFor(ann);
-        const res = await grabFrame({ region, hide: () => this.captureAttrs(true), show: () => this.captureAttrs(false) });
-        this.captureOn();
-        await this.addBlob(ann, res.blob, { source: "capture", width: res.width, height: res.height });
-      } catch (e) {
-        this.captureFailed(e);
-        this.showToast({ msg: captureError(e), error: true });
-      }
-    }
-    async addBlob(ann, blob, meta) {
-      const att = { id: uid(), type: blob.type || "image/png", size: blob.size, role: "capture", ...meta };
-      await putBlob(att.id, blob);
-      this.urls.set(att.id, URL.createObjectURL(blob));
-      ann.attachments.push(att);
-      this.changed(ann);
-      if (this.active?.ann === ann) this.renderThumbs(ann);
-      return att;
-    }
-    // Every saved Area note gets a cropped capture of the spot (pin + outline in frame). The first one
-    // asks the browser to share this tab, inside the save gesture (the area popover explains it
-    // beforehand). That is the only automatic ask in the page session: once allowed, the share is
-    // kept; once declined or dismissed, capture is off until Enable (list / toolbar menu).
-    async autoCapture(ann) {
-      if (this.recorder) return;
-      if (ann.attachments.some((a) => a.source === "capture")) return void (ann.autoCapture = { status: "ok" });
-      if (this.capAsk) await this.capAsk;
-      if (this.cap.state === "on" && !streamLive()) this.captureOff();
-      if (this.cap.state === "off" || this.cap.state === "unsupported") {
-        ann.autoCapture = this.cap.state === "off" ? { status: "off" } : { status: "unsupported", reason: this.cap.reason };
-        return this.persist();
-      }
-      ann.autoCapture = { status: "pending" };
-      const region = this.regionFor(ann);
-      const asking = this.cap.state !== "on";
-      let done;
-      if (asking) this.capAsk = new Promise((r) => done = r);
-      try {
-        const res = await grabFrame({ region, hide: () => this.captureAttrs(true), show: () => this.captureAttrs(false) });
-        this.captureOn();
-        if (!this.batch.annotations.includes(ann)) return;
-        const att = await this.addBlob(ann, res.blob, { source: "capture", auto: true, width: res.width, height: res.height });
-        ann.autoCapture = { status: "ok", id: att.id };
-      } catch (e) {
-        const name = e && e.name;
-        const status = name === "NotAllowedError" ? "denied" : name === "NotSupportedError" || name === "TypeError" ? "unsupported" : "failed";
-        ann.autoCapture = { status, reason: captureError(e) };
-        this.captureFailed(e);
-      } finally {
-        if (asking) this.capAsk = null, done();
-      }
-      this.persist();
-    }
-    captureOn() {
-      if (this.cap.state === "on") return;
-      this.cap = { state: "on" };
-      holdStream(true);
-      setCaptureOffThisSession(false);
-      this.renderCaptureState();
-    }
-    captureOff() {
-      this.cap = { state: "off" };
-      holdStream(false);
-      setCaptureOffThisSession(true);
-      this.renderCaptureState();
-    }
-    // After a failed ask: unsupported stays unsupported; anything else without a live share is off.
-    captureFailed(e) {
-      const name = e && e.name;
-      if (name === "NotSupportedError" || name === "TypeError") this.cap = { state: "unsupported", reason: captureError(e) };
-      else if (streamLive()) this.captureOn();
-      else this.captureOff();
-    }
-    renderCaptureState() {
-      if (this.panel === "list") this.renderList();
-      if (this.panel === "menu") this.renderMenu(true);
-    }
-    // 'Capture off · Enable': one small affordance where the round is managed (list, toolbar menu).
-    capOffNode() {
-      if (this.cap.state !== "off") return null;
-      const b = h("button", { type: "button", title: "Share this tab so area notes include a screenshot" }, "Enable");
-      b.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.enableCapture();
-      });
-      return h("span", { class: "capoff" }, icon("camera"), h("span", null, "Capture off"), h("span", { class: "dot-sep", "aria-hidden": "true" }, "\xB7"), b);
-    }
-    // Explicit opt-in (a click): ask for the share, then fill in the visible areas that have no capture.
-    async enableCapture() {
-      try {
-        await requestStream();
-      } catch (e) {
-        this.captureFailed(e);
-        this.renderCaptureState();
-        return this.showToast({ msg: captureError(e), error: true });
-      }
-      this.captureOn();
-      const todo = this.batch.annotations.filter((a) => {
-        if (a.kind !== "area" || a.resolved || a.detached || a.autoCapture?.status === "ok") return false;
-        const g = this.geom(a);
-        return g && g.x >= 0 && g.y >= 0 && g.x + g.w <= innerWidth && g.y + g.h <= innerHeight;
-      });
-      for (const a of todo) {
-        delete a.autoCapture;
-        await this.autoCapture(a);
-      }
-      this.renderCaptureState();
-      this.showToast({ msg: "Tab capture on", detail: todo.length ? `${plural(todo.length, "area")} captured` : "New areas include a screenshot", ok: true });
-    }
-    async captureScreenshot() {
-      this.togglePanel(null);
-      try {
-        const res = await grabFrame({ region: null, hide: () => this.captureAttrs(true), show: () => this.captureAttrs(false) });
-        const old = this.batch.screenshot;
-        const att = { id: uid(), type: "image/png", size: res.blob.size, width: res.width, height: res.height, source: "screenshot" };
-        await putBlob(att.id, res.blob);
-        this.urls.set(att.id, URL.createObjectURL(res.blob));
-        this.batch.screenshot = att;
-        this.captureOn();
-        if (old) deleteBlobs([old.id]);
-        this.persist();
-        this.showToast({ msg: "Annotated screenshot added to the batch", ok: true });
-      } catch (e) {
-        this.captureFailed(e);
-        this.showToast({ msg: captureError(e), error: true });
-      }
-    }
-    async toggleRecord(ann) {
-      if (this.recorder) {
-        const { rec, ann: target } = this.recorder;
-        this.recorder = null;
-        const res = await rec.stop();
-        this.toolbar.removeAttribute("data-recording");
-        this.root.removeAttribute("data-recording");
-        this.placeToolbar();
-        this.actRecord.removeAttribute("data-recording");
-        this.actRecord.lastChild.textContent = "Record";
-        if (res.blob.size) {
-          await this.addBlob(target, res.blob, { source: "clip", width: res.width, height: res.height, duration: Math.round(res.duration * 10) / 10 });
-        }
-        this.openPop(target);
-        return;
-      }
-      if (!ann) return;
-      try {
-        const region = ann.kind === "point" ? null : this.regionFor(ann);
-        this.pop.removeAttribute("data-open");
-        this.root.setAttribute("data-recording", "");
-        this.toolbar.setAttribute("data-recording", "");
-        this.placeToolbar();
-        const rec = await startRecording({
-          region,
-          onTick: (s) => this.recTime.textContent = `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`
-        });
-        this.recorder = { rec, ann };
-        this.captureOn();
-        this.announce("Recording. Press Stop in the toolbar to finish.");
-      } catch (e) {
-        this.root.removeAttribute("data-recording");
-        this.toolbar.removeAttribute("data-recording");
-        this.placeToolbar();
-        this.pop.setAttribute("data-open", "");
-        this.showToast({ msg: captureError(e), error: true });
-      }
     }
     // ================================================================ Edit text
     // The editable thing under a hovered element: an input/textarea, or the element's own text.
@@ -4330,7 +3880,6 @@ kbd {
         this.popSub.textContent = ann.edit?.landed ? `Page already shows the new text: likely fixed \xB7 ${sub}` : `Target changed, check it \xB7 ${sub}`;
         this.persist();
       }
-      this.capHint.hidden = !(ann.kind === "area" && !ann.autoCapture && this.cap.state === null && captureSupported());
       this.renderThumbs(ann);
       this.autosize();
       this.pop.setAttribute("data-open", "");
@@ -4385,7 +3934,6 @@ kbd {
       const empty = !ann.note.trim() && !ann.attachments.length && ann.kind !== "text";
       if (ann.draft && !empty && save) this.changed(ann);
       else if (!ann.draft && empty && save) this.batch.annotations = this.batch.annotations.filter((x) => x !== ann);
-      if (save && ann.kind === "area" && !ann.draft && !ann.autoCapture && this.batch.annotations.includes(ann)) this.autoCapture(ann);
       this.selection = [];
       this.persist();
       this.flush();
@@ -4437,25 +3985,11 @@ kbd {
       const nNew = open.filter((a) => isNewSinceCopy(b, a)).length;
       this.lCount.textContent = `Round ${b.round || 1}${b.copiedAt ? " \xB7 copied" : ""} \xB7 ${plural(n, "note")}${nNew ? ` \xB7 ${nNew} new since copy` : ""} \xB7 ${plural(nAtt, "file")}`;
       this.lFootInfo.textContent = "";
-      for (const el of [this.lClear, this.lShot, this.lComplete]) el.style.display = this.tab === "batch" ? "" : "none";
-      this.lClear.disabled = !b.annotations.length && !b.screenshot;
-      this.lComplete.disabled = !b.annotations.length && !b.screenshot;
+      for (const el of [this.lClear, this.lComplete]) el.style.display = this.tab === "batch" ? "" : "none";
+      this.lClear.disabled = !b.annotations.length;
+      this.lComplete.disabled = !b.annotations.length;
       if (this.tab === "history") return this.renderHistory();
       const nodes = [];
-      const capOff = this.capOffNode();
-      if (capOff) nodes.push(h("div", { class: "caprow" }, capOff));
-      if (b.screenshot) {
-        const s = b.screenshot;
-        const copy = h("button", { class: "ib sm", type: "button", "aria-label": "Copy screenshot image", title: "Copy image" }, icon("copy"));
-        copy.addEventListener("click", () => this.copyAttachment(s));
-        const rm = h("button", { class: "ib sm", type: "button", "aria-label": "Remove screenshot", title: "Remove" }, icon("close"));
-        rm.addEventListener("click", () => {
-          deleteBlobs([s.id]);
-          this.batch.screenshot = null;
-          this.persist();
-        });
-        nodes.push(h("div", { class: "shot" }, this.thumb(s, {}), h("span", { class: "l" }, "Annotated screenshot", h("span", null, `${s.width}\xD7${s.height} \xB7 pins included`)), copy, rm));
-      }
       if (!b.annotations.length) {
         nodes.push(
           h(
@@ -4467,7 +4001,7 @@ kbd {
               "div",
               { class: "steps" },
               h("div", { class: "row" }, h("span", { class: "n" }, "1"), "Point at a spot or drag an area", h("kbd", null, "C")),
-              h("div", { class: "row" }, h("span", { class: "n" }, "2"), "Describe it, paste or capture images", h("kbd", null, `${modKey}V`)),
+              h("div", { class: "row" }, h("span", { class: "n" }, "2"), "Describe it, paste or drop files", h("kbd", null, `${modKey}V`)),
               h("div", { class: "row" }, h("span", { class: "n" }, "3"), "Copy the round for chat", h("kbd", null, `${modKey}\u21E7C`))
             )
           )
@@ -4542,8 +4076,8 @@ kbd {
             e.stopPropagation();
             this.history = this.history.filter((x) => x !== hb);
             await deleteBatch(hb.id);
-            const inUse = new Set([...allAtts(this.batch), ...this.history.flatMap(allAtts)].map((a) => a.id));
-            deleteBlobs(allAtts(hb).map((a) => a.id).filter((id) => !inUse.has(id)));
+            const inUse = /* @__PURE__ */ new Set([...blobIds(this.batch), ...this.history.flatMap(blobIds)]);
+            deleteBlobs(blobIds(hb).filter((id) => !inUse.has(id)));
             this.renderList();
           });
           return h(
@@ -4619,8 +4153,7 @@ kbd {
         return b;
       });
       const focused = this.shadow.activeElement?.dataset?.target;
-      const off = this.capOffNode();
-      this.menuList.replaceChildren(...items, ...off ? [h("div", { class: "msep", role: "separator" }), h("div", { class: "menu-cap" }, off)] : []);
+      this.menuList.replaceChildren(...items);
       if (focused) this.menuList.querySelector(`[data-target="${focused}"]`)?.focus({ preventScroll: true });
     }
     renderGo() {
@@ -4633,7 +4166,7 @@ kbd {
     }
     // ================================================================ Notes from older builds
     // Notes saved by an older version lack newer fields (HTML snippet, occurrences, overlaps, insertion
-    // context, area capture status). On Copy, fill them from the live DOM when the target is still
+    // context). On Copy, fill them from the live DOM when the target is still
     // there (text edits: only while the page shows the 'before' or the live edited text); otherwise
     // the note is marked legacy and the copy says its details are unavailable.
     backfill(anns) {
@@ -4677,7 +4210,6 @@ kbd {
         return true;
       }
       if (a.kind === "area") {
-        if (!a.autoCapture && !a.attachments.some((x) => x.source === "capture")) a.autoCapture = { status: "legacy" };
         const el = a.anchor ? this.anchorOf(a) : null;
         if (a.anchor && !el) return false;
         const g = this.geom(a);
@@ -4704,13 +4236,7 @@ kbd {
         getBlob: (att) => getBlob(att.id),
         clipboard: { write: (map) => this.clipboardWrite(map) },
         companion: { url: this.companionUrl, check: () => this.checkCompanion(), save: (o) => this.companionSave(batch, ctx, o) },
-        download,
-        toPNG,
-        pickImage: () => {
-          const imgs = atts.filter((a) => a.type.startsWith("image/"));
-          const att = batch.screenshot || this.active && this.active.ann.attachments.find((a) => a.type.startsWith("image/")) || imgs[0];
-          return att ? { att, name: names.get(att.id), blobPromise: getBlob(att.id) } : null;
-        }
+        download
       };
       return ctx;
     }
@@ -4799,7 +4325,7 @@ kbd {
         const number = new Map(batch.annotations.map((a, i) => [a, i + 1]));
         payload = { ...batch, scope, annotations: chosen.map((a) => ({ ...a, number: number.get(a) })) };
       }
-      if (target.finishes && !payload.annotations.length && !payload.screenshot && !opts.force) {
+      if (target.finishes && !payload.annotations.length && !opts.force) {
         this.showToast({ msg: "This round has nothing to copy.", action: { label: "Copy anyway", fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
         return;
       }
@@ -4917,7 +4443,7 @@ kbd {
       const marks = [];
       for (const a of this.batch.annotations.concat(this.active?.ann.draft ? [this.active.ann] : [])) {
         if (a.resolved || a.detached) continue;
-        if (a.kind === "area" || this.forceMarks && a.kind === "element") {
+        if (a.kind === "area") {
           const g = this.geom(a);
           if (g) marks.push([g, this.active?.ann === a, a._leaving]);
         }
@@ -5052,8 +4578,6 @@ kbd {
     }
     destroy() {
       this.flush();
-      this.recorder?.rec.stop();
-      stopStream();
       (this.offs || []).forEach((f) => f());
       this.mo.disconnect();
       cancelAnimationFrame(this.raf);
@@ -5068,12 +4592,6 @@ kbd {
   function place(el, g, active) {
     Object.assign(el.style, { width: `${g.w}px`, height: `${g.h}px`, transform: `translate(${g.x}px, ${g.y}px)` });
     if (active !== void 0) el.toggleAttribute("data-active", !!active);
-  }
-  function captureError(e) {
-    const name = e && e.name;
-    if (name === "NotAllowedError") return "Capture cancelled or blocked. Allow \u201CShare this tab\u201D to capture.";
-    if (name === "NotSupportedError" || name === "TypeError") return "Screen capture is not available here (needs Chromium and a secure context such as localhost).";
-    return `Capture failed: ${e && e.message || e}`;
   }
   function download(blob, name) {
     const a = document.createElement("a");
@@ -5158,7 +4676,6 @@ kbd {
         instance.renderGo();
         return off;
       },
-      setStreamProvider,
       getBlob,
       selectorFor: (el) => robustSelector(el),
       get lastResult() {

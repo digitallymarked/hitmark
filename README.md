@@ -7,9 +7,9 @@
 
 Point at UI, describe it, attach images, then copy the round for an LLM. Pins stay on the page until you resolve them.
 
-hitmark is a drop-in overlay for any localhost page or static HTML file. You drop numbered pins on exact points, drag rectangles over areas, or pick elements. Each note can carry pasted, dropped or captured images and short screen clips. Nothing is sent anywhere. When you're done, **Copy** puts the round on your clipboard in the shape the target needs. Copying never clears the screen: pins stay put, get flagged when the code under them changes, and leave when you resolve them or complete the round. It is copy-first and has no automatic sending.
+hitmark is a drop-in overlay for any localhost page or static HTML file. You drop numbered pins on exact points, drag rectangles over areas, or pick elements. Each note can carry pasted, dropped or picked files: images, videos, PDFs, Markdown, anything up to 50 MB. Nothing is sent anywhere. When you're done, **Copy** puts the round on your clipboard in the shape the target needs. Copying never clears the screen: pins stay put, get flagged when the code under them changes, and leave when you resolve them or complete the round. It is copy-first and has no automatic sending.
 
-- One self-contained file, `dist/hitmark.js` (~136 KB unminified, ~97 KB min). Zero runtime dependencies.
+- One self-contained file, `dist/hitmark.js` (~229 KB unminified, ~159 KB min, ~51 KB min+gzip). Zero runtime dependencies.
 - All UI lives in an open Shadow DOM with a `!important` `:host` reset. Host CSS can't get in and our CSS can't get out. The tests check both directions.
 - The look borrows DialKit's dense row panels and follows a Geist-like palette: hairlines, blur, 12–13px type and tabular numbers. The tool chrome is neutral grayscale (near-black primary in light, near-white in dark, gray focus rings with a 2px offset); red (`--hm-annotation*` tokens in `src/css.js`) is reserved for annotations: pins, area rectangles, page highlights. Light and dark follow `prefers-color-scheme`. Springs run 150–300ms and are dropped under `prefers-reduced-motion`.
 - The optional companion (`npm run serve`) is a zero-dependency Node server on port **4999**. It serves the script for the bookmarklet and handles the two targets that need the filesystem or the macOS pasteboard.
@@ -73,15 +73,13 @@ hitmark was called Dial Notes. Nothing you set up for the old name breaks:
 | Pick elements | Press **S**. Hover shows a box-model highlight and a selector chip. **Click** picks, **Shift/Alt-click** multi-selects, then click or **Enter** to write the note. **Arrow keys** walk the DOM (↑ parent, ↓ child, ←/→ siblings). |
 | Edit text | Press **T**. Hovering text shows a neutral outline and *Click to edit*. **Click** a word (it is selected), **drag** across text, or select text and press **Enter**; arrow keys + **Enter** work from the keyboard. The text becomes editable in place (`plaintext-only`, only that one text node, so child elements and markup are untouched; inputs edit their value or placeholder). **Enter** / **⌘↵** saves, **Esc** cancels, clicking outside saves; **⇧Enter** adds a line only where the element renders newlines. Links and buttons don't navigate or fire while you edit. A change becomes a **Text edit** note: red pin, the edited text keeps a dashed red underline, and the popover shows the before/after with **Revert** (undo available). Editing the same text again updates that note. Edits persist with the round and are re-applied on reload while the page still shows the *before* text; if it already shows the *after* text the note is flagged *Likely fixed, check it*; a framework re-render that resets it flags *Changed, check it*. The copy has the element's HTML as it was before the edit (children collapsed, ~200 chars) and its parent, a `diff` block, the exact changed segment, and an instruction to replace the *before* string in that element only. When the *before* string appears more than once in the page's visible text (or in `<title>`), the copy says how many times and to change only the one matching the selector/snippet. |
 | Describe | Type in the note popover. **⌘V** pastes images, videos or any file (PDF, Markdown, …, max 50 MB each), or drag-drop them, or use **Attach**. Files show as compact cards; small text files (.md, .txt, .json, .css, .html, .csv) travel inline in the copy (first 16 KB), PDFs with their page count. **Copy** warns first when a note has no description (*Add* / *Copy anyway*). |
-| Capture | **Capture** grabs a PNG of the spot (Chromium, `getDisplayMedia` with `preferCurrentTab`, cropped to the pin, area or element). **Record** records a webm clip (≤30s, cropped for areas and elements, full tab for points). Captures always include the numbered pins and area outlines; the toolbar and popovers are hidden from the frame. |
-| Annotated screenshot | List panel → **Screenshot** captures the whole viewport with every pin and area mark. |
 | Copy | The split button in the toolbar. The main part runs the chosen target, ▾ picks another one. **⌘⇧C** (or **⇧C**) runs it from the keyboard. |
 
 Pins re-anchor to the element under them, so they follow scroll, resize and layout changes. If that element is gone, the pin falls back to its recorded page coordinates. Notes, attachments and the draft batch persist in **IndexedDB** per URL (origin + path + query) across reloads. Toolbar position and the chosen target are kept in localStorage.
 
-**What the Markdown says about each element.** Every selector is anchored on a stable ancestor (id, `data-testid`-style attribute, or a landmark tag such as `footer`/`nav`/`main` when it is unique), siblings get parallel `:nth-of-type()` paths, and each one is checked with `querySelectorAll(...).length === 1`. Point and Element notes include a **Computed style** line (color, background resolved through transparent ancestors with the ancestor named, first font family, size/line-height, weight, letter-spacing); Area notes include it for the first 3 covered elements. An area that fully contains fewer than two meaningful elements (a narrow box over a table column, a strip over list bullets) is described by what it **overlaps**: the most specific elements it covers significantly (≥40% of the element, ≥50% of the box, or a run of same-shaped siblings/cousins covering ≥30% of the box), collapsed into one selector pattern (`#usage > table > tbody > tr > td:nth-child(3)` ×3 with sample texts), a hint when only an edge is covered (*leading edge only: the first 23px of each, where the ::before bullet / icon sits*), and the nearest common container. Every saved Area note also attaches an **area capture** (cropped PNG with its pin and outline) on its own. The browser is asked to share the tab at most once per page session (the first area popover says so before you save; the share prompt uses `preferCurrentTab`, so it offers only this tab); if it is declined or dismissed, capture stays off for the tab's session and the list and toolbar menu show *Capture off · Enable*. Areas without a capture say *Area capture: not attached (…)* in the copy. A point that lands in a container's padding or gap reports the container, the **nearest element** and an **insertion point** (*between `#plan > ul.features` (ends 8px above) and `#plan > div.actions` (starts 16px below)*). Notes made with an older version are backfilled from the live page on Copy, or marked *Details unavailable (note made with an older version)*.
+**What the Markdown says about each element.** Every selector is anchored on a stable ancestor (id, `data-testid`-style attribute, or a landmark tag such as `footer`/`nav`/`main` when it is unique), siblings get parallel `:nth-of-type()` paths, and each one is checked with `querySelectorAll(...).length === 1`. Point and Element notes include a **Computed style** line (color, background resolved through transparent ancestors with the ancestor named, first font family, size/line-height, weight, letter-spacing); Area notes include it for the first 3 covered elements. An area that fully contains fewer than two meaningful elements (a narrow box over a table column, a strip over list bullets) is described by what it **overlaps**: the most specific elements it covers significantly (≥40% of the element, ≥50% of the box, or a run of same-shaped siblings/cousins covering ≥30% of the box), collapsed into one selector pattern (`#usage > table > tbody > tr > td:nth-child(3)` ×3 with sample texts), a hint when only an edge is covered (*leading edge only: the first 23px of each, where the ::before bullet / icon sits*), and the nearest common container. A point that lands in a container's padding or gap reports the container, the **nearest element** and an **insertion point** (*between `#plan > ul.features` (ends 8px above) and `#plan > div.actions` (starts 16px below)*). Notes made with an older version are backfilled from the live page on Copy, or marked *Details unavailable (note made with an older version)*.
 
-**Attachment roles.** Each attachment is a **capture** (area capture, Capture, Record, screenshot: shows the annotated spot as it is now) or a **reference** (pasted, dropped or picked files: an example of the desired result). The chip on each thumbnail in the popover (*Capture* / *Example*) shows the role and toggles it. The copy labels every attachment with its role. A point on `body`/`html` or on a container larger than half the viewport is reported as a container (text cut to ~60 chars) plus the **Nearest element**: the closest text or leaf element, preferring anything within 24px and falling back to 160px with the distance stated. The page URL is in backticks so chat apps don't try to fetch it.
+**Attachments are references.** Everything you paste, drop or pick is a reference you supplied for the note (an example of the desired result, a brief, a spec), and the copy labels it that way. hitmark does not capture the screen. Attachments stored as area captures or screen recordings by older builds still show and copy like any other attachment (their source label says where they came from). Each image thumbnail has a copy button that puts that image on the clipboard as PNG. A point on `body`/`html` or on a container larger than half the viewport is reported as a container (text cut to ~60 chars) plus the **Nearest element**: the closest text or leaf element, preferring anything within 24px and falling back to 160px with the distance stated. The page URL is in backticks so chat apps don't try to fetch it.
 
 **Rounds.** Everything you annotate goes into the current round (Round 1, 2, ...). The round, its notes and their states persist in IndexedDB across reloads.
 
@@ -116,10 +114,9 @@ Single-letter shortcuts only work while the toolbar is expanded and focus isn't 
 
 | Target | Needs | What lands where |
 | --- | --- | --- |
-| **Copy for chat** (default) | nothing (companion optional) | One clipboard item with `text/plain` (Markdown) and `text/html` (the same content with every image inlined as a `data:` URI). Plain text cannot carry images, so when the companion is reachable the round is also saved to `~/.hitmark/inbox/<stamp>-<slug>/` and the plain text points at the files by **absolute** path. Offline, the plain text keeps `attachments/NN-x.png` names, says in one line that the attachments were not included, and the toast hints *Image not included in plain-text paste - start companion or use Copy image/Export*. |
+| **Copy for chat** (default) | nothing (companion optional) | One clipboard item with `text/plain` (Markdown) and `text/html` (the same content with every image inlined as a `data:` URI). Plain text cannot carry images, so when the companion is reachable the round is also saved to `~/.hitmark/inbox/<stamp>-<slug>/` and the plain text points at the files by **absolute** path. Offline, the plain text keeps `attachments/NN-x.png` names, says in one line that the attachments were not included, and the toast hints *Image not included in plain-text paste - start companion or use Export .zip*. |
 | **Copy with file paths** | companion | Saves the batch to `~/.hitmark/inbox/<stamp>-<slug>/` (`notes.md`, `batch.json`, `attachments/`) and copies Markdown with **absolute** paths, for local agents that read files. |
 | **Copy files** | companion on macOS | Saves the batch, then puts `notes.md` and every attachment on the system pasteboard as file URLs (`NSPasteboard writeObjects` via `osascript -l JavaScript`). The companion reads the pasteboard back to confirm. ⌘V in Finder or a chat app pastes the files. |
-| **Copy image** | nothing | One PNG: the annotated screenshot, or the first image. Each thumbnail also has its own copy button. Does not mark the round as copied. |
 | **Export .zip** | nothing | Downloads `hitmark-<slug>-<stamp>.zip` with `notes.md`, `batch.json` and `attachments/`. It uses a store-only zip writer with no dependencies (`src/zip.js`). |
 
 If a companion target is chosen while the companion is down, the menu shows *"Companion offline · npm run serve"* and running it shows a toast: *"Companion not running at http://127.0.0.1:4999. Start it with: npm run serve"*.
@@ -144,18 +141,18 @@ window.__hitmark.registerTarget({
 });
 ```
 
-`ctx` gives you `batch` (the notes being copied; each has its pin `number`), `names` (attachment id → file name), `markdown(opts)`, `html(opts)`, `json(opts)`, `files()` (→ `[{ name, type, blob, att }]`), `getBlob(att)`, `clipboard.write(map)`, `companion.check()`, `companion.save({ pasteboard })`, `download(blob, name)`, `toPNG(blob)`, `pickImage()`, `slug` and `stamp`. For a built-in target, add a file next to `chat.js` and list it in `src/targets/index.js`.
+`ctx` gives you `batch` (the notes being copied; each has its pin `number`), `names` (attachment id → file name), `markdown(opts)`, `html(opts)`, `json(opts)`, `files()` (→ `[{ name, type, blob, att }]`), `getBlob(att)`, `clipboard.write(map)`, `companion.check()`, `companion.save({ pasteboard })`, `download(blob, name)`, `slug` and `stamp`. For a built-in target, add a file next to `chat.js` and list it in `src/targets/index.js`.
 
 ## Example: copied Markdown
 
-The exact `text/plain` from **Copy for chat** for `node scripts/repro-mark-round.mjs`: a replay of a real round on `demo/index.html` at 1920×963 (four text edits; an area over the Amount column; an area over the feature bullets with a dropped example icon), with the companion running on 4999. Attachment paths are absolute because the companion saved the round to the inbox. Headless Chromium can't capture a tab, so the script feeds the area captures from `page.screenshot()` of the same page through `setStreamProvider`. The e2e suite writes its own copy to `$TMPDIR/hitmark-test-home/test-output/copied-for-chat.md` on every run.
+The exact `text/plain` from **Copy for chat** for `node scripts/repro-mark-round.mjs`: a replay of a real round on the frozen demo at 1920×963 (two text edits, a point in `#plan`'s gap, an area over the Amount column, an area with only a dropped reference video, and a note with a PDF brief and a Markdown spec attached). The script starts its own companion on 4998; this run used `HITMARK_HOME=$TMPDIR/hm-repro-home`, which is why the absolute attachment paths point there. The e2e suite writes its own copy to `$TMPDIR/hitmark-test-home/test-output/copied-for-chat.md` on every run.
 
 ````markdown
 # UI feedback (hitmark)
 
-Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not. Open the attachments before editing: "capture" attachments show the annotated spot as it is now; "reference" attachments are examples of the desired result (not the current page). Text edits were typed live on the page: for each one, find the element by its selector and HTML snippet, then replace the exact "before" string with the "after" string in that element only (the same string can appear elsewhere on the page).
+Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not. Open the attachments before editing: they are references the user supplied (examples of the desired result, briefs or specs), not the current page. Text edits were typed live on the page: for each one, find the element by its selector and HTML snippet, then replace the exact "before" string with the "after" string in that element only (the same string can appear elsewhere on the page).
 
-- Page: `http://127.0.0.1:4999/demo/`
+- Page: `http://127.0.0.1:4998/demo/`
 - Route: `/demo/`
 - Title: Acme · Billing
 - Viewport: 1920×963 @1x, light scheme, scrolled to y=0
@@ -174,54 +171,16 @@ Apply each annotation below in the source code. Locate elements by selector, cla
 
 ```diff
 - Billing
-+ My Billing
++ Billing page
 ```
 
-Changed segment: "Billing" → "My Billing"
+Changed segment: "Billing" → "Billing page"
 
-In the source of the element above, replace the exact before string `Billing` with `My Billing`.
+In the source of the element above, replace the exact before string `Billing` with `Billing page`.
 
 Note: "Billing" appears 2 times on this page; change only the one matching the selector/snippet above. It is also in the document <title>.
 
-## 2. Text edit on span "Seats used"
-
-- Type: Text edit
-- Selector: `#plan > div.stats > div.stat:nth-of-type(3) > span`
-- Element: `<span>`
-- Computed style: color #6b7280 · background #ffffff (from `#plan`) · font -apple-system 13px/19.5px weight 400 · letter-spacing normal
-- Box: x=845 y=625 w=67 h=16 (CSS px, page coordinates)
-- HTML before the edit: `<span>Seats used</span>`
-- Parent: `#plan > div.stats > div.stat:nth-of-type(3)` (<div>)
-
-```diff
-- Seats used
-+ Seats taken
-```
-
-Changed segment: "Seats used" → "Seats taken"
-
-In the source of the element above, replace the exact before string `Seats used` with `Seats taken`.
-
-## 3. Text edit on b "182 GB"
-
-- Type: Text edit
-- Selector: `#plan > div.stats > div.stat:nth-of-type(2) > b`
-- Element: `<b>`
-- Computed style: color #111111 · background #ffffff (from `#plan`) · font -apple-system 20px/30px weight 700 · letter-spacing normal
-- Box: x=679 y=591 w=125 h=30 (CSS px, page coordinates)
-- HTML before the edit: `<b>182 GB</b>`
-- Parent: `#plan > div.stats > div.stat:nth-of-type(2)` (<div>)
-
-```diff
-- 182 GB
-+ 182 gB
-```
-
-Changed segment: "182 GB" → "182 gB"
-
-In the source of the element above, replace the exact before string `182 GB` with `182 gB`.
-
-## 4. Text edit on p "Manage your plan, usage and invoices."
+## 2. Text edit on p "Manage your plan, usage and invoices."
 
 - Type: Text edit
 - Selector: `main > p.lede`
@@ -233,49 +192,107 @@ In the source of the element above, replace the exact before string `182 GB` wit
 
 ```diff
 - Manage your plan, usage and invoices.
-+ Manage your plan, usage and invoices. asdasd
++ Your plan, seats and invoices in one place.
 ```
 
-Changed segment: "Manage your plan, usage and invoices." → "Manage your plan, usage and invoices. asdasd"
+Changed segment: "Manage your plan, usage and invoices." → "Your plan, seats and invoices in one place."
 
-In the source of the element above, replace the exact before string `Manage your plan, usage and invoices.` with `Manage your plan, usage and invoices. asdasd`.
+In the source of the element above, replace the exact before string `Manage your plan, usage and invoices.` with `Your plan, seats and invoices in one place.`.
 
-## 5. Area over 4 elements (partial overlap) inside #usage
+## 3. Point on section (background), near li "Email support within 24h"
 
-**Note:** Make it so it shows amounts and show all the usage with an all
+**Note:** Add payment methods here
+
+- Type: Point
+- Where: page (510, 493) · viewport (510, 493)
+- Under the pointer:
+  - Selector: `#plan`
+  - Element: `<section id="plan" class="card plan-card">`
+  - Text (container, truncated): "Pro plan Current $20 / month per seat Everything in Hobby,…"
+  - Computed style: color #111111 · background #ffffff · font -apple-system 15px/22.5px weight 400 · letter-spacing normal
+  - Box: x=472 y=201 w=538 h=483 (CSS px, page coordinates)
+- Nearest element (8px away):
+  - Selector: `#plan > ul.features > li:nth-of-type(4)`
+  - Element: `<li>`
+  - Text: "Email support within 24h"
+  - Computed style: color #111111 · background #ffffff (from `#plan`) · font -apple-system 14px/21px weight 400 · letter-spacing normal
+  - Box: x=497 y=464 w=488 h=21 (CSS px, page coordinates)
+- Insertion point: inside `#plan`, between `#plan > ul.features` (ends 8px above) and `#plan > div.actions` (starts 16px below). New content for this note goes there.
+
+## 4. Area over 4 elements (partial overlap) inside #usage
+
+**Note:** Needs a breakdown of the amount becuse this is the total
 
 - Type: Area
-- Where: page x=1286 y=318 w=78 h=165 · viewport x=1286 y=318
+- Where: page x=1274 y=317 w=87 h=164 · viewport x=1274 y=317
 - Inside: `#usage`
 - Fully contains no meaningful element; the box only overlaps parts of the elements below.
 - Overlaps (most specific elements under the box; repeated ones collapsed into one selector):
-  - `#usage > table > thead > tr > th:nth-of-type(3)` "Amount" · covers 56% of the width
-  - `#usage > table > tbody > tr > td:nth-child(3)` ×3 (every match on the page): "$140.00", "$140.00", "$120.00" · covers 56% of the width of each
+  - `#usage > table > thead > tr > th:nth-of-type(3)` "Amount" · covers 54% of the width
+  - `#usage > table > tbody > tr > td:nth-child(3)` ×3 (every match on the page): "$140.00", "$140.00", "$120.00" · covers 54% of the width of each
 - Nearest common container: `#usage > table` "Invoice Date Amount #1042 Nov 30 $140.00 #1031 …"
-- Attachments:
-  - `/Users/markmarkov/.hitmark/inbox/20261209-171739-acme-billing/attachments/05-a.png` (image/png, 110×197, area capture) — capture: shows the annotated spot
 
-## 6. Area over 4 elements (partial overlap) inside #plan
+## 5. Area covering 1 element inside #plan
 
-**Note:** Add icon inside
+**Note:** (none, see attachments)
 
 - Type: Area
-- Where: page x=489 y=368 w=31 h=127 · viewport x=489 y=368
+- Where: page x=823 y=561 w=176 h=113 · viewport x=823 y=561
 - Inside: `#plan`
-- Fully contains no meaningful element; the box only overlaps parts of the elements below.
-- Overlaps (most specific elements under the box; repeated ones collapsed into one selector):
-  - `#plan > ul.features > li` ×4 (every match on the page): "Unlimited projects", "10 team seats included", "Preview deployments", … · leading edge only: the first 23px of each (488px wide), where the ::before bullet / icon sits
-- Nearest common container: `#plan > ul.features` "Unlimited projects 10 team seats included Previ…"
+- Covers 1 element:
+  - `#plan > div.stats > div.stat:nth-of-type(3)` "7 Seats used"
+    - Computed style: color #111111 · background #ffffff (from `#plan`) · font -apple-system 15px/22.5px weight 400 · letter-spacing normal
 - Attachments:
-  - `/Users/markmarkov/.hitmark/inbox/20261209-171739-acme-billing/attachments/06-a.png` (image/png, 64×64, dropped) — reference: example of the desired result
-  - `/Users/markmarkov/.hitmark/inbox/20261209-171739-acme-billing/attachments/06-b.png` (image/png, 63×159, area capture) — capture: shows the annotated spot
+  - `/var/folders/_9/p53fdv7176vc017q452xqw_m0000gn/T/hm-repro-home/inbox/20261210-165045-acme-billing/attachments/05-a.mp4` (video/mp4, 1280×720, 6.0s, dropped) — reference: example of the desired result
 
-Saved batch: `/Users/markmarkov/.hitmark/inbox/20261209-171739-acme-billing/notes.md`
+## 6. Point on body (background)
+
+**Note:** Follow the brief and the copy spec for the billing page
+
+- Type: Point
+- Where: page (1500, 760) · viewport (1500, 760)
+- Under the pointer:
+  - Selector: `body`
+  - Element: `<body>`
+  - Text (container, truncated): "Acme Overview Projects Billing Settings MM Billing page You…"
+  - Computed style: color #111111 · background #fafafa · font -apple-system 15px/22.5px weight 400 · letter-spacing normal
+  - Box: x=0 y=0 w=1920 h=871 (CSS px, page coordinates)
+- Attachments:
+  - `/var/folders/_9/p53fdv7176vc017q452xqw_m0000gn/T/hm-repro-home/inbox/20261210-165045-acme-billing/attachments/06-a.pdf` (billing-brief.pdf, application/pdf, 100 KB, 2 pages, dropped) — reference: supporting file for this note (brief, spec or example), not the current page
+  - `/var/folders/_9/p53fdv7176vc017q452xqw_m0000gn/T/hm-repro-home/inbox/20261210-165045-acme-billing/attachments/06-b.md` (billing-copy-spec.md, text/markdown, 614 B, dropped) — reference: supporting file for this note (brief, spec or example), not the current page
+
+Contents of `/var/folders/_9/p53fdv7176vc017q452xqw_m0000gn/T/hm-repro-home/inbox/20261210-165045-acme-billing/attachments/06-b.md` (billing-copy-spec.md):
+
+```md
+# Billing page: copy spec (test file)
+
+Reference for the Acme Billing demo. Use as an attachment test.
+
+## Header
+- Title: **Billing** → keep
+- Lede: "Manage your plan, usage and invoices." → "Your plan, seats and invoices in one place."
+
+## Plan card
+| Field | Current | Wanted |
+|---|---|---|
+| Plan name | Pro plan | Pro plan (billed yearly) |
+| Stat label | Seats used | Seats taken |
+| Bandwidth | 182 GB | 182 GB of 1 TB |
+
+## Usage table
+- Right-align the **Amount** column.
+- Add a "View all invoices →" link under the table.
+
+- [ ] Copy approved
+- [ ] Icons for the feature list (green check, 16px)
+```
+
+Saved batch: `/var/folders/_9/p53fdv7176vc017q452xqw_m0000gn/T/hm-repro-home/inbox/20261210-165045-acme-billing/notes.md`
 ````
 
 ## Programmatic API
 
-`window.__hitmark` exposes `open()`, `close()`, `toggle()`, `destroy()`, `batch()`, `history()`, `getMarkdown()`, `getJSON()`, `copy(targetId, { scope: 'new' | 'all' })`, `round()`, `resolve(n)`, `completeRound()`, `checkTargets()`, `selectorFor(el)`, `targets()`, `registerTarget(t)`, `setStreamProvider(fn)` (swap the capture source; the tests use a canvas stream), `lastResult` and `ready` (a promise).
+`window.__hitmark` exposes `open()`, `close()`, `toggle()`, `destroy()`, `batch()`, `history()`, `getMarkdown()`, `getJSON()`, `copy(targetId, { scope: 'new' | 'all' })`, `round()`, `resolve(n)`, `completeRound()`, `checkTargets()`, `selectorFor(el)`, `targets()`, `registerTarget(t)`, `lastResult` and `ready` (a promise).
 
 ## Tests
 
@@ -294,9 +311,9 @@ npm run screenshots    # light/dark screenshots -> screenshots/
   - script-tag mount and open shadow root;
   - two point pins and an area rectangle, with exact coordinates asserted in the output;
   - Shift multi-select element pick;
-  - pasted and dropped images, a fake tab capture and a fake recording;
-  - IndexedDB contents (draft batch and 6 blobs, including the automatic area capture) and restore after a reload;
-  - targets 1, 2, 3 (macOS), 4 and 5, including `unzip -l` / `unzip -t` on the zip, path resolution in the inbox, and an independent JXA read-back of the pasteboard;
+  - pasted and dropped images (and the per-thumbnail image copy), no capture controls anywhere;
+  - IndexedDB contents (draft batch and 3 blobs) and restore after a reload;
+  - targets 1, 2, 3 (macOS) and 4, including `unzip -l` / `unzip -t` on the zip, path resolution in the inbox, and an independent JXA read-back of the pasteboard;
   - Copy for chat with the companion (absolute paths that exist) and offline (relative paths, the not-included line and toast hint);
   - Mark's first round: area over `#usage`, area over the footer links (parallel `footer > a:nth-of-type(n)` selectors), a point on the page background (container text, nearest element, computed style), and `querySelectorAll(selector).length === 1` for every selector;
   - the round lifecycle: pins persist after copy, new-since-copy and *Copy only new*, the changed flag after a DOM mutation, Detached, resolve + undo + R on a pin, Complete round with carry-over, and rounds across reloads;
@@ -304,7 +321,7 @@ npm run screenshots    # light/dark screenshots -> screenshots/
   - bookmarklet injection into a different localhost origin (CORS);
   - 403 for non-localhost origins.
 - `tests/textedit.spec.mjs`: Edit text: hover hint, click-to-edit and commit, before/after + diff in chat / paths / zip / JSON, re-edit updates one note, Esc cancel, click-outside commit, links/buttons never fire, keyboard path, shortcuts inert while typing, revert + undo, reload re-apply, source-fixed and re-render flags, input placeholder/value, mixed children, raw whitespace, long-text segments.
-- `tests/copyfix.spec.mjs`: Mark's two boxes at 1920×963 (Amount column → `td:nth-child(3)` ×3 with sample texts; bullets → `ul.features > li` ×4 with a leading-edge / bullet hint; nearest common container), automatic area capture (pins + outline in frame, no chrome) and the recorded *not attached* path, text-edit HTML snippet / parent / occurrence warning, snippet truncation, attachment roles + chip toggle + persistence.
+- `tests/copyfix.spec.mjs`: Mark's two boxes at 1920×963 (Amount column → `td:nth-child(3)` ×3 with sample texts; bullets → `ul.features > li` ×4 with a leading-edge / bullet hint; nearest common container), saving an area attaches nothing and never asks for a tab share, text-edit HTML snippet / parent / occurrence warning, snippet truncation, attachments as references (no role chip) and older builds' capture/recording attachments and batch screenshot rendering, copying and being freed on clear.
 - `tests/clearfixed.spec.mjs`: the fixed-items prompt after a source change (served as an edited copy of the demo): *2 fixed · 1 changed*, non-modal and neutral, Review with Resolve / Not fixed, Resolve all + Undo, Complete round with carry-over, the collapsed count, dismissal that holds across reloads until something new changes, archive never reverting a real fix, and the entry motion sampled per frame (no sideways travel, ≤6px rise, opacity only under reduced motion).
 - `scripts/record-clear-fixed.mjs`: records the end-to-end demo (real-time and frame-stepped 30 fps mp4, contact sheets) from a temporary copy of the demo whose source file is edited on disk between rounds.
 - `tests/migrate.spec.mjs`: the rename: real rounds, history, an attachment blob and toolbar settings written under the old `dial-notes` IndexedDB/localStorage names come back identical under hitmark, once (a note deleted afterwards stays deleted), the old database stays; `window.__dialNotes` and `/dial-notes.js` aliases; the real CLI with `HOME` in a temp dir copies `~/.dial-notes` → `~/.hitmark` (config `inboxDir` rewritten, old folder untouched, no second copy).
@@ -313,7 +330,6 @@ npm run screenshots    # light/dark screenshots -> screenshots/
 
 ## Known limitations
 
-- **Capture/Record** (and the automatic area capture) need Chromium's `getDisplayMedia` and a secure context (localhost counts). Each new capture session shows Chrome's "Share this tab?" prompt, so the first Area note you save may ask; if it is refused, later areas in that page session don't ask again and record *not attached*; the stream stays alive for 90s so captures in a row don't prompt again. The headless tests use a fake canvas stream, so the real prompt path has not been exercised. During a recording the toolbar stays visible, so it appears in full-tab clips.
 - **Copy for chat** HTML flavour: whether images show up depends on the paste target's rich-text support. Videos are referenced by name only, never inlined. Images over 8 MB are not inlined.
 - Change detection compares selector, visible text and size, not position (sticky and scroll-linked elements move without code changes). A style-only change that keeps the size (e.g. colour) is not flagged. HMR is detected through the DOM mutations it causes; there is no bundler hook.
 - **Copy files** is macOS-only and has only been verified headless through the companion. Pasting into specific chat apps was not tested.

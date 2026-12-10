@@ -9,52 +9,6 @@ export async function ready(page) {
   await page.evaluate(() => window.__hitmark.ready);
 }
 
-// Headless has no screen to share: feed the capture pipeline an animated canvas stream instead.
-export async function fakeCapture(page) {
-  await page.evaluate(() => {
-    window.__hitmark.setStreamProvider(async () => {
-      const c = document.createElement('canvas');
-      c.width = innerWidth;
-      c.height = innerHeight;
-      const g = c.getContext('2d');
-      let t = 0;
-      (function draw() {
-        g.fillStyle = `hsl(${(t * 3) % 360} 70% 60%)`;
-        g.fillRect(0, 0, c.width, c.height);
-        g.fillStyle = '#111';
-        g.font = '48px sans-serif';
-        g.fillText(`FAKE TAB FRAME ${t++}`, 40, 120);
-        requestAnimationFrame(draw);
-      })();
-      return c.captureStream(30);
-    });
-  });
-}
-
-// Record what the overlay shows while a capture/recording is in progress (the frame the tab
-// share sees): visible pins, area/element marks, and whether any of our chrome leaks in.
-export async function watchCapture(page) {
-  await page.evaluate(() => {
-    const root = document.querySelector('hitmark-overlay').shadowRoot.querySelector('.root');
-    const vis = (el) => !!el && getComputedStyle(el).visibility === 'visible';
-    const all = (sel) => [...root.querySelectorAll(sel)];
-    window.__capSnaps = [];
-    new MutationObserver(() => {
-      const mode = root.hasAttribute('data-capturing') ? 'capture' : root.hasAttribute('data-recording') ? 'record' : null;
-      if (!mode) return;
-      window.__capSnaps.push({
-        mode,
-        pins: all('.pins .pin').filter(vis).length,
-        marks: all('.marks .outline').filter(vis).length,
-        toolbar: vis(root.querySelector('.toolbar')),
-        pop: vis(root.querySelector('.pop')),
-        panel: all('.panel').some(vis),
-      });
-    }).observe(root, { attributes: true, attributeFilter: ['data-capturing', 'data-recording'] });
-  });
-}
-export const captureSnaps = (page) => page.evaluate(() => window.__capSnaps.splice(0));
-
 // Build a PNG in the page and paste it into the open note (a real ClipboardEvent with files).
 export async function pasteImage(page, { w = 160, h = 100, name = 'pasted.png' } = {}) {
   await page.evaluate(
@@ -144,7 +98,7 @@ export async function idbSummary(page) {
           const db = req.result;
           const tx = db.transaction(['batches', 'blobs'], 'readonly');
           const out = {};
-          tx.objectStore('batches').getAll().onsuccess = (e) => (out.batches = e.target.result.map((b) => ({ id: b.id, status: b.status, n: b.annotations.length, atts: b.annotations.reduce((s, a) => s + a.attachments.length, 0), screenshot: !!b.screenshot })));
+          tx.objectStore('batches').getAll().onsuccess = (e) => (out.batches = e.target.result.map((b) => ({ id: b.id, status: b.status, n: b.annotations.length, atts: b.annotations.reduce((s, a) => s + a.attachments.length, 0) })));
           tx.objectStore('blobs').getAllKeys().onsuccess = async (e) => (out.blobKeys = e.target.result);
           tx.objectStore('blobs').getAll().onsuccess = (e) => (out.blobs = e.target.result.map((b) => ({ type: b.type, size: b.size })));
           tx.oncomplete = () => resolve(out);

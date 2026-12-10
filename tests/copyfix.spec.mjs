@@ -1,7 +1,7 @@
 // Copy output as the LLM reads it: areas that only partly overlap elements, ambiguous text edits,
-// attachment roles. Reproduces the boxes from Mark's real paste on the demo at 1920×963.
+// attachments (all references; old capture attachments still copy). Reproduces the boxes from Mark's real paste on the demo at 1920×963.
 import { test, expect } from '@playwright/test';
-import { ui, ready, writeNote, save, fakeCapture, watchCapture, captureSnaps, dropImage, pasteImage, waitThumbs, clipboard } from './helpers.mjs';
+import { ui, ready, writeNote, save, dropImage, pasteImage, waitThumbs, clipboard } from './helpers.mjs';
 
 const ORIGIN = 'http://127.0.0.1:4997';
 const log = (...a) => console.log('   ', ...a);
@@ -90,38 +90,26 @@ test('area over list bullets: li pattern with first text and a leading-edge / bu
   await context.close();
 });
 
-test('area notes get an automatic area capture (pin + outline in frame); when capture is impossible that is recorded', async ({ browser }) => {
-  await test.step('headless has no tab capture: recorded as not attached, no error toast', async () => {
-    const { context, page } = await open(browser);
-    await markAreas(page);
-    await expect.poll(async () => (await anns(page)).map((a) => a.autoCapture?.status)).toEqual(['unsupported', 'unsupported']);
-    expect((await anns(page)).map((a) => a.attachments.length)).toEqual([0, 0]);
-    await expect(ui(page, '.toast[data-tone=error]')).toHaveCount(0);
-    const md = await page.evaluate(() => window.__hitmark.getMarkdown());
-    expect(md).toContain('Area capture: not attached (screen capture is not available in this browser');
-    await context.close();
+test('saving an area attaches nothing on its own and the copy never mentions capture', async ({ browser }) => {
+  const { context, page, errors } = await open(browser);
+  // If anything still asked for a tab share, this counts it.
+  await page.evaluate(() => {
+    window.__gdm = 0;
+    if (navigator.mediaDevices) navigator.mediaDevices.getDisplayMedia = async () => (window.__gdm++, Promise.reject(new DOMException('no', 'NotAllowedError')));
   });
-  await test.step('with capture available: a cropped PNG is attached to each area, with pins and the outline in the frame', async () => {
-    const { context, page } = await open(browser);
-    await fakeCapture(page);
-    await watchCapture(page);
-    await markAreas(page);
-    await expect.poll(async () => (await anns(page)).map((a) => a.autoCapture?.status)).toEqual(['ok', 'ok']);
-    const a = await anns(page);
-    for (const x of a) {
-      const cap = x.attachments.find((t) => t.source === 'capture');
-      expect(cap).toMatchObject({ type: 'image/png', role: 'capture', auto: true });
-      expect(cap.width).toBeLessThan(400);
-    }
-    const snaps = await captureSnaps(page);
-    log('capture frames:', JSON.stringify(snaps));
-    expect(snaps.length).toBeGreaterThanOrEqual(2);
-    for (const s of snaps) expect(s).toMatchObject({ mode: 'capture', toolbar: false, pop: false });
-    expect(snaps.every((s) => s.pins >= 1 && s.marks >= 1)).toBe(true);
-    const md = await page.evaluate(() => window.__hitmark.getMarkdown());
-    expect(md).toContain('area capture');
-    await context.close();
-  });
+  await markAreas(page, { dropRef: true });
+  await page.waitForTimeout(400);
+  const a = await anns(page);
+  expect(a.map((x) => x.attachments.map((t) => t.source))).toEqual([[], ['drop']]);
+  expect(a.every((x) => !('autoCapture' in x))).toBe(true);
+  expect(await page.evaluate(() => window.__gdm)).toBe(0);
+  await expect(ui(page, '.toast[data-tone=error]')).toHaveCount(0);
+  const md = await page.evaluate(() => window.__hitmark.getMarkdown());
+  log(md.split('## 2.')[1]);
+  expect(md).toContain('dropped) — reference: example of the desired result');
+  expect(md).not.toMatch(/captur|screenshot|recording/i);
+  expect(errors).toEqual([]);
+  await context.close();
 });
 
 // Edit text mode: click a word (it is selected), then type around it.
@@ -186,9 +174,8 @@ test('element snippets collapse children and truncate long markup to ~200 chars'
   await context.close();
 });
 
-test('attachment roles: pasted/dropped default to reference, captures to capture; chip toggle switches; copy says which is which', async ({ browser }) => {
+test('attachments are all references (no role chip); attachments stored as captures by older builds still render and copy', async ({ browser }) => {
   const { context, page, errors } = await open(browser, { viewport: { width: 1280, height: 800 } });
-  await fakeCapture(page);
   await page.keyboard.press('c');
   const b = await page.locator('[data-testid=upgrade]').boundingBox();
   await page.mouse.click(b.x + 20, b.y + 10);
@@ -197,41 +184,85 @@ test('attachment roles: pasted/dropped default to reference, captures to capture
   await waitThumbs(page, 1);
   await dropImage(page);
   await waitThumbs(page, 2);
-  await ui(page, '.pop .act').filter({ hasText: 'Capture' }).click();
-  await waitThumbs(page, 3);
-  const roles = () => page.evaluate(() => (window.__hitmark.instance.active?.ann || window.__hitmark.batch().annotations[0]).attachments.map((a) => [a.source, a.role]));
-  expect(await roles()).toEqual([['paste', 'reference'], ['drop', 'reference'], ['capture', 'capture']]);
-
-  await test.step('the chip shows the role and a click toggles it (keyboard reachable, labelled)', async () => {
-    const chip = ui(page, '.pop .thumbs .thumb').nth(1).locator('.role');
-    await expect(chip).toHaveText('Example');
-    await expect(chip).toHaveAttribute('aria-label', /Reference: an example of the desired result/);
-    await chip.click();
-    await expect(chip).toHaveText('Capture');
-    expect((await roles())[1]).toEqual(['drop', 'capture']);
-    await chip.focus();
-    await page.keyboard.press('Enter');
-    await expect(chip).toHaveText('Example');
-    expect((await roles())[1]).toEqual(['drop', 'reference']);
-    await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
-  });
+  await expect(ui(page, '.pop .thumb .role')).toHaveCount(0);
+  await expect(ui(page, '.pop .thumb .kind')).toHaveText(['PNG', 'JPEG']);
   await save(page);
   await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => window.__hitmark.batch().annotations[0].attachments.map((a) => [a.source, a.role]))).toEqual([['paste', undefined], ['drop', undefined]]);
+
+  // An older build's draft: an area capture (role 'capture', auto), a screen recording, a capture
+  // status on an area note, and a batch-level annotated screenshot.
+  await page.evaluate(() => window.__hitmark.instance.flush());
+  await page.evaluate(async () => {
+    const png = await new Promise((r) => {
+      const c = document.createElement('canvas');
+      c.width = 120;
+      c.height = 80;
+      c.getContext('2d').fillRect(0, 0, 120, 80);
+      c.toBlob(r, 'image/png');
+    });
+    const webm = new Blob([new Uint8Array(64)], { type: 'video/webm' });
+    const r = indexedDB.open('hitmark');
+    await new Promise((res) => (r.onsuccess = res));
+    const d = r.result;
+    const key = location.origin + location.pathname + location.search;
+    const batch = await new Promise((res) => (d.transaction('batches').objectStore('batches').get('draft:' + key).onsuccess = (e) => res(e.target.result)));
+    batch.annotations[0].attachments.push(
+      { id: 'oldcap', type: 'image/png', size: png.size, width: 120, height: 80, source: 'capture', role: 'capture', auto: true },
+      { id: 'oldclip', type: 'video/webm', size: webm.size, width: 120, height: 80, duration: 2.5, source: 'clip', role: 'capture' },
+    );
+    batch.annotations[0].autoCapture = { status: 'denied', reason: 'Capture cancelled' };
+    batch.screenshot = { id: 'oldshot', type: 'image/png', size: png.size, width: 120, height: 80, source: 'screenshot' };
+    const tx = d.transaction(['batches', 'blobs'], 'readwrite');
+    tx.objectStore('batches').put(batch);
+    tx.objectStore('blobs').put(png, 'oldcap');
+    tx.objectStore('blobs').put(webm, 'oldclip');
+    tx.objectStore('blobs').put(png, 'oldshot');
+    await new Promise((res) => (tx.oncomplete = res));
+  });
+  await page.reload();
+  await ready(page);
+
+  await test.step('the old attachments render as normal thumbnails, no chip, no capture wording', async () => {
+    await ui(page, '.pin').filter({ hasText: /^1$/ }).click();
+    await waitThumbs(page, 4);
+    await expect(ui(page, '.pop .thumb .role')).toHaveCount(0);
+    await expect.poll(() => ui(page, '.pop .thumb img').evaluateAll((els) => els.map((e) => e.naturalWidth > 0))).toEqual([true, true, true]);
+    await expect(ui(page, '.pop')).not.toContainText(/capture|screenshot/i);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('l');
+    await expect(ui(page, '.panel')).not.toContainText(/capture|screenshot/i);
+    await page.keyboard.press('Escape');
+  });
 
   const md = await page.evaluate(() => window.__hitmark.getMarkdown());
   log(md.split('## 1.')[1]);
   expect(md).toContain('pasted) — reference: example of the desired result');
   expect(md).toContain('dropped) — reference: example of the desired result');
-  expect(md).toContain('area capture) — capture: shows the annotated spot');
-  expect(md).toContain('"capture" attachments show the annotated spot as it is now; "reference" attachments are examples of the desired result');
-  expect(md).not.toContain('Attachments show what each note points at');
+  expect(md).toContain('`attachments/01-c.png` (image/png, 120×80, area capture) — reference: example of the desired result');
+  expect(md).toContain('`attachments/01-d.webm` (video/webm, 120×80, 2.5s, screen recording) — reference: example of the desired result');
+  expect(md).toContain('Open the attachments before editing: they are references the user supplied');
+  // 'area capture' as an old attachment's source label is the only mention left.
+  expect(md.replace(/area capture\)/g, '')).not.toMatch(/captur|screenshot/i);
   const json = JSON.parse(await page.evaluate(() => window.__hitmark.getJSON()));
-  expect(json.annotations[0].attachments.map((a) => a.role)).toEqual(['reference', 'reference', 'capture']);
-  // Persisted: the role survives a reload.
-  await page.evaluate(() => window.__hitmark.instance.flush());
-  await page.reload();
-  await ready(page);
-  expect(await page.evaluate(() => window.__hitmark.batch().annotations[0].attachments.map((a) => a.role))).toEqual(['reference', 'reference', 'capture']);
+  expect(json.annotations[0].attachments.map((a) => a.file)).toEqual(['attachments/01-a.png', 'attachments/01-b.jpg', 'attachments/01-c.png', 'attachments/01-d.webm']);
+  expect(json.annotations[0].attachments.some((a) => 'role' in a)).toBe(false);
+  expect('screenshot' in json).toBe(false);
+
+  await test.step('Copy for chat carries all four files; clearing the round frees the old blobs too', async () => {
+    await page.evaluate(() => (window.__hitmark.instance.companionUrl = 'http://127.0.0.1:9'));
+    await page.evaluate(() => window.__hitmark.copy('chat'));
+    const clip = await clipboard(page);
+    expect(clip['text/plain']).toContain('`attachments/01-d.webm`');
+    expect((clip['text/html'].match(/<img src="data:image\/(png|jpeg);base64,/g) || []).length).toBe(3);
+    await page.evaluate(() => window.__hitmark.instance.clearBatch());
+    await page.evaluate(() => window.__hitmark.instance.hideToast());
+    await expect.poll(() => page.evaluate(async () => {
+      const r = indexedDB.open('hitmark');
+      await new Promise((res) => (r.onsuccess = res));
+      return new Promise((res) => (r.result.transaction('blobs').objectStore('blobs').getAllKeys().onsuccess = (e) => res(e.target.result.length)));
+    })).toBe(0);
+  });
   expect(errors).toEqual([]);
   await context.close();
 });
