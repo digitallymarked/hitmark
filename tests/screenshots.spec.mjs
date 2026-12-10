@@ -3,6 +3,10 @@ import { test, expect } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center } from './helpers.mjs';
 
+// Full Chromium, not the headless shell: the shell draws page text behind backdrop-filter partly
+// unblurred, so glass surfaces would look wrong in the images (design spec, chrome-tokens-spec.md).
+test.use({ channel: 'chromium' });
+
 const SHOTS = new URL('../screenshots/', import.meta.url).pathname;
 mkdirSync(SHOTS, { recursive: true });
 

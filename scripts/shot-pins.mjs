@@ -14,7 +14,7 @@ const suffix = process.argv[2] ? `-${process.argv[2]}` : '';
 const FIX = await startFixtureCompanion(4996, { HITMARK_HOME: mkdtempSync(join(tmpdir(), 'hm-pins-')) });
 process.on('exit', () => FIX.stop());
 const DARK = readFileSync(new URL('../tests/fixtures/dark/index.html', import.meta.url), 'utf8');
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: 'chromium' }); // full Chromium: correct backdrop-filter
 const ui = (page, sel) => page.locator(`hitmark-overlay ${sel}`);
 
 async function note(page, x, y, text) {

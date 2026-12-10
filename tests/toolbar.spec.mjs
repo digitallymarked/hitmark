@@ -243,8 +243,8 @@ test('drag + snap: collapsed circle and open pill snap to corners; hit area is t
   await settle(page);
   g = await geo(page);
   expect(g.collapsed).toBe(false);
-  expect(Math.round(g.shell.l)).toBe(16);
-  expect(g.shell.r).toBeGreaterThan(300);
+  // poll: same as above, the expand spring can lag the fixed settle under full-suite load
+  await expect.poll(async () => ((g = await geo(page)), [Math.round(g.shell.l), g.shell.r > 300]), { timeout: 3000 }).toEqual([16, true]);
   // The open pill's gaps between controls still belong to the toolbar.
   expect(await host(g.shell.r - 4, g.shell.t + 22)).toBe('hitmark-overlay');
 
@@ -258,8 +258,7 @@ test('drag + snap: collapsed circle and open pill snap to corners; hit area is t
   g = await geo(page);
   expect(g.side).toBe('r');
   expect(await page.evaluate(() => window.__hitmark.instance.ui.corner)).toBe('br');
-  expect(Math.round(1280 - g.shell.r)).toBe(16);
-  expect(Math.round(800 - g.shell.b)).toBe(16);
+  await expect.poll(async () => ((g = await geo(page)), [Math.round(1280 - g.shell.r), Math.round(800 - g.shell.b)]), { timeout: 3000 }).toEqual([16, 16]);
   // The glyph moved to the corner end, the collapse button to the interior end (DOM order too).
   const order = await page.evaluate(() => {
     const i = window.__hitmark.instance;

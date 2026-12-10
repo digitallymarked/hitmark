@@ -113,7 +113,7 @@ test.describe('live re-detection', () => {
     const shell = sampleBg(page, '.tbar-shell', 900);
     const button = sampleBg(page, '.panel-foot .btn.primary', 900); // .btn transitions background-color
     await page.evaluate(() => document.documentElement.classList.add('dark'));
-    expect(await shell).toEqual(['rgba(24, 24, 24, 0.94)', 'rgba(255, 255, 255, 0.96)']);
+    expect(await shell).toEqual(['rgba(23, 23, 23, 0.72)', 'rgba(255, 255, 255, 0.8)']); // toolbar glass (--bg-bar)
     expect(await button).toEqual(['rgb(237, 237, 237)', 'rgb(23, 23, 23)']);
     expect(await chrome(page)).toBe('light');
     await page.evaluate(() => document.documentElement.classList.remove('dark'));
@@ -127,7 +127,7 @@ test.describe('live re-detection', () => {
     await open(page, '/t-live2/', LIVE);
     const samples = sampleBg(page, '.tbar-shell', 1000);
     await page.evaluate(() => (document.body.style.backgroundColor = '#0d0d0d'));
-    expect(await samples).toEqual(['rgba(24, 24, 24, 0.94)', 'rgba(255, 255, 255, 0.96)']);
+    expect(await samples).toEqual(['rgba(23, 23, 23, 0.72)', 'rgba(255, 255, 255, 0.8)']); // toolbar glass (--bg-bar)
     await ctx.close();
   });
 

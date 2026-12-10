@@ -21,53 +21,63 @@ const SPRING_POP =
 // Chrome tokens: the tool's own surfaces. Interactive chrome is neutral (Geist-like grayscale);
 // red is reserved for annotations.
 const CHROME_LIGHT = /* css */ `
-  /* Near-opaque: the chrome now always sits on a page of the opposite tone, so a see-through surface
-     reads muddy grey and drags --fg3 below 3:1 (0.86 over black: 2.37:1; 0.96: 2.97:1). */
-  --bg: rgba(255, 255, 255, 0.96);
+  /* Spec: chrome-tokens-spec.md (product designer). Light chrome, normally over a dark page. */
+  --bg: rgba(255, 255, 255, 0.9);          /* panels, popover, menu, toast, confirm, fixp */
+  --bg-bar: rgba(255, 255, 255, 0.8);      /* toolbar shell: icons only, glassiest */
   --bg-solid: #ffffff;
-  --bg-raised: #ffffff;
+  --bg-raised: #ffffff;                    /* tooltip (solid), selected seg/tab, no-blur fallback */
+  /* Tone-pin the backdrop: black page -> #606060 before compositing, so 0.9 alpha lands at #efefef. */
+  --backdrop: blur(24px) saturate(1.8) contrast(0.5) brightness(1.5);
   --fg: #171717;
-  --fg2: #5c5c5c;
-  --fg3: #8f8f8f;
+  --fg2: #3d3d3d;                          /* >= 8.38:1 worst (row-hover over black) */
+  --fg3: #5c5c5c;                          /* >= 5.16:1 worst; placeholder too */
   --line: rgba(0, 0, 0, 0.08);
   --line2: rgba(0, 0, 0, 0.14);
   --row: rgba(0, 0, 0, 0.04);
-  --row-hover: rgba(0, 0, 0, 0.065);
-  --row-on: rgba(0, 0, 0, 0.1);
+  --row-hover: rgba(0, 0, 0, 0.055);
+  --row-on: rgba(0, 0, 0, 0.09);
   --primary: #171717;
   --primary-fg: #ffffff;
-  --pressed: rgba(0, 0, 0, 0.12);
-  --ghost: rgba(0, 0, 0, 0.12);
-  --ring-color: #737373; /* 4.74:1 on white offset, 3.78:1 next to the #171717 primary */
+  --pressed: rgba(0, 0, 0, 0.11);
+  --ghost: rgba(0, 0, 0, 0.11);
+  --ring-color: #737373;
   --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
-  --danger: #d93036;
-  --danger-soft: rgba(217, 48, 54, 0.08);
-  --hm-changed: #d97706; /* "changed, check it" in the list and review bar */
-  --shadow: 0 1px 1px rgba(0, 0, 0, 0.02), 0 4px 8px -4px rgba(0, 0, 0, 0.06), 0 16px 32px -8px rgba(0, 0, 0, 0.1);
+  --danger: #b9272c;                       /* 5.39:1 surface, 4.77:1 on danger-soft */
+  --danger-soft: rgba(185, 39, 44, 0.08);
+  --hm-changed: #d97706;
+  --surface-edge: rgba(0, 0, 0, 0.08);
+  --surface-rim: inset 0 1px 0 0 rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+  --shadow: 0 0 0 1px rgba(0, 0, 0, 0.2), 0 2px 4px -1px rgba(0, 0, 0, 0.2), 0 8px 16px -4px rgba(0, 0, 0, 0.3), 0 24px 48px -12px rgba(0, 0, 0, 0.45);
   color-scheme: light;
 `;
 const CHROME_DARK = /* css */ `
-  --bg: rgba(24, 24, 24, 0.94); /* 0.84 over white put --fg3 at 2.19:1; 0.94 gives 3.06:1 */
+  /* Dark chrome, normally over a light page. */
+  --bg: rgba(23, 23, 23, 0.84);
+  --bg-bar: rgba(23, 23, 23, 0.72);
   --bg-solid: #0a0a0a;
   --bg-raised: #1f1f1f;
+  /* Tone-pin the backdrop: white page -> #666 before compositing, so 0.84 alpha lands at #242424. */
+  --backdrop: blur(24px) saturate(1.8) brightness(0.4);
   --fg: #ededed;
-  --fg2: #a1a1a1;
-  --fg3: #707070;
+  --fg2: #c2c2c2;                          /* >= 7.09:1 worst (row-hover over white) */
+  --fg3: #a1a1a1;                          /* >= 4.89:1 worst; placeholder too */
   --line: rgba(255, 255, 255, 0.1);
   --line2: rgba(255, 255, 255, 0.16);
-  --row: rgba(255, 255, 255, 0.06);
-  --row-hover: rgba(255, 255, 255, 0.09);
-  --row-on: rgba(255, 255, 255, 0.14);
+  --row: rgba(255, 255, 255, 0.05);
+  --row-hover: rgba(255, 255, 255, 0.07);
+  --row-on: rgba(255, 255, 255, 0.11);
   --primary: #ededed;
   --primary-fg: #0a0a0a;
-  --pressed: rgba(255, 255, 255, 0.16);
-  --ghost: rgba(255, 255, 255, 0.16);
-  --ring-color: #8f8f8f; /* 6.12:1 on the #0a0a0a offset, 5.1:1 on raised surfaces */
+  --pressed: rgba(255, 255, 255, 0.14);
+  --ghost: rgba(255, 255, 255, 0.14);
+  --ring-color: #8f8f8f;
   --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
-  --danger: #ff6166;
-  --danger-soft: rgba(255, 97, 102, 0.12);
+  --danger: #ff6b6f;                       /* 5.63:1 surface, 4.72:1 on danger-soft */
+  --danger-soft: rgba(255, 107, 111, 0.12);
   --hm-changed: #f5a524;
-  --shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 4px 8px -4px rgba(0, 0, 0, 0.4), 0 16px 32px -8px rgba(0, 0, 0, 0.55);
+  --surface-edge: rgba(255, 255, 255, 0.1);
+  --surface-rim: inset 0 1px 0 0 rgba(255, 255, 255, 0.07);
+  --shadow: 0 0 0 1px rgba(0, 0, 0, 0.16), 0 2px 4px -1px rgba(0, 0, 0, 0.12), 0 8px 16px -4px rgba(0, 0, 0, 0.16), 0 24px 48px -12px rgba(0, 0, 0, 0.28);
   color-scheme: dark;
 `;
 // Page tokens: marks drawn on the page, chosen for contrast against the page itself.
@@ -180,14 +190,28 @@ kbd {
 /* ---------- Surfaces ---------- */
 .surface {
   background: var(--bg);
-  -webkit-backdrop-filter: blur(14px) saturate(1.6);
-  backdrop-filter: blur(14px) saturate(1.6);
-  border: 1px solid var(--line);
-  box-shadow: var(--shadow);
+  -webkit-backdrop-filter: var(--backdrop);
+  backdrop-filter: var(--backdrop);
+  border: 1px solid var(--surface-edge);
+  box-shadow: var(--surface-rim), var(--shadow);
   pointer-events: auto;
 }
+.tbar-shell.surface { background: var(--bg-bar); }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .surface { background: var(--bg-raised); }
+  .surface, .tbar-shell.surface { background: var(--bg-raised); }
+}
+/* Blur without the tone filter (brightness/contrast unsupported): contrast must not depend on the
+   filter, so fall back to the earlier near-opaque surfaces (0.96 light / 0.94 dark). */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (not ((backdrop-filter: brightness(0.4)) or (-webkit-backdrop-filter: brightness(0.4)))) {
+  .root { --bg: rgba(255, 255, 255, 0.96); --bg-bar: rgba(255, 255, 255, 0.96); }
+  .root[data-chrome="dark"] { --bg: rgba(24, 24, 24, 0.94); --bg-bar: rgba(24, 24, 24, 0.94); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .surface, .tbar-shell.surface { background: var(--bg-raised); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  .surface, .tbar-shell.surface { background: var(--bg-raised); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .root { --fg3: var(--fg2); }
 }
 /* Floating surfaces stay mounted; data-open toggles them so motion is interruptible.
    Position (translate) is never transitioned: it is set in the same frame the surface opens and on
@@ -240,8 +264,8 @@ kbd {
 /* Controls vanish at once on collapse (no transition), and are clip-revealed on expand. */
 .toolbar[data-collapsed] .tbar-tools { visibility: hidden; }
 .toolbar[data-instant] .tbar-shell, .toolbar[data-instant] .tbar-clip, .toolbar[data-instant] .tbar-ind { transition: none !important; }
-.toolbar[data-dragging] .tbar-shell { box-shadow: var(--shadow), 0 24px 48px -12px rgba(0,0,0,0.18); }
-.toolbar[data-collapsed]:has(.dot:focus-visible) .tbar-shell { box-shadow: var(--ring), var(--shadow); }
+.toolbar[data-dragging] .tbar-shell { box-shadow: var(--surface-rim), var(--shadow), 0 24px 48px -12px rgba(0,0,0,0.18); }
+.toolbar[data-collapsed]:has(.dot:focus-visible) .tbar-shell { box-shadow: var(--ring), var(--surface-rim), var(--shadow); }
 .toolbar[data-collapsed] .dot:focus-visible { box-shadow: none; }
 
 /* Ghost: the collapse button's hover circle, left behind while the pill springs shut. */
@@ -323,7 +347,7 @@ kbd {
   position: fixed; left: 0; top: 0; display: flex; align-items: center; gap: 6px;
   height: 26px; padding: 0 4px 0 8px; border-radius: 8px;
   background: var(--bg-raised); color: var(--fg); font-size: 12px; white-space: nowrap;
-  border: 1px solid var(--line); box-shadow: var(--shadow); pointer-events: none;
+  border: 1px solid var(--surface-edge); box-shadow: var(--surface-rim), var(--shadow); pointer-events: none;
   opacity: 0; transform: translate(var(--x), var(--y)); transition: opacity 100ms ease;
 }
 .tip:not(:has(kbd)) { padding-right: 8px; }
@@ -605,7 +629,8 @@ kbd {
 .irow { display: flex; align-items: flex-start; gap: 4px; }
 .irow > .item { flex: 1; min-width: 0; }
 .irow > .ib { margin-top: 6px; flex: none; }
-.irow[data-resolved] .item { opacity: 0.7; }
+.irow[data-resolved] .item { opacity: 1; } /* was .7: failed 4.5:1; the state shows in the --fg2 number and --fg3 badge */
+.irow[data-resolved] .item .meta .n { color: var(--fg2); }
 .irow[data-resolved] .num { background: var(--fg3); }
 .confirm { width: 320px; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
 .confirm b { font-size: 13px; line-height: 18px; font-weight: 600; }
