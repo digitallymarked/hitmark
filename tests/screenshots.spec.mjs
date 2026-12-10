@@ -1,6 +1,6 @@
 // Visual QA screenshots in light and dark. Output: screenshots/<scheme>-<surface>.png
 import { test, expect } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center } from './helpers.mjs';
 
 const SHOTS = new URL('../screenshots/', import.meta.url).pathname;
@@ -229,6 +229,53 @@ for (const scheme of ['light', 'dark']) {
     await page.evaluate(() => window.__hitmark.instance.hideToast());
     await settle();
     await shot('fixed-complete', corner);
+    await context.close();
+  });
+}
+
+// Inverse theme: dark chrome on the light demo, light chrome on the dark fixture (OS light in both,
+// so only the page decides). Output: screenshots/theme-inverse-<page>-<surface>.png
+const DARK_FIXTURE = readFileSync(new URL('./fixtures/dark/index.html', import.meta.url), 'utf8');
+for (const [tone, path] of [['light-page', '/demo/'], ['dark-page', '/fixture-dark/']]) {
+  test(`screenshots: theme inverse (${tone})`, async ({ browser }) => {
+    const context = await browser.newContext({ colorScheme: 'light', viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+    const page = await context.newPage();
+    if (path !== '/demo/') await page.route(`**${path}`, (r) => r.fulfill({ contentType: 'text/html', body: DARK_FIXTURE }));
+    await page.goto(path);
+    await ready(page);
+    const shot = (name, opts = {}) => page.screenshot({ path: `${SHOTS}theme-inverse-${tone}-${name}.png`, ...opts });
+    const settle = () => page.waitForTimeout(450);
+    const btn = await center(page, tone === 'light-page' ? '[data-testid=upgrade]' : '[data-testid=promote]');
+    const card = await page.locator(tone === 'light-page' ? '.stats' : '#deploys').boundingBox();
+    // Two notes: a point on the primary button and an area over a card.
+    await page.keyboard.press('c');
+    await page.mouse.click(btn.x - 30, btn.y - 4);
+    await writeNote(page, 'Make this the obvious primary action.');
+    await save(page);
+    await page.mouse.move(card.x - 8, card.y - 8);
+    await page.mouse.down();
+    await page.mouse.move(card.x + card.width + 8, card.y + card.height + 8, { steps: 8 });
+    await page.mouse.up();
+    await writeNote(page, 'More breathing room between rows.');
+    await save(page);
+    await page.keyboard.press('Escape');
+    // Toolbar open + popover on note 1.
+    await ui(page, '.pin').filter({ hasText: /^1$/ }).click();
+    await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
+    await page.mouse.move(1000, 120);
+    await settle();
+    await shot('popover');
+    await page.keyboard.press('Escape');
+    // Copy menu with the Theme switch.
+    await ui(page, '.send .more').click();
+    await settle();
+    await shot('menu', { clip: { x: 1280 - 420, y: 800 - 420, width: 420, height: 420 } });
+    await page.keyboard.press('Escape');
+    // Collapsed circle with the badge.
+    await page.keyboard.press('Alt+KeyD');
+    await page.mouse.move(640, 400);
+    await page.waitForTimeout(700);
+    await shot('collapsed', { clip: { x: 1280 - 120, y: 800 - 100, width: 120, height: 100 } });
     await context.close();
   });
 }

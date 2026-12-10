@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nightly · Deploys</title>
+  <!-- A dark page that does NOT follow prefers-color-scheme: hitmark must pick its light chrome here
+       whatever the OS says. No class/data-theme/color-scheme hints: only the painted background. -->
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f1115; color: #e6e8ec; }
+    .nav { display: flex; align-items: center; gap: 24px; height: 60px; padding: 0 32px; border-bottom: 1px solid #23262d; background: #15181e; }
+    .logo { font-weight: 700; letter-spacing: -0.02em; }
+    main { max-width: 1040px; margin: 0 auto; padding: 40px 32px 120px; }
+    h1 { font-size: 28px; letter-spacing: -0.02em; margin: 0 0 4px; }
+    .lede { color: #9aa1ad; margin: 0 0 32px; }
+    .grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 24px; align-items: start; }
+    .card { background: #171a21; border: 1px solid #262a33; border-radius: 14px; padding: 24px; }
+    .card h2 { margin: 0 0 8px; font-size: 18px; }
+    .row { display: flex; justify-content: space-between; padding: 10px 0; border-top: 1px solid #23262d; }
+    .ok { color: #4ade80; }
+    .fail { color: #f87171; }
+    .btn { font: inherit; font-size: 14px; font-weight: 600; padding: 10px 16px; border-radius: 10px; border: 1px solid #7c83ff; background: #5b61f0; color: #fff; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <nav class="nav"><span class="logo">Nightly</span><span>Deploys</span><span>Logs</span></nav>
+  <main>
+    <h1>Deploys</h1>
+    <p class="lede">The last five production deploys and their checks.</p>
+    <div class="grid">
+      <section class="card" id="deploys">
+        <h2>Recent</h2>
+        <div class="row"><span>#418 main · 2m ago</span><span class="ok">Ready</span></div>
+        <div class="row"><span>#417 main · 1h ago</span><span class="ok">Ready</span></div>
+        <div class="row"><span>#416 fix/nav · 3h ago</span><span class="fail">Failed</span></div>
+        <div class="row"><span>#415 main · 1d ago</span><span class="ok">Ready</span></div>
+      </section>
+      <section class="card" id="actions">
+        <h2>Promote</h2>
+        <p class="lede">Promote #418 to every region.</p>
+        <button class="btn" type="button" data-testid="promote">Promote to production</button>
+      </section>
+    </div>
+  </main>
+  <script src="/hitmark.js" defer></script>
+</body>
+</html>

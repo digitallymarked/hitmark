@@ -11,7 +11,7 @@ hitmark is a drop-in overlay for any localhost page or static HTML file. You dro
 
 - One self-contained file, `dist/hitmark.js` (~239 KB unminified, ~165 KB min, ~53 KB min+gzip). Zero runtime dependencies.
 - All UI lives in an open Shadow DOM with a `!important` `:host` reset. Host CSS can't get in and our CSS can't get out. The tests check both directions.
-- The look borrows DialKit's dense row panels and follows a Geist-like palette: hairlines, blur, 12–13px type and tabular numbers. The tool chrome is neutral grayscale (near-black primary in light, near-white in dark, gray focus rings with a 2px offset); red (`--hm-annotation*` tokens in `src/css.js`) is reserved for annotations: pins, area rectangles, page highlights. Light and dark follow `prefers-color-scheme`. Springs run 150–300ms and are dropped under `prefers-reduced-motion`.
+- The look borrows DialKit's dense row panels and follows a Geist-like palette: hairlines, blur, 12–13px type and tabular numbers. The tool chrome is neutral grayscale (near-black primary in light, near-white in dark, gray focus rings with a 2px offset); red (`--hm-annotation*` tokens in `src/css.js`) is reserved for annotations: pins, area rectangles, page highlights. The chrome takes the **inverse of the page's theme** (dark on light pages, light on dark pages; see [Theme](#theme)). Springs run 150–300ms and are dropped under `prefers-reduced-motion`.
 - The optional companion (`npm run serve`) is a zero-dependency Node server on port **4999**. It serves the script for the bookmarklet and handles the two targets that need the filesystem or the macOS pasteboard.
 
 ## Install / run
@@ -112,6 +112,20 @@ Pins re-anchor to the element under them, so they follow scroll, resize and layo
 | Grip + arrow keys | Move the toolbar between corners. You can also drag it (grip or the hitmark glyph); it snaps to the nearest corner. |
 
 Single-letter shortcuts only work while the toolbar is expanded and focus isn't in a text field.
+
+### Theme
+
+hitmark's chrome (toolbar, collapsed circle, popovers, menus, list panel, toasts, tooltips, the clear-fixed prompt, focus rings) is the **inverse of the host page's theme**, so it never blends into the page. Marks drawn on the page (pins, area and selection outlines, hover outlines, text-edit markers, the selector chip) use the **page's** own theme so they contrast with the page; outlines stay at ≥3:1 against light and dark pages (measured in `tests/theme.spec.mjs`). Annotation red stays red. The OS setting (`prefers-color-scheme`) only matters when the page itself follows it.
+
+Detection order (`src/theme.js`):
+
+1. **Painted background.** `body`'s computed `background-color` composited over `html`'s over the canvas default (dark when html's `color-scheme` is only `dark`, or `light dark` on a dark OS; else white). If body or html paints anything and the result is clearly light or dark (relative luminance ≥ 0.6 or < 0.4), that decides.
+2. **Explicit signals**, only when nothing is painted or the background is a mid-grey (0.4–0.6); first match wins: class `dark` / `light` on html, then body; `data-theme`, `data-mode`, `data-bs-theme`, `data-color-mode`, `data-color-scheme` on html, then body; html's computed `color-scheme` naming one scheme; `<meta name="color-scheme">` naming one scheme.
+3. **Fallback:** the composite's luminance, < 0.5 = dark.
+
+It re-checks live: a MutationObserver on html/body `class`, `style` and `data-*` (and `<head>` children), a `prefers-color-scheme` change listener, and `visibilitychange`/`pageshow`. Checks are debounced (80 ms, confirmed again at 420 ms so a page's background transition settles) and the switch is instant (transitions are off for the swap frame), so there is no flicker or crossfade.
+
+**Override:** *Theme: Auto (inverse) · Light · Dark* at the bottom of the Copy menu (▾ next to Copy), stored in `localStorage` (`hitmark:v2:ui`). Auto is the default. The override changes only the chrome; marks on the page always follow the page.
 
 ## Copy targets
 
@@ -330,6 +344,7 @@ npm run screenshots    # light/dark screenshots -> screenshots/
 - `tests/clearfixed.spec.mjs`: the fixed-items prompt after a source change (served as an edited copy of the demo): *2 fixed · 1 changed*, non-modal and neutral, Review with Resolve / Not fixed, Resolve all + Undo, Complete round with carry-over, the collapsed count, dismissal that holds across reloads until something new changes, archive never reverting a real fix, and the entry motion sampled per frame (no sideways travel, ≤6px rise, opacity only under reduced motion).
 - `scripts/record-clear-fixed.mjs`: records the end-to-end demo (real-time and frame-stepped 30 fps mp4, contact sheets) from a temporary copy of the demo whose source file is edited on disk between rounds.
 - `tests/migrate.spec.mjs`: the rename: real rounds, history, an attachment blob and toolbar settings written under the old `dial-notes` IndexedDB/localStorage names come back identical under hitmark, once (a note deleted afterwards stays deleted), the old database stays; `window.__dialNotes` and `/dial-notes.js` aliases; the real CLI with `HOME` in a temp dir copies `~/.dial-notes` → `~/.hitmark` (config `inboxDir` rewritten, old folder untouched, no second copy).
+- `tests/theme.spec.mjs`: inverse theme: light demo → dark chrome, `tests/fixtures/dark/` → light chrome, transparent body over a dark html, explicit signals with nothing painted, a painted background beating a stale class (each under both OS settings); live flips on a class toggle and a transitioning background (one switch, no transition frames), the OS flip for a page that follows it, no flip from `prefers-color-scheme` alone, CSSOM edits picked up on `visibilitychange`; the Theme override (mouse, arrow keys, persistence); ≥3:1 for on-page marks against the page.
 - `tests/float.spec.mjs`: popover, list and menu never travel: sampled every frame, the first painted frame is already at the final position (new pin, far pin, pin A→B, scroll, after snapping, after collapse/expand).
 - The **Copy files** test writes to the real macOS pasteboard; the test restores your previous text clipboard afterwards.
 

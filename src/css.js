@@ -18,6 +18,98 @@ const SPRING_CLOSE =
 const SPRING_POP =
   'linear(0, 0.123, 0.373, 0.631, 0.838, 0.975, 1.048, 1.074, 1.071, 1.054, 1.034, 1.017, 1.005, 0.998, 0.995, 0.994, 0.995, 0.997, 0.998, 0.999, 1)';
 
+// Chrome tokens: the tool's own surfaces. Interactive chrome is neutral (Geist-like grayscale);
+// red is reserved for annotations.
+const CHROME_LIGHT = /* css */ `
+  /* Near-opaque: the chrome now always sits on a page of the opposite tone, so a see-through surface
+     reads muddy grey and drags --fg3 below 3:1 (0.86 over black: 2.37:1; 0.96: 2.97:1). */
+  --bg: rgba(255, 255, 255, 0.96);
+  --bg-solid: #ffffff;
+  --bg-raised: #ffffff;
+  --fg: #171717;
+  --fg2: #5c5c5c;
+  --fg3: #8f8f8f;
+  --line: rgba(0, 0, 0, 0.08);
+  --line2: rgba(0, 0, 0, 0.14);
+  --row: rgba(0, 0, 0, 0.04);
+  --row-hover: rgba(0, 0, 0, 0.065);
+  --row-on: rgba(0, 0, 0, 0.1);
+  --primary: #171717;
+  --primary-fg: #ffffff;
+  --pressed: rgba(0, 0, 0, 0.12);
+  --ghost: rgba(0, 0, 0, 0.12);
+  --ring-color: #737373; /* 4.74:1 on white offset, 3.78:1 next to the #171717 primary */
+  --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
+  --danger: #d93036;
+  --danger-soft: rgba(217, 48, 54, 0.08);
+  --hm-changed: #d97706; /* "changed, check it" in the list and review bar */
+  --shadow: 0 1px 1px rgba(0, 0, 0, 0.02), 0 4px 8px -4px rgba(0, 0, 0, 0.06), 0 16px 32px -8px rgba(0, 0, 0, 0.1);
+  color-scheme: light;
+`;
+const CHROME_DARK = /* css */ `
+  --bg: rgba(24, 24, 24, 0.94); /* 0.84 over white put --fg3 at 2.19:1; 0.94 gives 3.06:1 */
+  --bg-solid: #0a0a0a;
+  --bg-raised: #1f1f1f;
+  --fg: #ededed;
+  --fg2: #a1a1a1;
+  --fg3: #707070;
+  --line: rgba(255, 255, 255, 0.1);
+  --line2: rgba(255, 255, 255, 0.16);
+  --row: rgba(255, 255, 255, 0.06);
+  --row-hover: rgba(255, 255, 255, 0.09);
+  --row-on: rgba(255, 255, 255, 0.14);
+  --primary: #ededed;
+  --primary-fg: #0a0a0a;
+  --pressed: rgba(255, 255, 255, 0.16);
+  --ghost: rgba(255, 255, 255, 0.16);
+  --ring-color: #8f8f8f; /* 6.12:1 on the #0a0a0a offset, 5.1:1 on raised surfaces */
+  --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
+  --danger: #ff6166;
+  --danger-soft: rgba(255, 97, 102, 0.12);
+  --hm-changed: #f5a524;
+  --shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 4px 8px -4px rgba(0, 0, 0, 0.4), 0 16px 32px -8px rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
+`;
+// Page tokens: marks drawn on the page, chosen for contrast against the page itself.
+// --hm-annotation is the stroke (>=3:1 against the page); --page-halo separates pins from the page;
+// --page-ring is a focused/active pin's ring.
+const PAGE_LIGHT = /* css */ `
+  --hm-annotation: #e5484d;
+  --hm-annotation-hover: #c62a2f;
+  --hm-annotation-soft: rgba(229, 72, 77, 0.1);
+  --hm-annotation-faint: rgba(229, 72, 77, 0.05);
+  --hm-annotation-copied-bg: #f9dedf; /* quiet copied pin */
+  --hm-annotation-copied-fg: #b42318; /* 5.18:1 on the copied bg */
+  --hm-changed-page: #d97706;
+  --hl-content: rgba(229, 72, 77, 0.14);
+  --hl-line: rgba(229, 72, 77, 0.9);
+  --edit-line: #737373; /* neutral: hovering/typing is not yet an annotation */
+  --edit-halo: rgba(115, 115, 115, 0.18);
+  --page-halo: #ffffff;
+  --page-ring: #737373;
+  --chip-bg: #171717;
+  --chip-fg: #ffffff;
+  --chip-fg2: #a1a1a1;
+`;
+const PAGE_DARK = /* css */ `
+  --hm-annotation: #ff6166;
+  --hm-annotation-hover: #e5484d;
+  --hm-annotation-soft: rgba(255, 97, 102, 0.14);
+  --hm-annotation-faint: rgba(255, 97, 102, 0.06);
+  --hm-annotation-copied-bg: #3b1b1c;
+  --hm-annotation-copied-fg: #ff8589; /* 6.6:1 */
+  --hm-changed-page: #f5a524;
+  --hl-content: rgba(255, 97, 102, 0.16);
+  --hl-line: rgba(255, 97, 102, 0.9);
+  --edit-line: #a1a1a1;
+  --edit-halo: rgba(161, 161, 161, 0.22);
+  --page-halo: #0a0a0a;
+  --page-ring: #8f8f8f;
+  --chip-bg: #ededed;
+  --chip-fg: #0a0a0a;
+  --chip-fg2: #5c5c5c;
+`;
+
 export const css = /* css */ `
 :host {
   all: initial !important;
@@ -38,95 +130,32 @@ export const css = /* css */ `
   --spring-open: ${SPRING_OPEN};
   --spring-close: ${SPRING_CLOSE};
   --spring-pop: ${SPRING_POP};
-  --ghost: rgba(0, 0, 0, 0.12);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
-  --bg: rgba(255, 255, 255, 0.86);
-  --bg-solid: #ffffff;
-  --bg-raised: #ffffff;
-  --fg: #171717;
-  --fg2: #5c5c5c;
-  --fg3: #8f8f8f;
-  --line: rgba(0, 0, 0, 0.08);
-  --line2: rgba(0, 0, 0, 0.14);
-  --row: rgba(0, 0, 0, 0.04);
-  --row-hover: rgba(0, 0, 0, 0.065);
-  --row-on: rgba(0, 0, 0, 0.1);
-  /* Interactive chrome is neutral (Geist-like grayscale); red is reserved for annotations. */
-  --primary: #171717;
-  --primary-fg: #ffffff;
-  --pressed: rgba(0, 0, 0, 0.12);
-  --ring-color: #737373; /* 4.74:1 on white offset, 3.78:1 next to the #171717 primary */
-  --danger: #d93036;
-  --danger-soft: rgba(217, 48, 54, 0.08);
-  --chip-bg: #171717;
-  --chip-fg: #ffffff;
-  --chip-fg2: #a1a1a1;
-  --shadow: 0 1px 1px rgba(0, 0, 0, 0.02), 0 4px 8px -4px rgba(0, 0, 0, 0.06), 0 16px 32px -8px rgba(0, 0, 0, 0.1);
-  --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
   --hl-margin: rgba(246, 166, 35, 0.22);
   --hl-border: rgba(255, 214, 102, 0.4);
   --hl-padding: rgba(80, 180, 110, 0.22);
-  /* Annotation colour: pins, area rectangles, on-page selection/hover highlights.
-     The tool chrome (toolbar, buttons, focus, menus, toasts) stays neutral gray.
-     --hm-annotation is the stroke (>=3:1 on light and dark pages); --hm-annotation-fill carries
-     white pin numbers (white on #d93036 = 4.74:1; #e5484d would be 3.91:1 and fail AA). */
-  --hm-annotation: #e5484d;
+  /* Annotation red on the chrome (badges): the filled red carries white digits in both themes
+     (white on #d93036 = 4.74:1; #e5484d would be 3.91:1 and fail AA). */
   --hm-annotation-fill: #d93036;
-  --hm-annotation-hover: #c62a2f;
   --hm-annotation-fg: #ffffff;
-  --hm-annotation-soft: rgba(229, 72, 77, 0.1);
-  --hm-annotation-faint: rgba(229, 72, 77, 0.05);
-  --hm-annotation-copied-bg: #f9dedf; /* quiet copied pin */
-  --hm-annotation-copied-fg: #b42318; /* 5.18:1 on the copied bg */
-  --hm-changed: #d97706; /* "changed, check it" dot */
-  --hl-content: rgba(229, 72, 77, 0.14);
-  --hl-line: rgba(229, 72, 77, 0.9);
-  --edit-line: #737373; /* neutral: hovering/typing is chrome, not yet an annotation */
-  --edit-halo: rgba(115, 115, 115, 0.18);
-  color-scheme: light;
+${CHROME_LIGHT}
+${PAGE_LIGHT}
 }
 
-@media (prefers-color-scheme: dark) {
-  :host {
-    --bg: rgba(24, 24, 24, 0.84);
-    --bg-solid: #0a0a0a;
-    --bg-raised: #1f1f1f;
-    --fg: #ededed;
-    --fg2: #a1a1a1;
-    --fg3: #707070;
-    --line: rgba(255, 255, 255, 0.1);
-    --line2: rgba(255, 255, 255, 0.16);
-    --row: rgba(255, 255, 255, 0.06);
-    --row-hover: rgba(255, 255, 255, 0.09);
-    --row-on: rgba(255, 255, 255, 0.14);
-    --primary: #ededed;
-    --primary-fg: #0a0a0a;
-    --pressed: rgba(255, 255, 255, 0.16);
-    --ring-color: #8f8f8f; /* 6.12:1 on the #0a0a0a offset, 5.1:1 on raised surfaces */
-    --danger: #ff6166;
-    --danger-soft: rgba(255, 97, 102, 0.12);
-    --ghost: rgba(255, 255, 255, 0.16);
-    --chip-bg: #ededed;
-    --chip-fg: #0a0a0a;
-    --chip-fg2: #5c5c5c;
-    --shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 4px 8px -4px rgba(0, 0, 0, 0.4), 0 16px 32px -8px rgba(0, 0, 0, 0.55);
-    --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
-    --hm-annotation: #ff6166;
-    --hm-annotation-fill: #d93036;
-    --hm-annotation-hover: #e5484d;
-    --hm-annotation-soft: rgba(255, 97, 102, 0.14);
-    --hm-annotation-faint: rgba(255, 97, 102, 0.06);
-    --hm-annotation-copied-bg: #3b1b1c;
-    --hm-annotation-copied-fg: #ff8589; /* 6.6:1 */
-    --hm-changed: #f5a524;
-    --hl-content: rgba(255, 97, 102, 0.16);
-    --hl-line: rgba(255, 97, 102, 0.9);
-    --edit-line: #a1a1a1;
-    --edit-halo: rgba(161, 161, 161, 0.22);
-    color-scheme: dark;
-  }
+/* Two independent themes (src/theme.js sets both on .root):
+   data-chrome: the tool's own surfaces (toolbar, collapsed circle, popovers, menus, list, toasts,
+     tooltips, the clear-fixed prompt, focus rings). Inverse of the page, or the user's override.
+   data-page: marks drawn ON the page (pins, area/selection/hover outlines, edit markers, the
+     selector chip). Always the page's own theme, so they contrast with the page, not the chrome. */
+.root[data-chrome="dark"] {
+${CHROME_DARK}
 }
+.root[data-page="dark"] {
+${PAGE_DARK}
+}
+/* A theme switch is instant: no colour transitions (style is flushed before this is removed). */
+.root[data-theme-switch], .root[data-theme-switch] *, .root[data-theme-switch] *::before, .root[data-theme-switch] *::after { transition: none !important; }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 .root {
@@ -348,7 +377,7 @@ kbd {
   display: grid; place-items: center; pointer-events: auto;
   background: var(--hm-annotation-fill); color: var(--hm-annotation-fg);
   font: 600 10px/1 var(--font); font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 0 1.5px var(--bg-solid), 0 2px 6px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 0 0 1.5px var(--page-halo), 0 2px 6px rgba(0, 0, 0, 0.22);
   /* Position with the individual translate property, never transform: the exit animates scale, and
      scale composes inside translate (about the pin's own centre). With transform: translate(), scale
      applied about the layout box at the viewport's top-left, so a leaving pin flew toward 0.6×(x, y). */
@@ -361,24 +390,24 @@ kbd {
 .pin[data-kind="point"] { border-radius: 999px 999px 999px 3px; }
 .pin[data-kind="point"]::after {
   content: ""; position: absolute; left: -11px; bottom: -11px; width: 6px; height: 6px; border-radius: 999px;
-  background: var(--hm-annotation-fill); box-shadow: 0 0 0 1.5px var(--bg-solid); pointer-events: none;
+  background: var(--hm-annotation-fill); box-shadow: 0 0 0 1.5px var(--page-halo); pointer-events: none;
 }
 /* Hover: see through the body to what is underneath; the number stays legible. */
 @media (hover: hover) and (pointer: fine) {
   .pin:hover:not([data-active]) { background: color-mix(in srgb, var(--hm-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
 }
 .pin > span { animation: pin-in 250ms var(--spring); display: block; }
-.pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color), 0 2px 6px rgba(0,0,0,0.22); }
+.pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 2px var(--page-halo), 0 0 0 4px var(--page-ring), 0 2px 6px rgba(0,0,0,0.22); }
 .pin[data-hidden] { display: none; }
 .pin { gap: 2px; grid-auto-flow: column; }
 .pin .pc { display: none; width: 9px; height: 9px; }
 .pin .pc svg { width: 9px; height: 9px; display: block; stroke-width: 3; }
 /* Copied in this round: quiet, dimmed red with a check. */
-.pin[data-copied] { background: var(--hm-annotation-copied-bg); color: var(--hm-annotation-copied-fg); box-shadow: 0 0 0 1.5px var(--bg-solid), inset 0 0 0 1px var(--hm-annotation), 0 1px 3px rgba(0, 0, 0, 0.12); }
+.pin[data-copied] { background: var(--hm-annotation-copied-bg); color: var(--hm-annotation-copied-fg); box-shadow: 0 0 0 1.5px var(--page-halo), inset 0 0 0 1px var(--hm-annotation), 0 1px 3px rgba(0, 0, 0, 0.12); }
 .pin[data-copied] .pc { display: block; }
 .pin[data-copied][data-kind="point"]::after { background: var(--hm-annotation); opacity: 0.7; }
 /* Target changed since it was noted/copied: small amber dot on the pin's top-right. */
-.pin .cd { display: none; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--hm-changed); box-shadow: 0 0 0 1.5px var(--bg-solid); }
+.pin .cd { display: none; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--hm-changed-page); box-shadow: 0 0 0 1.5px var(--page-halo); }
 .pin[data-changed] .cd { display: block; }
 /* Resolve / complete-round exits. */
 .pin, .outline[data-mark] { transition: box-shadow 120ms ease, background-color 120ms ease, opacity 180ms ease, scale 180ms var(--ease-out); }
@@ -541,6 +570,14 @@ kbd {
 .mi:focus-visible, .mi:hover { background: var(--row-hover); }
 .mi:focus-visible { box-shadow: inset 0 0 0 2px var(--ring-color); }
 .mi[disabled] { opacity: 0.45; }
+/* Theme override at the foot of the Copy menu: Auto (inverse of the page) · Light · Dark. */
+.theme-row { display: flex; align-items: center; gap: 8px; margin: 4px -4px 0; padding: 6px 6px 2px 12px; border-top: 1px solid var(--line); }
+.theme-l { flex: 1; font-size: 11px; line-height: 14px; color: var(--fg3); }
+.seg { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--row); }
+.seg button { height: 24px; padding: 0 8px; border-radius: 7px; font-size: 12px; color: var(--fg2); white-space: nowrap; transition: background-color 120ms ease, color 120ms ease; }
+@media (hover: hover) and (pointer: fine) { .seg button:hover { color: var(--fg); } }
+.seg button[aria-checked="true"] { background: var(--bg-raised); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,0.08), inset 0 0 0 1px var(--line); }
+.seg button:focus-visible { box-shadow: var(--ring); }
 
 /* Round state: tags in the list, section headings, confirm dialog. */
 .tag { display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border-radius: 5px; font-size: 10px; line-height: 16px; font-weight: 500; background: var(--row-on); color: var(--fg2); white-space: nowrap; }

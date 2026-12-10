@@ -5,6 +5,104 @@
   var SPRING_OPEN = "linear(0, 0.069, 0.216, 0.386, 0.547, 0.683, 0.792, 0.872, 0.928, 0.966, 0.989, 1.002, 1.009, 1.011, 1.011, 1.009, 1.008, 1.006, 1.004, 1.003, 1.002, 1)";
   var SPRING_CLOSE = "linear(0, 0.106, 0.31, 0.516, 0.686, 0.811, 0.896, 0.948, 0.979, 0.995, 1.002, 1.005, 1.005, 1.004, 1.003, 1.002, 1)";
   var SPRING_POP = "linear(0, 0.123, 0.373, 0.631, 0.838, 0.975, 1.048, 1.074, 1.071, 1.054, 1.034, 1.017, 1.005, 0.998, 0.995, 0.994, 0.995, 0.997, 0.998, 0.999, 1)";
+  var CHROME_LIGHT = (
+    /* css */
+    `
+  /* Near-opaque: the chrome now always sits on a page of the opposite tone, so a see-through surface
+     reads muddy grey and drags --fg3 below 3:1 (0.86 over black: 2.37:1; 0.96: 2.97:1). */
+  --bg: rgba(255, 255, 255, 0.96);
+  --bg-solid: #ffffff;
+  --bg-raised: #ffffff;
+  --fg: #171717;
+  --fg2: #5c5c5c;
+  --fg3: #8f8f8f;
+  --line: rgba(0, 0, 0, 0.08);
+  --line2: rgba(0, 0, 0, 0.14);
+  --row: rgba(0, 0, 0, 0.04);
+  --row-hover: rgba(0, 0, 0, 0.065);
+  --row-on: rgba(0, 0, 0, 0.1);
+  --primary: #171717;
+  --primary-fg: #ffffff;
+  --pressed: rgba(0, 0, 0, 0.12);
+  --ghost: rgba(0, 0, 0, 0.12);
+  --ring-color: #737373; /* 4.74:1 on white offset, 3.78:1 next to the #171717 primary */
+  --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
+  --danger: #d93036;
+  --danger-soft: rgba(217, 48, 54, 0.08);
+  --hm-changed: #d97706; /* "changed, check it" in the list and review bar */
+  --shadow: 0 1px 1px rgba(0, 0, 0, 0.02), 0 4px 8px -4px rgba(0, 0, 0, 0.06), 0 16px 32px -8px rgba(0, 0, 0, 0.1);
+  color-scheme: light;
+`
+  );
+  var CHROME_DARK = (
+    /* css */
+    `
+  --bg: rgba(24, 24, 24, 0.94); /* 0.84 over white put --fg3 at 2.19:1; 0.94 gives 3.06:1 */
+  --bg-solid: #0a0a0a;
+  --bg-raised: #1f1f1f;
+  --fg: #ededed;
+  --fg2: #a1a1a1;
+  --fg3: #707070;
+  --line: rgba(255, 255, 255, 0.1);
+  --line2: rgba(255, 255, 255, 0.16);
+  --row: rgba(255, 255, 255, 0.06);
+  --row-hover: rgba(255, 255, 255, 0.09);
+  --row-on: rgba(255, 255, 255, 0.14);
+  --primary: #ededed;
+  --primary-fg: #0a0a0a;
+  --pressed: rgba(255, 255, 255, 0.16);
+  --ghost: rgba(255, 255, 255, 0.16);
+  --ring-color: #8f8f8f; /* 6.12:1 on the #0a0a0a offset, 5.1:1 on raised surfaces */
+  --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
+  --danger: #ff6166;
+  --danger-soft: rgba(255, 97, 102, 0.12);
+  --hm-changed: #f5a524;
+  --shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 4px 8px -4px rgba(0, 0, 0, 0.4), 0 16px 32px -8px rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
+`
+  );
+  var PAGE_LIGHT = (
+    /* css */
+    `
+  --hm-annotation: #e5484d;
+  --hm-annotation-hover: #c62a2f;
+  --hm-annotation-soft: rgba(229, 72, 77, 0.1);
+  --hm-annotation-faint: rgba(229, 72, 77, 0.05);
+  --hm-annotation-copied-bg: #f9dedf; /* quiet copied pin */
+  --hm-annotation-copied-fg: #b42318; /* 5.18:1 on the copied bg */
+  --hm-changed-page: #d97706;
+  --hl-content: rgba(229, 72, 77, 0.14);
+  --hl-line: rgba(229, 72, 77, 0.9);
+  --edit-line: #737373; /* neutral: hovering/typing is not yet an annotation */
+  --edit-halo: rgba(115, 115, 115, 0.18);
+  --page-halo: #ffffff;
+  --page-ring: #737373;
+  --chip-bg: #171717;
+  --chip-fg: #ffffff;
+  --chip-fg2: #a1a1a1;
+`
+  );
+  var PAGE_DARK = (
+    /* css */
+    `
+  --hm-annotation: #ff6166;
+  --hm-annotation-hover: #e5484d;
+  --hm-annotation-soft: rgba(255, 97, 102, 0.14);
+  --hm-annotation-faint: rgba(255, 97, 102, 0.06);
+  --hm-annotation-copied-bg: #3b1b1c;
+  --hm-annotation-copied-fg: #ff8589; /* 6.6:1 */
+  --hm-changed-page: #f5a524;
+  --hl-content: rgba(255, 97, 102, 0.16);
+  --hl-line: rgba(255, 97, 102, 0.9);
+  --edit-line: #a1a1a1;
+  --edit-halo: rgba(161, 161, 161, 0.22);
+  --page-halo: #0a0a0a;
+  --page-ring: #8f8f8f;
+  --chip-bg: #ededed;
+  --chip-fg: #0a0a0a;
+  --chip-fg2: #5c5c5c;
+`
+  );
   var css = (
     /* css */
     `
@@ -27,95 +125,32 @@
   --spring-open: ${SPRING_OPEN};
   --spring-close: ${SPRING_CLOSE};
   --spring-pop: ${SPRING_POP};
-  --ghost: rgba(0, 0, 0, 0.12);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
-  --bg: rgba(255, 255, 255, 0.86);
-  --bg-solid: #ffffff;
-  --bg-raised: #ffffff;
-  --fg: #171717;
-  --fg2: #5c5c5c;
-  --fg3: #8f8f8f;
-  --line: rgba(0, 0, 0, 0.08);
-  --line2: rgba(0, 0, 0, 0.14);
-  --row: rgba(0, 0, 0, 0.04);
-  --row-hover: rgba(0, 0, 0, 0.065);
-  --row-on: rgba(0, 0, 0, 0.1);
-  /* Interactive chrome is neutral (Geist-like grayscale); red is reserved for annotations. */
-  --primary: #171717;
-  --primary-fg: #ffffff;
-  --pressed: rgba(0, 0, 0, 0.12);
-  --ring-color: #737373; /* 4.74:1 on white offset, 3.78:1 next to the #171717 primary */
-  --danger: #d93036;
-  --danger-soft: rgba(217, 48, 54, 0.08);
-  --chip-bg: #171717;
-  --chip-fg: #ffffff;
-  --chip-fg2: #a1a1a1;
-  --shadow: 0 1px 1px rgba(0, 0, 0, 0.02), 0 4px 8px -4px rgba(0, 0, 0, 0.06), 0 16px 32px -8px rgba(0, 0, 0, 0.1);
-  --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
   --hl-margin: rgba(246, 166, 35, 0.22);
   --hl-border: rgba(255, 214, 102, 0.4);
   --hl-padding: rgba(80, 180, 110, 0.22);
-  /* Annotation colour: pins, area rectangles, on-page selection/hover highlights.
-     The tool chrome (toolbar, buttons, focus, menus, toasts) stays neutral gray.
-     --hm-annotation is the stroke (>=3:1 on light and dark pages); --hm-annotation-fill carries
-     white pin numbers (white on #d93036 = 4.74:1; #e5484d would be 3.91:1 and fail AA). */
-  --hm-annotation: #e5484d;
+  /* Annotation red on the chrome (badges): the filled red carries white digits in both themes
+     (white on #d93036 = 4.74:1; #e5484d would be 3.91:1 and fail AA). */
   --hm-annotation-fill: #d93036;
-  --hm-annotation-hover: #c62a2f;
   --hm-annotation-fg: #ffffff;
-  --hm-annotation-soft: rgba(229, 72, 77, 0.1);
-  --hm-annotation-faint: rgba(229, 72, 77, 0.05);
-  --hm-annotation-copied-bg: #f9dedf; /* quiet copied pin */
-  --hm-annotation-copied-fg: #b42318; /* 5.18:1 on the copied bg */
-  --hm-changed: #d97706; /* "changed, check it" dot */
-  --hl-content: rgba(229, 72, 77, 0.14);
-  --hl-line: rgba(229, 72, 77, 0.9);
-  --edit-line: #737373; /* neutral: hovering/typing is chrome, not yet an annotation */
-  --edit-halo: rgba(115, 115, 115, 0.18);
-  color-scheme: light;
+${CHROME_LIGHT}
+${PAGE_LIGHT}
 }
 
-@media (prefers-color-scheme: dark) {
-  :host {
-    --bg: rgba(24, 24, 24, 0.84);
-    --bg-solid: #0a0a0a;
-    --bg-raised: #1f1f1f;
-    --fg: #ededed;
-    --fg2: #a1a1a1;
-    --fg3: #707070;
-    --line: rgba(255, 255, 255, 0.1);
-    --line2: rgba(255, 255, 255, 0.16);
-    --row: rgba(255, 255, 255, 0.06);
-    --row-hover: rgba(255, 255, 255, 0.09);
-    --row-on: rgba(255, 255, 255, 0.14);
-    --primary: #ededed;
-    --primary-fg: #0a0a0a;
-    --pressed: rgba(255, 255, 255, 0.16);
-    --ring-color: #8f8f8f; /* 6.12:1 on the #0a0a0a offset, 5.1:1 on raised surfaces */
-    --danger: #ff6166;
-    --danger-soft: rgba(255, 97, 102, 0.12);
-    --ghost: rgba(255, 255, 255, 0.16);
-    --chip-bg: #ededed;
-    --chip-fg: #0a0a0a;
-    --chip-fg2: #5c5c5c;
-    --shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 4px 8px -4px rgba(0, 0, 0, 0.4), 0 16px 32px -8px rgba(0, 0, 0, 0.55);
-    --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
-    --hm-annotation: #ff6166;
-    --hm-annotation-fill: #d93036;
-    --hm-annotation-hover: #e5484d;
-    --hm-annotation-soft: rgba(255, 97, 102, 0.14);
-    --hm-annotation-faint: rgba(255, 97, 102, 0.06);
-    --hm-annotation-copied-bg: #3b1b1c;
-    --hm-annotation-copied-fg: #ff8589; /* 6.6:1 */
-    --hm-changed: #f5a524;
-    --hl-content: rgba(255, 97, 102, 0.16);
-    --hl-line: rgba(255, 97, 102, 0.9);
-    --edit-line: #a1a1a1;
-    --edit-halo: rgba(161, 161, 161, 0.22);
-    color-scheme: dark;
-  }
+/* Two independent themes (src/theme.js sets both on .root):
+   data-chrome: the tool's own surfaces (toolbar, collapsed circle, popovers, menus, list, toasts,
+     tooltips, the clear-fixed prompt, focus rings). Inverse of the page, or the user's override.
+   data-page: marks drawn ON the page (pins, area/selection/hover outlines, edit markers, the
+     selector chip). Always the page's own theme, so they contrast with the page, not the chrome. */
+.root[data-chrome="dark"] {
+${CHROME_DARK}
 }
+.root[data-page="dark"] {
+${PAGE_DARK}
+}
+/* A theme switch is instant: no colour transitions (style is flushed before this is removed). */
+.root[data-theme-switch], .root[data-theme-switch] *, .root[data-theme-switch] *::before, .root[data-theme-switch] *::after { transition: none !important; }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 .root {
@@ -337,7 +372,7 @@ kbd {
   display: grid; place-items: center; pointer-events: auto;
   background: var(--hm-annotation-fill); color: var(--hm-annotation-fg);
   font: 600 10px/1 var(--font); font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 0 1.5px var(--bg-solid), 0 2px 6px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 0 0 1.5px var(--page-halo), 0 2px 6px rgba(0, 0, 0, 0.22);
   /* Position with the individual translate property, never transform: the exit animates scale, and
      scale composes inside translate (about the pin's own centre). With transform: translate(), scale
      applied about the layout box at the viewport's top-left, so a leaving pin flew toward 0.6\xD7(x, y). */
@@ -350,24 +385,24 @@ kbd {
 .pin[data-kind="point"] { border-radius: 999px 999px 999px 3px; }
 .pin[data-kind="point"]::after {
   content: ""; position: absolute; left: -11px; bottom: -11px; width: 6px; height: 6px; border-radius: 999px;
-  background: var(--hm-annotation-fill); box-shadow: 0 0 0 1.5px var(--bg-solid); pointer-events: none;
+  background: var(--hm-annotation-fill); box-shadow: 0 0 0 1.5px var(--page-halo); pointer-events: none;
 }
 /* Hover: see through the body to what is underneath; the number stays legible. */
 @media (hover: hover) and (pointer: fine) {
   .pin:hover:not([data-active]) { background: color-mix(in srgb, var(--hm-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
 }
 .pin > span { animation: pin-in 250ms var(--spring); display: block; }
-.pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color), 0 2px 6px rgba(0,0,0,0.22); }
+.pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 2px var(--page-halo), 0 0 0 4px var(--page-ring), 0 2px 6px rgba(0,0,0,0.22); }
 .pin[data-hidden] { display: none; }
 .pin { gap: 2px; grid-auto-flow: column; }
 .pin .pc { display: none; width: 9px; height: 9px; }
 .pin .pc svg { width: 9px; height: 9px; display: block; stroke-width: 3; }
 /* Copied in this round: quiet, dimmed red with a check. */
-.pin[data-copied] { background: var(--hm-annotation-copied-bg); color: var(--hm-annotation-copied-fg); box-shadow: 0 0 0 1.5px var(--bg-solid), inset 0 0 0 1px var(--hm-annotation), 0 1px 3px rgba(0, 0, 0, 0.12); }
+.pin[data-copied] { background: var(--hm-annotation-copied-bg); color: var(--hm-annotation-copied-fg); box-shadow: 0 0 0 1.5px var(--page-halo), inset 0 0 0 1px var(--hm-annotation), 0 1px 3px rgba(0, 0, 0, 0.12); }
 .pin[data-copied] .pc { display: block; }
 .pin[data-copied][data-kind="point"]::after { background: var(--hm-annotation); opacity: 0.7; }
 /* Target changed since it was noted/copied: small amber dot on the pin's top-right. */
-.pin .cd { display: none; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--hm-changed); box-shadow: 0 0 0 1.5px var(--bg-solid); }
+.pin .cd { display: none; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--hm-changed-page); box-shadow: 0 0 0 1.5px var(--page-halo); }
 .pin[data-changed] .cd { display: block; }
 /* Resolve / complete-round exits. */
 .pin, .outline[data-mark] { transition: box-shadow 120ms ease, background-color 120ms ease, opacity 180ms ease, scale 180ms var(--ease-out); }
@@ -530,6 +565,14 @@ kbd {
 .mi:focus-visible, .mi:hover { background: var(--row-hover); }
 .mi:focus-visible { box-shadow: inset 0 0 0 2px var(--ring-color); }
 .mi[disabled] { opacity: 0.45; }
+/* Theme override at the foot of the Copy menu: Auto (inverse of the page) \xB7 Light \xB7 Dark. */
+.theme-row { display: flex; align-items: center; gap: 8px; margin: 4px -4px 0; padding: 6px 6px 2px 12px; border-top: 1px solid var(--line); }
+.theme-l { flex: 1; font-size: 11px; line-height: 14px; color: var(--fg3); }
+.seg { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--row); }
+.seg button { height: 24px; padding: 0 8px; border-radius: 7px; font-size: 12px; color: var(--fg2); white-space: nowrap; transition: background-color 120ms ease, color 120ms ease; }
+@media (hover: hover) and (pointer: fine) { .seg button:hover { color: var(--fg); } }
+.seg button[aria-checked="true"] { background: var(--bg-raised); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,0.08), inset 0 0 0 1px var(--line); }
+.seg button:focus-visible { box-shadow: var(--ring); }
 
 /* Round state: tags in the list, section headings, confirm dialog. */
 .tag { display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border-radius: 5px; font-size: 10px; line-height: 16px; font-weight: 500; background: var(--row-on); color: var(--fg2); white-space: nowrap; }
@@ -1643,7 +1686,7 @@ kbd {
     for (const id of ids) s.delete(id);
   });
   function loadUI() {
-    const base = { corner: "br", collapsed: false, target: "chat" };
+    const base = { corner: "br", collapsed: false, target: "chat", theme: "auto" };
     try {
       const { capturePins, ...saved } = JSON.parse(legacyGet(localStorage, "ui") || "{}");
       return { ...base, ...saved };
@@ -1863,6 +1906,82 @@ kbd {
   // src/targets/index.js
   [chat_default, paths_default, files_default, zip_default].forEach(registerTarget);
 
+  // src/theme.js
+  var LIGHT_CANVAS = [255, 255, 255];
+  var DARK_CANVAS = [18, 18, 18];
+  var DATA_ATTRS = ["data-theme", "data-mode", "data-bs-theme", "data-color-mode", "data-color-scheme"];
+  var probe;
+  function parseColor2(css2) {
+    if (!css2 || css2 === "transparent") return null;
+    const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(css2);
+    if (m) {
+      const a = m[4] == null ? 1 : m[4].endsWith("%") ? parseFloat(m[4]) / 100 : +m[4];
+      return a > 0 ? [+m[1], +m[2], +m[3], a] : null;
+    }
+    try {
+      probe ||= Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+      probe.clearRect(0, 0, 1, 1);
+      probe.fillStyle = "rgba(0, 0, 0, 0)";
+      probe.fillStyle = css2;
+      probe.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data;
+      return a ? [r, g, b, a / 255] : null;
+    } catch {
+      return null;
+    }
+  }
+  function luminance([r, g, b]) {
+    const lin = (c) => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  }
+  var schemeWord = (s) => {
+    const v = String(s || "").toLowerCase();
+    const d = /\bdark\b/.test(v);
+    const l = /\blight\b/.test(v);
+    return d && !l ? "dark" : l && !d ? "light" : d && l ? "both" : null;
+  };
+  var osDark = () => typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+  function canvasScheme(html) {
+    let s = schemeWord(html && getComputedStyle(html).colorScheme);
+    if (!s) s = schemeWord(document.querySelector('meta[name="color-scheme"]')?.content);
+    return s === "dark" || s === "both" && osDark() ? "dark" : "light";
+  }
+  function signal(els) {
+    for (const el of els) {
+      if (el.classList.contains("dark") && !el.classList.contains("light")) return ["dark", `class on ${el.localName}`];
+      if (el.classList.contains("light") && !el.classList.contains("dark")) return ["light", `class on ${el.localName}`];
+    }
+    for (const el of els)
+      for (const a of DATA_ATTRS) {
+        const w = schemeWord(el.getAttribute(a));
+        if (w === "dark" || w === "light") return [w, `${a} on ${el.localName}`];
+      }
+    const cs = schemeWord(els[0] && getComputedStyle(els[0]).colorScheme);
+    if (cs === "dark" || cs === "light") return [cs, "color-scheme"];
+    const meta = schemeWord(document.querySelector('meta[name="color-scheme"]')?.content);
+    if (meta === "dark" || meta === "light") return [meta, "meta color-scheme"];
+    return null;
+  }
+  function detectPageTheme(doc = document) {
+    const html = doc.documentElement;
+    const body = doc.body;
+    const els = [html, body].filter(Boolean);
+    let color = canvasScheme(html) === "dark" ? DARK_CANVAS : LIGHT_CANVAS;
+    let painted = false;
+    for (const el of [html, body]) {
+      if (!el) continue;
+      const c = parseColor2(getComputedStyle(el).backgroundColor);
+      if (!c) continue;
+      painted = true;
+      color = color.map((v, i) => c[i] * c[3] + v * (1 - c[3]));
+    }
+    const lum = luminance(color);
+    if (painted && (lum < 0.4 || lum >= 0.6)) return { theme: lum < 0.5 ? "dark" : "light", source: "background", lum };
+    const s = signal(els);
+    if (s) return { theme: s[0], source: s[1], lum };
+    return { theme: lum < 0.5 ? "dark" : "light", source: painted ? "background" : "canvas", lum };
+  }
+
   // src/textedit.js
   var norm = (s) => String(s ?? "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
   var SKIP = /^(script|style|noscript|template|textarea|select|option)$/;
@@ -2005,7 +2124,7 @@ kbd {
   var KIND_LABEL = { point: "Point", area: "Area", element: "Element", text: "Text edit" };
   var ON_ELEMENT = (a) => a.kind === "element" || a.kind === "text";
   function pageMeta() {
-    const dark = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+    const dark = detectPageTheme().theme === "dark";
     return {
       url: location.href,
       route: location.pathname + location.search + location.hash,
@@ -2139,7 +2258,13 @@ kbd {
         h("div", { class: "panel-foot" }, this.lClear, this.lFootInfo, this.lComplete)
       );
       this.menuList = h("div", { role: "menu", "aria-label": "Copy targets" });
-      this.menu = h("div", { class: "surface float menu" }, h("div", { class: "menu-label" }, "Copy the round with"), this.menuList);
+      this.themeBtns = [
+        ["auto", "Auto (inverse)", "Opposite of the page: dark on light pages, light on dark pages"],
+        ["light", "Light", "Always light"],
+        ["dark", "Dark", "Always dark"]
+      ].map(([v, label, title2]) => h("button", { type: "button", role: "radio", "aria-checked": "false", "data-theme": v, title: title2 }, label));
+      this.themeSwitch = h("div", { class: "theme-row" }, h("span", { class: "theme-l", id: "hm-theme-l" }, "Theme"), h("div", { class: "seg", role: "radiogroup", "aria-labelledby": "hm-theme-l" }, this.themeBtns));
+      this.menu = h("div", { class: "surface float menu" }, h("div", { class: "menu-label" }, "Copy the round with"), this.menuList, this.themeSwitch);
       const tb = (name, ic, label, keys2) => h("button", { class: "tb", type: "button", "aria-label": label, "data-tip": label, "data-keys": keys2 || "", "data-action": name }, ic);
       this.listBadge = h("span", { class: "badge" });
       this.dotBadge = h("span", { class: "badge" });
@@ -2210,7 +2335,63 @@ kbd {
       this.setSide((this.ui.corner || "br")[1]);
       this.applyCollapsed(!!this.ui.collapsed, true);
       this.renderGo();
+      this.renderThemeSwitch();
       (document.documentElement || document.body).appendChild(host);
+      this.applyTheme();
+    }
+    // ================================================================ Theme
+    // The chrome is the inverse of the page's theme (or the user's override); marks drawn on the page
+    // follow the page itself. See src/theme.js for the detection order.
+    applyTheme() {
+      const page = detectPageTheme();
+      this.pageTheme = page;
+      const pref = this.ui.theme || "auto";
+      const chrome = pref === "light" || pref === "dark" ? pref : page.theme === "dark" ? "light" : "dark";
+      const r = this.root;
+      if (r.dataset.chrome === chrome && r.dataset.page === page.theme) return;
+      r.setAttribute("data-theme-switch", "");
+      r.dataset.chrome = chrome;
+      r.dataset.page = page.theme;
+      void getComputedStyle(r).color;
+      r.removeAttribute("data-theme-switch");
+    }
+    // Debounced: a quick check, then a confirming one after page background transitions (~300ms) settle.
+    scheduleTheme() {
+      clearTimeout(this.themeT1);
+      clearTimeout(this.themeT2);
+      this.themeT1 = setTimeout(() => this.applyTheme(), 80);
+      this.themeT2 = setTimeout(() => this.applyTheme(), 420);
+    }
+    setThemePref(v) {
+      this.ui.theme = v;
+      saveUI(this.ui);
+      this.applyTheme();
+      this.renderThemeSwitch();
+    }
+    renderThemeSwitch() {
+      const v = this.ui.theme || "auto";
+      for (const b of this.themeBtns) {
+        const on = b.dataset.theme === v;
+        b.setAttribute("aria-checked", String(on));
+        b.tabIndex = on ? 0 : -1;
+      }
+    }
+    watchTheme(on) {
+      const relevant = (m) => m.type === "childList" || m.attributeName === "class" || m.attributeName === "style" || m.attributeName.startsWith("data-");
+      let body = null;
+      const observeBody = () => {
+        if (document.body && document.body !== body) body = document.body, this.themeMo.observe(body, { attributes: true });
+      };
+      this.themeMo = new MutationObserver((recs) => {
+        observeBody();
+        if (recs.some((m) => m.target !== this.host && relevant(m))) this.scheduleTheme();
+      });
+      this.themeMo.observe(document.documentElement, { attributes: true, childList: true });
+      if (document.head) this.themeMo.observe(document.head, { childList: true });
+      observeBody();
+      if (typeof matchMedia === "function") on(matchMedia("(prefers-color-scheme: dark)"), "change", () => this.scheduleTheme());
+      on(document, "visibilitychange", () => document.visibilityState === "visible" && this.applyTheme());
+      on(window, "pageshow", () => this.applyTheme());
     }
     // ================================================================ Events
     bind() {
@@ -2231,6 +2412,7 @@ kbd {
         this.checkT = setTimeout(() => this.checkTargets(), 250);
       });
       this.mo.observe(document.body || document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+      this.watchTheme(on);
       this.toolbar.addEventListener("click", (e) => {
         const b = e.target.closest("[data-action]");
         if (!b) return;
@@ -2352,7 +2534,29 @@ kbd {
           if (next) next.focus();
         }
       });
+      this.themeSwitch.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-theme]");
+        if (b) this.setThemePref(b.dataset.theme);
+      });
+      this.themeSwitch.addEventListener("keydown", (e) => {
+        const d = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+        if (!d) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const i = this.themeBtns.findIndex((b) => b.dataset.theme === (this.ui.theme || "auto"));
+        const next = this.themeBtns[(i + d + this.themeBtns.length) % this.themeBtns.length];
+        this.setThemePref(next.dataset.theme);
+        next.focus({ preventScroll: true });
+      });
       this.menu.addEventListener("keydown", (e) => {
+        if (e.key === "Tab" && !e.shiftKey && this.menuList.contains(this.shadow.activeElement)) {
+          e.preventDefault();
+          return this.themeBtns.find((b) => b.tabIndex === 0)?.focus({ preventScroll: true });
+        }
+        if (e.key === "Tab" && e.shiftKey && this.themeSwitch.contains(this.shadow.activeElement)) {
+          e.preventDefault();
+          return this.menuList.querySelector('[aria-checked="true"]:not([disabled]), .mi:not([disabled])')?.focus({ preventScroll: true });
+        }
         const items = [...this.menuList.querySelectorAll(".mi:not([disabled]), .capoff button")];
         const i = items.indexOf(this.shadow.activeElement);
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -4782,6 +4986,9 @@ kbd {
       this.flush();
       (this.offs || []).forEach((f) => f());
       this.mo.disconnect();
+      this.themeMo?.disconnect();
+      clearTimeout(this.themeT1);
+      clearTimeout(this.themeT2);
       cancelAnimationFrame(this.raf);
       for (const u of this.urls.values()) URL.revokeObjectURL(u);
       this.host.remove();

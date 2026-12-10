@@ -5,6 +5,7 @@ import { describe, resolve, shortLabel, isContainer, nearestMeaningful, visibleT
 import { assignNames, toMarkdown, toHTML, toJSON, slugFor, extFor, fmtSize, isMedia } from './format.js';
 import { putBatch, getBatch, deleteBatch, listHistory, putBlob, getBlob, deleteBlobs, loadUI, saveUI, pageKey, draftId } from './store.js';
 import { getTargets, getTarget } from './targets/index.js';
+import { detectPageTheme } from './theme.js';
 import { norm, fieldAttr, directTexts, ownText, textNodeAt, offsetAt, wordAt, changedSegment, multiline, elementText, snippet, countVisible } from './textedit.js';
 
 const MARGIN = 16;
@@ -25,7 +26,7 @@ const KIND_LABEL = { point: 'Point', area: 'Area', element: 'Element', text: 'Te
 const ON_ELEMENT = (a) => a.kind === 'element' || a.kind === 'text';
 
 export function pageMeta() {
-  const dark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
+  const dark = detectPageTheme().theme === 'dark';
   return {
     url: location.href,
     route: location.pathname + location.search + location.hash,
@@ -176,7 +177,13 @@ export class Hitmark {
 
     // ---- Target menu
     this.menuList = h('div', { role: 'menu', 'aria-label': 'Copy targets' });
-    this.menu = h('div', { class: 'surface float menu' }, h('div', { class: 'menu-label' }, 'Copy the round with'), this.menuList);
+    this.themeBtns = [
+      ['auto', 'Auto (inverse)', 'Opposite of the page: dark on light pages, light on dark pages'],
+      ['light', 'Light', 'Always light'],
+      ['dark', 'Dark', 'Always dark'],
+    ].map(([v, label, title]) => h('button', { type: 'button', role: 'radio', 'aria-checked': 'false', 'data-theme': v, title }, label));
+    this.themeSwitch = h('div', { class: 'theme-row' }, h('span', { class: 'theme-l', id: 'hm-theme-l' }, 'Theme'), h('div', { class: 'seg', role: 'radiogroup', 'aria-labelledby': 'hm-theme-l' }, this.themeBtns));
+    this.menu = h('div', { class: 'surface float menu' }, h('div', { class: 'menu-label' }, 'Copy the round with'), this.menuList, this.themeSwitch);
 
     // ---- Toolbar
     const tb = (name, ic, label, keys) => h('button', { class: 'tb', type: 'button', 'aria-label': label, 'data-tip': label, 'data-keys': keys || '', 'data-action': name }, ic);
@@ -236,7 +243,68 @@ export class Hitmark {
     this.setSide((this.ui.corner || 'br')[1]);
     this.applyCollapsed(!!this.ui.collapsed, true);
     this.renderGo();
+    this.renderThemeSwitch();
     (document.documentElement || document.body).appendChild(host);
+    this.applyTheme();
+  }
+
+  // ================================================================ Theme
+  // The chrome is the inverse of the page's theme (or the user's override); marks drawn on the page
+  // follow the page itself. See src/theme.js for the detection order.
+  applyTheme() {
+    const page = detectPageTheme();
+    this.pageTheme = page;
+    const pref = this.ui.theme || 'auto';
+    const chrome = pref === 'light' || pref === 'dark' ? pref : page.theme === 'dark' ? 'light' : 'dark';
+    const r = this.root;
+    if (r.dataset.chrome === chrome && r.dataset.page === page.theme) return;
+    r.setAttribute('data-theme-switch', '');
+    r.dataset.chrome = chrome;
+    r.dataset.page = page.theme;
+    void getComputedStyle(r).color; // flush with transitions off, so nothing animates the swap
+    r.removeAttribute('data-theme-switch');
+  }
+
+  // Debounced: a quick check, then a confirming one after page background transitions (~300ms) settle.
+  scheduleTheme() {
+    clearTimeout(this.themeT1);
+    clearTimeout(this.themeT2);
+    this.themeT1 = setTimeout(() => this.applyTheme(), 80);
+    this.themeT2 = setTimeout(() => this.applyTheme(), 420);
+  }
+
+  setThemePref(v) {
+    this.ui.theme = v;
+    saveUI(this.ui);
+    this.applyTheme();
+    this.renderThemeSwitch();
+  }
+
+  renderThemeSwitch() {
+    const v = this.ui.theme || 'auto';
+    for (const b of this.themeBtns) {
+      const on = b.dataset.theme === v;
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+  }
+
+  watchTheme(on) {
+    const relevant = (m) => m.type === 'childList' || m.attributeName === 'class' || m.attributeName === 'style' || m.attributeName.startsWith('data-');
+    let body = null;
+    const observeBody = () => {
+      if (document.body && document.body !== body) (body = document.body), this.themeMo.observe(body, { attributes: true });
+    };
+    this.themeMo = new MutationObserver((recs) => {
+      observeBody();
+      if (recs.some((m) => m.target !== this.host && relevant(m))) this.scheduleTheme();
+    });
+    this.themeMo.observe(document.documentElement, { attributes: true, childList: true });
+    if (document.head) this.themeMo.observe(document.head, { childList: true });
+    observeBody();
+    if (typeof matchMedia === 'function') on(matchMedia('(prefers-color-scheme: dark)'), 'change', () => this.scheduleTheme());
+    on(document, 'visibilitychange', () => document.visibilityState === 'visible' && this.applyTheme());
+    on(window, 'pageshow', () => this.applyTheme());
   }
 
   // ================================================================ Events
@@ -262,6 +330,7 @@ export class Hitmark {
       this.checkT = setTimeout(() => this.checkTargets(), 250);
     });
     this.mo.observe(document.body || document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+    this.watchTheme(on);
 
     this.toolbar.addEventListener('click', (e) => {
       const b = e.target.closest('[data-action]');
@@ -394,7 +463,29 @@ export class Hitmark {
     });
 
     // ---- Menu
+    this.themeSwitch.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-theme]');
+      if (b) this.setThemePref(b.dataset.theme);
+    });
+    this.themeSwitch.addEventListener('keydown', (e) => {
+      const d = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const i = this.themeBtns.findIndex((b) => b.dataset.theme === (this.ui.theme || 'auto'));
+      const next = this.themeBtns[(i + d + this.themeBtns.length) % this.themeBtns.length];
+      this.setThemePref(next.dataset.theme);
+      next.focus({ preventScroll: true });
+    });
     this.menu.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab' && !e.shiftKey && this.menuList.contains(this.shadow.activeElement)) {
+        e.preventDefault();
+        return this.themeBtns.find((b) => b.tabIndex === 0)?.focus({ preventScroll: true });
+      }
+      if (e.key === 'Tab' && e.shiftKey && this.themeSwitch.contains(this.shadow.activeElement)) {
+        e.preventDefault();
+        return this.menuList.querySelector('[aria-checked="true"]:not([disabled]), .mi:not([disabled])')?.focus({ preventScroll: true });
+      }
       const items = [...this.menuList.querySelectorAll('.mi:not([disabled]), .capoff button')];
       const i = items.indexOf(this.shadow.activeElement);
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -3025,6 +3116,9 @@ export class Hitmark {
     this.flush();
     (this.offs || []).forEach((f) => f());
     this.mo.disconnect();
+    this.themeMo?.disconnect();
+    clearTimeout(this.themeT1);
+    clearTimeout(this.themeT2);
     cancelAnimationFrame(this.raf);
     for (const u of this.urls.values()) URL.revokeObjectURL(u);
     this.host.remove();
