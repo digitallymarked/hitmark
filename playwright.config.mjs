@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 // Tests run the companion on its own port and a throwaway home, so they never touch
-// ~/.dial-notes or a companion you already have running on 4999.
+// ~/.hitmark or a companion you already have running on 4999.
 export const PORT = 4997;
-export const TEST_HOME = process.env.DIAL_NOTES_TEST_HOME || join(tmpdir(), 'dial-notes-test-home');
-process.env.DIAL_NOTES_TEST_HOME = TEST_HOME;
+export const TEST_HOME = process.env.HITMARK_TEST_HOME || join(tmpdir(), 'hitmark-test-home');
+process.env.HITMARK_TEST_HOME = TEST_HOME;
 
 export default defineConfig({
   testDir: 'tests',
@@ -22,10 +22,10 @@ export default defineConfig({
     actionTimeout: 10_000,
   },
   webServer: {
-    command: `node bin/dial-notes.mjs serve --port ${PORT}`,
+    command: `node bin/hitmark.mjs serve --port ${PORT}`,
     url: `http://127.0.0.1:${PORT}/api/health`,
     reuseExistingServer: false,
-    env: { DIAL_NOTES_HOME: TEST_HOME },
+    env: { HITMARK_HOME: TEST_HOME },
     stdout: 'pipe',
   },
 });

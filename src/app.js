@@ -54,7 +54,7 @@ const ROLE_LABEL = {
   capture: 'Capture: shows the annotated spot as it is now. Click to mark it as a reference example.',
 };
 
-export class DialNotes {
+export class Hitmark {
   constructor({ companion } = {}) {
     this.companionUrl = companion;
     this.ui = loadUI();
@@ -87,7 +87,7 @@ export class DialNotes {
       // Rounds survive reloads: the draft carries its number; with no draft, continue after History.
       this.batch.round ||= 1 + this.history.reduce((m, b) => Math.max(m, b.round || 0), 0);
     } catch (e) {
-      console.warn('[dial-notes] IndexedDB unavailable; notes will not persist.', e);
+      console.warn('[hitmark] IndexedDB unavailable; notes will not persist.', e);
     }
     this.persist(false);
     this.applyEdits();
@@ -98,8 +98,8 @@ export class DialNotes {
 
   // ================================================================ DOM
   build() {
-    const host = (this.host = document.createElement('dial-notes'));
-    host.setAttribute('data-dial-notes', '');
+    const host = (this.host = document.createElement('hitmark-overlay'));
+    host.setAttribute('data-hitmark', '');
     const shadow = (this.shadow = host.attachShadow({ mode: 'open' }));
     shadow.append(h('style', null, css));
 
@@ -168,7 +168,7 @@ export class DialNotes {
       h(
         'div',
         { class: 'panel-head' },
-        h('div', { class: 'panel-title' }, h('b', null, 'Dial Notes'), this.lCount),
+        h('div', { class: 'panel-title' }, h('b', null, 'hitmark'), this.lCount),
         h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', 'data-close': '' }, icon('close')),
       ),
       h('div', { style: { padding: '0 8px' } }, h('div', { class: 'tabs', role: 'tablist' }, this.tabBatch, this.tabHist)),
@@ -205,7 +205,7 @@ export class DialNotes {
     // Collapse/expand (after the Next.js dev-tools badge): the glyph circle stays put at the snapped
     // corner; .shell (the surface) and .clip (clip-path over the controls) animate the same inset from
     // the circle to the full pill, so controls are revealed by the moving edge, never scaled or faded.
-    this.dot = h('button', { class: 'dot', type: 'button', 'aria-label': 'Open Dial Notes', 'aria-expanded': 'true', 'data-tip': 'Dial Notes', 'data-keys': '⌥ D' }, icon('logo'));
+    this.dot = h('button', { class: 'dot', type: 'button', 'aria-label': 'Open hitmark', 'aria-expanded': 'true', 'data-tip': 'hitmark', 'data-keys': '⌥ D' }, icon('logo'), icon('logoOpen'));
     this.tools = h(
       'div',
       { class: 'tbar-tools' },
@@ -224,7 +224,7 @@ export class DialNotes {
     this.clipEl = h('div', { class: 'tbar-clip' }, this.dot, this.tools);
     this.ghost = h('span', { class: 'tbar-ghost', 'aria-hidden': 'true' });
     this.ind = h('span', { class: 'tbar-ind', 'aria-hidden': 'true' }, this.dotBadge);
-    this.toolbar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Dial Notes' }, this.shell, this.clipEl, this.ghost, this.ind);
+    this.toolbar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'hitmark' }, this.shell, this.clipEl, this.ghost, this.ind);
     this.tip = h('div', { class: 'tip', role: 'tooltip' });
     this.toast = h('div', { class: 'surface float toast', role: 'status', 'aria-live': 'polite' });
     // "Clear fixed items" prompt: one calm, non-modal surface near the toolbar after a fix lands.
@@ -719,7 +719,7 @@ export class DialNotes {
   // Target of a point (viewport x, y). On a background, a big container or a container's padding /
   // gap: the container (short text), the nearest element, and the siblings the point sits between.
   pointDetails(ann, el, x, y) {
-    const skip = (n) => n === this.host || n.localName === 'dial-notes';
+    const skip = (n) => n === this.host || n.localName === 'hitmark-overlay';
     const hollow = isContainer(el) || isHollowHit(el, x, y, { skip });
     ann.targets = [describe(el, { style: true, container: hollow })];
     delete ann.nearest;
@@ -739,7 +739,7 @@ export class DialNotes {
     for (const k of ['overlaps', 'common', 'contained']) delete ann[k];
     const meaningful = covered.filter(isMeaningful);
     if (meaningful.length >= 2) return;
-    const ov = overlapsIn(container || document.body, r, { skip: (n) => n === this.host || n.localName === 'dial-notes' });
+    const ov = overlapsIn(container || document.body, r, { skip: (n) => n === this.host || n.localName === 'hitmark-overlay' });
     if (!ov) return;
     // Parts of an element that is itself fully inside the box are not partial overlaps.
     const outside = ov.items.filter((_, i) => !ov.itemEls[i].every((el) => meaningful.some((c) => c === el || c.contains(el))));
@@ -769,7 +769,7 @@ export class DialNotes {
     const all = container.querySelectorAll('*');
     for (let i = 0; i < all.length && i < 4000; i++) {
       const el = all[i];
-      if (el === this.host || el.closest('dial-notes')) continue;
+      if (el === this.host || el.closest('hitmark-overlay')) continue;
       const b = el.getBoundingClientRect();
       if (!b.width || !b.height || !inside(b)) continue;
       let p = el.parentElement;
@@ -930,8 +930,8 @@ export class DialNotes {
     this.toolbar.toggleAttribute('data-collapsed', c);
     this.tools.inert = c;
     this.dot.setAttribute('aria-expanded', String(!c));
-    this.dot.setAttribute('aria-label', c ? 'Open Dial Notes' : 'Collapse Dial Notes');
-    this.dot.dataset.tip = c ? 'Dial Notes' : 'Collapse';
+    this.dot.setAttribute('aria-label', c ? 'Open hitmark' : 'Collapse hitmark');
+    this.dot.dataset.tip = c ? 'hitmark' : 'Collapse';
     if (instant) this.instant();
   }
 
@@ -1004,7 +1004,7 @@ export class DialNotes {
     clearTimeout(this.saveT);
     const b = this.batch;
     const p = b.annotations.length || b.screenshot ? putBatch(b) : deleteBatch(b.id);
-    this.lastSave = p.catch((e) => console.warn('[dial-notes] save failed', e));
+    this.lastSave = p.catch((e) => console.warn('[hitmark] save failed', e));
     return this.lastSave;
   }
 
@@ -1413,8 +1413,8 @@ export class DialNotes {
       });
       return b;
     });
-    this.confirmEl.replaceChildren(h('b', { id: 'dn-confirm-t' }, title), body ? h('p', null, body) : null, h('div', { class: 'opts' }, btns));
-    this.confirmEl.setAttribute('aria-labelledby', 'dn-confirm-t');
+    this.confirmEl.replaceChildren(h('b', { id: 'hm-confirm-t' }, title), body ? h('p', null, body) : null, h('div', { class: 'opts' }, btns));
+    this.confirmEl.setAttribute('aria-labelledby', 'hm-confirm-t');
     this.confirmEl.setAttribute('data-open', '');
     this.updateFixPrompt();
     const cw = this.confirmEl.offsetWidth;
@@ -1797,7 +1797,7 @@ export class DialNotes {
   // ================================================================ Edit text
   // The editable thing under a hovered element: an input/textarea, or the element's own text.
   editTarget(el) {
-    if (!el || el === document.body || el.closest?.('dial-notes')) return null;
+    if (!el || el === document.body || el.closest?.('hitmark-overlay')) return null;
     if (fieldAttr(el)) return el;
     return ownText(el) ? el : null;
   }
@@ -1877,7 +1877,7 @@ export class DialNotes {
     const desc = existing ? null : describe(el, { style: true });
     const source = existing ? null : this.sourceOf(el);
     const textIndex = directTexts(el).indexOf(node);
-    const wrap = document.createElement('dial-notes-edit');
+    const wrap = document.createElement('hitmark-edit');
     wrap.style.cssText = 'outline:none;cursor:text;white-space:inherit';
     wrap.contentEditable = 'plaintext-only';
     if (wrap.contentEditable !== 'plaintext-only') wrap.contentEditable = 'true';
@@ -2095,7 +2095,7 @@ export class DialNotes {
     const before = new Map([[node, ann.edit.nodeBefore]]);
     for (const a of this.batch.annotations) if (a.kind === 'text' && a._applied && a._node && !a.edit.attr && a !== ann) before.set(a._node, a.edit.nodeBefore);
     const needle = ann.edit.segment.before;
-    const visible = countVisible(needle, { skip: (n) => n === this.host || n.localName === 'dial-notes', textFor: (n) => (before.has(n) ? before.get(n) : n.data) });
+    const visible = countVisible(needle, { skip: (n) => n === this.host || n.localName === 'hitmark-overlay', textFor: (n) => (before.has(n) ? before.get(n) : n.data) });
     return { visible, title: !!needle.trim() && norm(document.title).includes(norm(needle)) };
   }
 
@@ -2640,7 +2640,7 @@ export class DialNotes {
       try {
         ok = this.backfillOne(a);
       } catch (e) {
-        console.warn('[dial-notes] backfill failed', e);
+        console.warn('[hitmark] backfill failed', e);
       }
       a.v = NOTE_VERSION;
       if (ok) delete a.legacy;

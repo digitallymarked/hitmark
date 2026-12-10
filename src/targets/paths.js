@@ -1,9 +1,9 @@
-// Saves the batch to ~/.dial-notes/inbox/<batch>/ through the companion and copies Markdown
+// Saves the batch to ~/.hitmark/inbox/<batch>/ through the companion and copies Markdown
 // that points at the saved files by absolute path (for local agents that read files).
 export default {
   id: 'paths',
   label: 'Copy with file paths',
-  description: 'Saves to ~/.dial-notes/inbox, absolute paths',
+  description: 'Saves to ~/.hitmark/inbox, absolute paths',
   icon: 'folder',
   finishes: true,
   requires: 'companion',

@@ -127,7 +127,7 @@ export function snippet(el, { max = 200, textFor = (n) => n.data } = {}) {
   let inner = '';
   for (const n of el.childNodes) {
     if (n.nodeType === 3) inner += escText(textFor(n));
-    else if (n.nodeType === 1 && n.localName !== 'dial-notes-edit') inner += `${openTag(n, 24)}…</${n.localName}>`;
+    else if (n.nodeType === 1 && n.localName !== 'hitmark-edit') inner += `${openTag(n, 24)}…</${n.localName}>`;
     else if (n.nodeType === 1) inner += escText(n.textContent);
   }
   inner = inner.replace(/\s+/g, ' ').trim();

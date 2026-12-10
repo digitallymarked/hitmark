@@ -91,7 +91,7 @@ for (const scheme of ['light', 'dark']) {
     await page.keyboard.press('Alt+KeyD');
 
     // Round states. Copied: pins stay, quiet red with a check.
-    await page.evaluate(() => window.__dialNotes.copy('chat'));
+    await page.evaluate(() => window.__hitmark.copy('chat'));
     await expect(ui(page, '.pin[data-copied]')).toHaveCount(3);
     await page.mouse.move(640, 760);
     await page.waitForTimeout(2800); // let the toast go
@@ -109,9 +109,9 @@ for (const scheme of ['light', 'dark']) {
     await settle();
     await shot('changed');
     // Resolved: note 2 resolved, list shows the Resolved section.
-    await page.evaluate(() => window.__dialNotes.resolve(2));
+    await page.evaluate(() => window.__hitmark.resolve(2));
     await page.waitForTimeout(400);
-    await page.evaluate(() => window.__dialNotes.instance.hideToast());
+    await page.evaluate(() => window.__hitmark.instance.hideToast());
     await page.keyboard.press('l');
     await settle();
     await shot('resolved');
@@ -199,7 +199,7 @@ for (const scheme of ['light', 'dark']) {
     await writeNote(page, 'Show all usage, with an All row');
     await save(page);
     await page.keyboard.press('Escape');
-    await page.evaluate(() => window.__dialNotes.copy('chat'));
+    await page.evaluate(() => window.__hitmark.copy('chat'));
     await page.route('**/demo/', async (route) => {
       const res = await route.fetch();
       const body = (await res.text()).replace('<h1>Billing</h1>', '<h1>My Billing</h1>').replace('<span>Seats used</span>', '<span>Seats taken</span>').replace('<th>Amount</th>', '<th>Amount (USD)</th>');
@@ -220,14 +220,14 @@ for (const scheme of ['light', 'dark']) {
     await shot('fixed-review');
     await prompt.locator('.btn').filter({ hasText: 'Resolve all' }).click();
     await expect(ui(page, '.pop .num')).toHaveText('4');
-    await page.evaluate(() => window.__dialNotes.instance.hideToast());
+    await page.evaluate(() => window.__hitmark.instance.hideToast());
     await page.mouse.move(400, 760);
     await settle();
     await shot('fixed-review-changed');
     await ui(page, '.pop .rev .btn').filter({ hasText: 'Resolve' }).click();
     await expect(prompt.locator('.btn').filter({ hasText: 'Complete round' })).toBeVisible();
     await page.waitForTimeout(300);
-    await page.evaluate(() => window.__dialNotes.instance.hideToast());
+    await page.evaluate(() => window.__hitmark.instance.hideToast());
     await settle();
     await shot('fixed-complete', corner);
     await context.close();

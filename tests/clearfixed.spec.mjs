@@ -6,7 +6,7 @@ import { ui, ready, writeNote, save, toastText } from './helpers.mjs';
 
 const ORIGIN = 'http://127.0.0.1:4997';
 const log = (...a) => console.log('   ', ...a);
-const anns = (page) => page.evaluate(() => window.__dialNotes.batch().annotations.map((a) => ({ n: a.note, kind: a.kind, resolved: !!a.resolved, fixed: a.fixed?.level || null })));
+const anns = (page) => page.evaluate(() => window.__hitmark.batch().annotations.map((a) => ({ n: a.note, kind: a.kind, resolved: !!a.resolved, fixed: a.fixed?.level || null })));
 
 async function open(browser, opts = {}) {
   const context = await browser.newContext(opts);
@@ -22,11 +22,11 @@ async function open(browser, opts = {}) {
 async function editWord(page, sel, { prefix = '', replace = null }, fx = 0.3) {
   const b = await page.locator(sel).first().boundingBox();
   await page.mouse.click(b.x + Math.min(b.width * fx, 60), b.y + b.height / 2);
-  await expect(page.locator('dial-notes-edit')).toHaveCount(1);
+  await expect(page.locator('hitmark-edit')).toHaveCount(1);
   if (replace != null) await page.keyboard.type(replace);
   else (await page.keyboard.press('ArrowLeft'), await page.keyboard.type(prefix));
   await page.keyboard.press('Enter');
-  await expect(page.locator('dial-notes-edit')).toHaveCount(0);
+  await expect(page.locator('hitmark-edit')).toHaveCount(0);
 }
 
 // 3 text edits + 1 area over the Amount column, then Copy.
@@ -47,7 +47,7 @@ async function round(page) {
   await writeNote(page, 'Show all usage, with an All row');
   await save(page);
   await page.keyboard.press('Escape');
-  await page.evaluate(() => window.__dialNotes.copy('chat'));
+  await page.evaluate(() => window.__hitmark.copy('chat'));
   await toastText(page, 'Copied · Round 1');
 }
 
@@ -84,7 +84,7 @@ test('fixed items: one calm prompt "2 fixed · 1 changed", Review steps through,
       { n: 'Show all usage, with an All row', kind: 'area', resolved: false, fixed: 'changed' },
     ]);
     // Not a modal: focus stays on the page, nothing blocks it, chrome is neutral (no annotation red).
-    expect(await page.evaluate(() => [document.activeElement === document.body, !!document.querySelector('dial-notes').shadowRoot.activeElement])).toEqual([true, false]);
+    expect(await page.evaluate(() => [document.activeElement === document.body, !!document.querySelector('hitmark-overlay').shadowRoot.activeElement])).toEqual([true, false]);
     await expect(ui(page, '.catcher[data-on]')).toHaveCount(0);
     expect(await prompt(page).getAttribute('role')).toBe('region');
     const p = await prompt(page).boundingBox();
@@ -144,7 +144,7 @@ test('fixed items: one calm prompt "2 fixed · 1 changed", Review steps through,
     await expect(prompt(page)).not.toHaveAttribute('data-open', '');
     await ui(page, '.confirm .btn.primary').click();
     await toastText(page, 'Round 1 archived · Round 2 started');
-    expect(await page.evaluate(() => window.__dialNotes.round().round)).toBe(2);
+    expect(await page.evaluate(() => window.__hitmark.round().round)).toBe(2);
     expect(await anns(page)).toEqual([{ n: '', kind: 'text', resolved: false, fixed: null }]);
     // Archiving never undoes the real fix: the source now says "My Billing" / "Seats taken"; the
     // carried, unfixed edit stays live on the page.
@@ -167,7 +167,7 @@ test('fixed items: a dismissed prompt stays away until something new changes; No
   await expect(prompt(page).locator('.btn').filter({ hasText: 'Resolve all' })).toBeVisible();
   await prompt(page).locator('[aria-label="Dismiss"]').click();
   await expect(prompt(page)).not.toHaveAttribute('data-open', '');
-  await page.evaluate(() => window.__dialNotes.instance.lastSave); // the dismissal is saved, not only hidden
+  await page.evaluate(() => window.__hitmark.instance.lastSave); // the dismissal is saved, not only hidden
 
   await page.reload();
   await ready(page);
@@ -202,7 +202,7 @@ test('fixed items: prompt enters in place (no flying), opacity + small y; reduce
     await page.addInitScript(() => {
       window.__fx = [];
       const tick = () => {
-        const sr = document.querySelector('dial-notes')?.shadowRoot;
+        const sr = document.querySelector('hitmark-overlay')?.shadowRoot;
         const el = sr?.querySelector('.fixp');
         if (el && el.hasAttribute('data-open') && window.__fx.length < 40) {
           const r = el.getBoundingClientRect();

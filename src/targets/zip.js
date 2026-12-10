@@ -14,7 +14,7 @@ export default {
       { name: 'batch.json', data: ctx.json() },
       ...files.map((f) => ({ name: `attachments/${f.name}`, data: f.blob })),
     ]);
-    const name = `dial-notes-${ctx.slug}-${ctx.stamp}.zip`;
+    const name = `hitmark-${ctx.slug}-${ctx.stamp}.zip`;
     ctx.download(zip, name);
     return { message: `Exported ${name}`, detail: `${files.length + 2} files, ${(zip.size / 1024).toFixed(0)} KB` };
   },

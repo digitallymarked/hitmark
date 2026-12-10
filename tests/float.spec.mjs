@@ -7,7 +7,7 @@ import { ui, ready, writeNote, save } from './helpers.mjs';
 const SAMPLER = () => {
   window.__sample = (sel, frames = 24) =>
     new Promise((res) => {
-      const el = document.querySelector('dial-notes').shadowRoot.querySelector(sel);
+      const el = document.querySelector('hitmark-overlay').shadowRoot.querySelector(sel);
       const out = [];
       const tick = () => {
         const r = el.getBoundingClientRect();
@@ -103,7 +103,7 @@ test('floating surfaces never fly: first painted frame is already at the final p
   await page.keyboard.press('Escape');
   await page.keyboard.press('Alt+KeyD');
   await page.waitForTimeout(350);
-  await page.evaluate(() => window.__dialNotes.instance.setCorner('tr'));
+  await page.evaluate(() => window.__hitmark.instance.setCorner('tr'));
   await page.keyboard.press('Alt+KeyD');
   await page.waitForTimeout(400);
   f = await sampleDuring(page, '.panel', () => page.keyboard.press('l'), 24);

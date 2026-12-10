@@ -3,7 +3,7 @@
 import { test, expect } from '@playwright/test';
 import { ui, ready, writeNote, save } from './helpers.mjs';
 
-const KEY = 'dial-notes:v2:ui';
+const KEY = 'hitmark:v2:ui';
 
 async function open(page, { corner = 'br', collapsed = false, reduced = false } = {}) {
   if (reduced) await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -15,7 +15,7 @@ async function open(page, { corner = 'br', collapsed = false, reduced = false } 
 // Rects of the visible shape, the glyph and the layout box, in viewport px.
 const geo = (page) =>
   page.evaluate(() => {
-    const i = window.__dialNotes.instance;
+    const i = window.__hitmark.instance;
     const r = (el) => {
       const b = el.getBoundingClientRect();
       return { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, h: b.height };
@@ -26,7 +26,7 @@ const geo = (page) =>
 // Pause every running toolbar transition at `ms` (deterministic mid-flight sampling).
 const pauseAt = (page, ms) =>
   page.evaluate((ms) => {
-    const i = window.__dialNotes.instance;
+    const i = window.__hitmark.instance;
     const anims = i.shadow.getAnimations().filter((a) => i.toolbar.contains(a.effect.target));
     for (const a of anims) (a.pause(), (a.currentTime = ms));
     return anims.length;
@@ -93,7 +93,7 @@ test('indicator: shows on the collapsed circle only while the round has unresolv
   // It pops in after the pill has closed (150 ms delay), not with it.
   expect(await pauseAt(page, 100)).toBeGreaterThan(0);
   expect(await ind.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)).toBe(0);
-  await page.evaluate(() => window.__dialNotes.instance.shadow.getAnimations().forEach((a) => a.finish()));
+  await page.evaluate(() => window.__hitmark.instance.shadow.getAnimations().forEach((a) => a.finish()));
   expect(await opacity()).toBe('1');
   await expect(ind.locator('.badge')).toHaveText('2');
   const red = await ind.locator('.badge').evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -103,23 +103,23 @@ test('indicator: shows on the collapsed circle only while the round has unresolv
   const rolled = await page.evaluate(
     () =>
       new Promise((res) => {
-        const b = window.__dialNotes.instance.dotBadge;
+        const b = window.__hitmark.instance.dotBadge;
         const mo = new MutationObserver(() => {
           const out = b.querySelector('.digit[data-out]');
           const inn = b.querySelector('.digit[data-in]');
           if (out && inn) (mo.disconnect(), res({ out: out.textContent, in: inn.textContent, anim: getComputedStyle(out).animationName, dir: b.style.getPropertyValue('--dir') }));
         });
         mo.observe(b, { subtree: true, childList: true, attributes: true });
-        window.__dialNotes.resolve(1);
+        window.__hitmark.resolve(1);
         setTimeout(() => res(null), 2000);
       }),
   );
-  expect(rolled).toEqual({ out: '2', in: '1', anim: 'dn-roll-out', dir: '-1' });
+  expect(rolled).toEqual({ out: '2', in: '1', anim: 'hm-roll-out', dir: '-1' });
   await expect(ind.locator('.badge')).toHaveAttribute('data-n', '1');
   await expect(ind.locator('.digit')).toHaveCount(1);
   await expect(ind.locator('.badge')).toHaveText('1');
 
-  await page.evaluate(() => window.__dialNotes.resolve(2));
+  await page.evaluate(() => window.__hitmark.resolve(2));
   await expect(ui(page, '.toolbar')).not.toHaveAttribute('data-has-open', '');
   await settle(page);
   expect(await opacity()).toBe('0'); // everything resolved: no indicator
@@ -168,13 +168,13 @@ test('interruptible: re-clicking mid-collapse reverses from the current width, n
   expect(mid.shell.w).toBeGreaterThan(36);
   // Expand from here: the reversing transition must start at the paused width.
   await page.evaluate(() => {
-    const i = window.__dialNotes.instance;
+    const i = window.__hitmark.instance;
     i.dot.click();
     i.shadow.getAnimations().forEach((a) => (a.pause(), (a.currentTime = 0)));
   });
   const start = await geo(page);
   expect(Math.abs(start.shell.w - mid.shell.w)).toBeLessThanOrEqual(1);
-  await page.evaluate(() => window.__dialNotes.instance.shadow.getAnimations().forEach((a) => a.finish()));
+  await page.evaluate(() => window.__hitmark.instance.shadow.getAnimations().forEach((a) => a.finish()));
   expect((await geo(page)).shell.w).toBe(o.shell.w);
 });
 
@@ -200,7 +200,7 @@ test('reduced motion: state changes are instant, no transitions or ghost', async
   await page.mouse.down();
   await page.mouse.up();
   const now = await page.evaluate(() => {
-    const i = window.__dialNotes.instance;
+    const i = window.__hitmark.instance;
     return {
       running: i.shadow.getAnimations().filter((a) => i.toolbar.contains(a.effect.target) && a.effect.target !== i.dot).length,
       shellW: i.shell.getBoundingClientRect().width,
@@ -219,9 +219,9 @@ test('drag + snap: collapsed circle and open pill snap to corners; hit area is t
   const c = await geo(page);
   const host = (x, y) => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName.toLowerCase(), [x, y]);
   // Collapsed: the circle catches the pointer; the empty layout box to its left does not.
-  expect(await host(c.dot.l + 16, c.dot.t + 16)).toBe('dial-notes');
-  expect(await host(c.shell.l - 30, c.shell.t + 18)).not.toBe('dial-notes');
-  expect(await host(c.box.l + 10, c.box.t + 22)).not.toBe('dial-notes');
+  expect(await host(c.dot.l + 16, c.dot.t + 16)).toBe('hitmark-overlay');
+  expect(await host(c.shell.l - 30, c.shell.t + 18)).not.toBe('hitmark-overlay');
+  expect(await host(c.box.l + 10, c.box.t + 22)).not.toBe('hitmark-overlay');
 
   // Drag the circle to the top-left: it flips side live and snaps to 'tl'.
   await page.mouse.move(c.dot.l + 16, c.dot.t + 16);
@@ -233,9 +233,9 @@ test('drag + snap: collapsed circle and open pill snap to corners; hit area is t
   let g = await geo(page);
   expect(g.collapsed).toBe(true);
   expect(g.side).toBe('l');
-  expect(await page.evaluate(() => window.__dialNotes.instance.ui.corner)).toBe('tl');
+  expect(await page.evaluate(() => window.__hitmark.instance.ui.corner)).toBe('tl');
   expect([Math.round(g.shell.l), Math.round(g.shell.t)]).toEqual([20, 20]);
-  expect(await page.evaluate(() => window.__dialNotes.instance.ui.collapsed)).toBe(true); // a drag is not a click
+  expect(await page.evaluate(() => window.__hitmark.instance.ui.collapsed)).toBe(true); // a drag is not a click
 
   // Expand there: grows to the right.
   await page.mouse.click(g.dot.l + 16, g.dot.t + 16);
@@ -245,7 +245,7 @@ test('drag + snap: collapsed circle and open pill snap to corners; hit area is t
   expect(Math.round(g.shell.l)).toBe(16);
   expect(g.shell.r).toBeGreaterThan(300);
   // The open pill's gaps between controls still belong to the toolbar.
-  expect(await host(g.shell.r - 4, g.shell.t + 22)).toBe('dial-notes');
+  expect(await host(g.shell.r - 4, g.shell.t + 22)).toBe('hitmark-overlay');
 
   // Drag the open pill by its grip to the bottom-right.
   const grip = await ui(page, '.grip').boundingBox();
@@ -256,12 +256,12 @@ test('drag + snap: collapsed circle and open pill snap to corners; hit area is t
   await settle(page);
   g = await geo(page);
   expect(g.side).toBe('r');
-  expect(await page.evaluate(() => window.__dialNotes.instance.ui.corner)).toBe('br');
+  expect(await page.evaluate(() => window.__hitmark.instance.ui.corner)).toBe('br');
   expect(Math.round(1280 - g.shell.r)).toBe(16);
   expect(Math.round(800 - g.shell.b)).toBe(16);
   // The glyph moved to the corner end, the collapse button to the interior end (DOM order too).
   const order = await page.evaluate(() => {
-    const i = window.__dialNotes.instance;
+    const i = window.__hitmark.instance;
     return [i.clipEl.lastElementChild === i.dot, i.tools.firstElementChild === i.btn.collapse];
   });
   expect(order).toEqual([true, true]);

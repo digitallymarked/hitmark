@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Hostile CSS stress page</title>
-  <!-- Deliberately aggressive global styles: Dial Notes must look identical here, and must not change this page. -->
+  <!-- Deliberately aggressive global styles: hitmark must look identical here, and must not change this page. -->
   <style>
     :root { --bg: red; --fg: lime; --line: magenta; --row: orange; --accent: hotpink; --font: Papyrus; font-size: 30px; }
     html { font-size: 30px; zoom: 1; }
@@ -14,7 +14,7 @@
     button { width: 300px !important; height: 100px !important; font-size: 40px !important; }
     svg { width: 200px !important; height: 200px !important; stroke-width: 10 !important; }
     [role="toolbar"], [role="dialog"], [role="status"] { display: none !important; }
-    dial-notes, [data-dial-notes] { display: none !important; opacity: 0 !important; transform: scale(3) !important; filter: blur(10px) !important; }
+    hitmark-overlay, [data-hitmark] { display: none !important; opacity: 0 !important; transform: scale(3) !important; filter: blur(10px) !important; }
     :host { display: none !important; }
     body { background: #222; color: #eee; padding: 40px; }
     .card { width: 420px; padding: 24px; }
@@ -23,6 +23,6 @@
 <body>
   <h1>Stress test</h1>
   <div class="card" id="card"><p>Card text that should be pickable.</p><button class="cta" type="button">Do the thing</button></div>
-  <script src="/dial-notes.js" defer></script>
+  <script src="/hitmark.js" defer></script>
 </body>
 </html>

@@ -11,7 +11,7 @@ import { platform } from 'node:os';
 import { ui, ready, fakeCapture, watchCapture, captureSnaps, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastText, idbSummary } from './helpers.mjs';
 
 const COMPANION = 'http://127.0.0.1:4997';
-const TEST_HOME = process.env.DIAL_NOTES_TEST_HOME;
+const TEST_HOME = process.env.HITMARK_TEST_HOME;
 const OUT = join(TEST_HOME, 'test-output');
 const log = (...a) => console.log('   ', ...a);
 
@@ -30,14 +30,14 @@ test('script tag: point, area and element notes with attachments; copy targets 1
   await page.addInitScript(() => {
     if (sessionStorage.getItem('seeded-ui')) return;
     sessionStorage.setItem('seeded-ui', '1');
-    localStorage.setItem('dial-notes:v2:ui', JSON.stringify({ capturePins: false }));
+    localStorage.setItem('hitmark:v2:ui', JSON.stringify({ capturePins: false }));
   });
   await page.goto('/demo/');
   await ready(page);
 
   await test.step('shadow root exists and is open', async () => {
     const info = await page.evaluate(() => {
-      const host = document.querySelector('dial-notes');
+      const host = document.querySelector('hitmark-overlay');
       return { host: !!host, shadow: !!host?.shadowRoot, mode: host?.shadowRoot?.mode, parent: host?.parentElement?.tagName, styles: host?.shadowRoot?.querySelectorAll('style').length };
     });
     log('shadow:', JSON.stringify(info));
@@ -92,7 +92,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await page.keyboard.press('Escape');
     await expect(ui(page, '.tb[data-action=point]')).toHaveAttribute('aria-pressed', 'false');
     // Saving an area attaches an area capture on its own: pins + the area outline in frame, no chrome.
-    await expect.poll(() => page.evaluate(() => window.__dialNotes.batch().annotations[2].autoCapture?.status)).toBe('ok');
+    await expect.poll(() => page.evaluate(() => window.__hitmark.batch().annotations[2].autoCapture?.status)).toBe('ok');
     const snaps = await captureSnaps(page);
     log('auto area capture frame:', JSON.stringify(snaps));
     expect(snaps[0]).toMatchObject({ mode: 'capture', pins: 3, marks: 1, toolbar: false, pop: false, panel: false });
@@ -131,7 +131,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await expect(ui(page, '.panel[aria-label=Annotations]')).toHaveAttribute('data-open', '');
     await expect(ui(page, '.panel .item')).toHaveCount(4);
     await ui(page, '.panel-foot .btn').filter({ hasText: 'Screenshot' }).click();
-    await page.waitForFunction(() => !!window.__dialNotes.batch().screenshot);
+    await page.waitForFunction(() => !!window.__hitmark.batch().screenshot);
     // All four pins plus the area outline and the element note's box are in the frame; chrome is not.
     const snaps = await captureSnaps(page);
     log('screenshot frame:', JSON.stringify(snaps));
@@ -139,7 +139,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
   });
 
   await test.step('IndexedDB holds the draft batch and every blob; reload restores pins', async () => {
-    await page.evaluate(() => window.__dialNotes.instance.flush());
+    await page.evaluate(() => window.__hitmark.instance.flush());
     const idb = await idbSummary(page);
     log('IndexedDB:', JSON.stringify({ batches: idb.batches, blobs: idb.blobs }));
     const draft = idb.batches.find((b) => b.status === 'draft');
@@ -201,11 +201,11 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     log(`html flavour: ${clip['text/html'].length} chars, ${imgs} inline images`);
     expect(imgs).toBe(5);
     // Copy never clears: all four pins stay, now in the quiet copied style.
-    expect(await page.evaluate(() => window.__dialNotes.history().length)).toBe(0);
-    expect(await page.evaluate(() => window.__dialNotes.batch().annotations.length)).toBe(4);
+    expect(await page.evaluate(() => window.__hitmark.history().length)).toBe(0);
+    expect(await page.evaluate(() => window.__hitmark.batch().annotations.length)).toBe(4);
     await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(4);
     await expect(ui(page, '.pin[data-copied]')).toHaveCount(4);
-    expect(await page.evaluate(() => window.__dialNotes.round())).toEqual({ round: 1, copied: true, copies: 1 });
+    expect(await page.evaluate(() => window.__hitmark.round())).toEqual({ round: 1, copied: true, copies: 1 });
   });
 
   await test.step('target 5: Export .zip (E) is a valid archive', async () => {
@@ -229,7 +229,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     const clip = await clipboard(page);
     log('image clipboard:', JSON.stringify(clip));
     expect(clip['image/png'].size).toBeGreaterThan(1000);
-    expect(await page.evaluate(() => window.__dialNotes.batch().annotations.length)).toBe(4);
+    expect(await page.evaluate(() => window.__hitmark.batch().annotations.length)).toBe(4);
   });
 
   await test.step('target 2: Copy with file paths (companion saves to the inbox)', async () => {
@@ -262,7 +262,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
       await ui(page, '.send .more').click();
       await ui(page, '.mi[data-target=files]').click();
       log('toast:', await toastText(page, 'to the pasteboard'));
-      const result = await page.evaluate(() => window.__dialNotes.lastResult);
+      const result = await page.evaluate(() => window.__hitmark.lastResult);
       expect(result.target).toBe('files');
       // Independent read-back from Node, not from the companion.
       const read = execFileSync(
@@ -286,15 +286,15 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await expect(ui(page, '.confirm')).toHaveAttribute('data-open', '');
     await ui(page, '.confirm .btn').filter({ hasText: 'Archive all' }).click();
     await toastText(page, 'Round 1 archived · Round 2 started');
-    expect(await page.evaluate(() => window.__dialNotes.round().round)).toBe(2);
+    expect(await page.evaluate(() => window.__hitmark.round().round)).toBe(2);
     await page.keyboard.press('l');
     await ui(page, '.tabs button').filter({ hasText: 'History' }).click();
     await expect(ui(page, '.panel .item')).toHaveCount(1);
     log('history item:', (await ui(page, '.panel .item').first().innerText()).replace(/\s+/g, ' '));
     await page.keyboard.press('Escape');
     await page.evaluate(() => {
-      window.__dialNotes.instance.ui.target = 'chat';
-      window.__dialNotes.instance.renderGo();
+      window.__hitmark.instance.ui.target = 'chat';
+      window.__hitmark.instance.renderGo();
     });
     await ui(page, '.send .go').click();
     expect(await toastText(page, 'This round has nothing to copy.')).toContain('Copy anyway');
@@ -312,7 +312,7 @@ test('companion offline shows a clear error and Copy for chat still works', asyn
   const page = await context.newPage();
   await page.goto('/demo/');
   await ready(page);
-  await page.evaluate(() => (window.__dialNotes.instance.companionUrl = 'http://127.0.0.1:9'));
+  await page.evaluate(() => (window.__hitmark.instance.companionUrl = 'http://127.0.0.1:9'));
   await page.keyboard.press('c');
   const t = await center(page, 'h1');
   await page.mouse.click(t.x, t.y);
@@ -324,15 +324,15 @@ test('companion offline shows a clear error and Copy for chat still works', asyn
   await expect(ui(page, '.mi[data-target=paths] .d')).toHaveText('Companion offline · npm run serve');
   await page.keyboard.press('Escape');
   await page.evaluate(() => {
-    window.__dialNotes.instance.ui.target = 'paths';
-    window.__dialNotes.instance.renderGo();
+    window.__hitmark.instance.ui.target = 'paths';
+    window.__hitmark.instance.renderGo();
   });
   await ui(page, '.send .go').click();
   const msg = await toastText(page, 'Companion not running');
   log('offline toast:', msg);
   expect(msg).toContain('Companion not running at http://127.0.0.1:9');
-  expect(await page.evaluate(() => window.__dialNotes.batch().annotations.length)).toBe(1); // nothing archived
-  await page.evaluate(() => window.__dialNotes.copy('chat'));
+  expect(await page.evaluate(() => window.__hitmark.batch().annotations.length)).toBe(1); // nothing archived
+  await page.evaluate(() => window.__hitmark.copy('chat'));
   expect((await clipboard(page))['text/plain']).toContain('Heading is fine');
   expect((await clipboard(page))['text/plain']).not.toContain('Attachments not included'); // nothing attached
 
@@ -341,7 +341,7 @@ test('companion offline shows a clear error and Copy for chat still works', asyn
   await pasteImage(page);
   await waitThumbs(page, 1);
   await save(page);
-  await page.evaluate(() => window.__dialNotes.copy('chat'));
+  await page.evaluate(() => window.__hitmark.copy('chat'));
   const toast = await toastText(page, 'Image not included in plain-text paste - start companion or use Copy image/Export');
   log('offline chat toast:', toast);
   const clip = await clipboard(page);
@@ -384,7 +384,7 @@ test("Mark's round: usage table area, footer links area, point on the background
   await save(page);
   await page.keyboard.press('Escape');
 
-  const anns = await page.evaluate(() => window.__dialNotes.batch().annotations);
+  const anns = await page.evaluate(() => window.__hitmark.batch().annotations);
   // Footer links: parallel, anchored selectors.
   expect(anns[1].targets.map((x) => x.selector)).toEqual(['footer > a:nth-of-type(1)', 'footer > a:nth-of-type(2)']);
   // Every selector in the batch is anchored and matches exactly one element.
@@ -405,7 +405,7 @@ test("Mark's round: usage table area, footer links area, point on the background
   expect(p.nearest.style.bgFrom).toBeTruthy();
   expect(p.nearest.style.background).toMatch(/^#[0-9a-f]{6}$/);
 
-  const md = await page.evaluate(() => window.__dialNotes.getMarkdown());
+  const md = await page.evaluate(() => window.__hitmark.getMarkdown());
   expect(md).toContain('Text (container, truncated):');
   expect(md).toContain('Nearest element (');
   expect(md).toContain(`(from \`${p.nearest.style.bgFrom}\`)`);
@@ -417,7 +417,7 @@ test('selector generator: siblings get parallel paths anchored on a stable ances
   await page.goto('/demo/');
   await ready(page);
   const out = await page.evaluate(() => {
-    const sel = window.__dialNotes.selectorFor;
+    const sel = window.__hitmark.selectorFor;
     const one = [...document.querySelectorAll('footer a')].map(sel);
     // A second footer makes `footer` ambiguous: both must re-anchor on <main> and stay parallel.
     const f = document.createElement('footer');
@@ -441,8 +441,8 @@ test('selector generator: siblings get parallel paths anchored on a stable ances
 
 test('bookmarklet injection into another localhost origin (CORS to companion)', async ({ browser, request }) => {
   // A separate "app" server on another port, serving the demo WITHOUT the script tag.
-  const html = (await readFile(new URL('../demo/index.html', import.meta.url), 'utf8')).replace(/<script src="\/dial-notes\.js"[^>]*><\/script>/, '');
-  expect(html).not.toContain('dial-notes.js');
+  const html = (await readFile(new URL('../demo/index.html', import.meta.url), 'utf8')).replace(/<script src="\/hitmark\.js"[^>]*><\/script>/, '');
+  expect(html).not.toContain('hitmark.js');
   const app = http.createServer((req, res) => res.writeHead(200, { 'Content-Type': 'text/html' }).end(html));
   await new Promise((r) => app.listen(4996, '127.0.0.1', r));
   try {
@@ -455,11 +455,11 @@ test('bookmarklet injection into another localhost origin (CORS to companion)', 
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4996' });
     const page = await context.newPage();
     await page.goto('http://127.0.0.1:4996/');
-    expect(await page.evaluate(() => !!window.__dialNotes)).toBe(false);
+    expect(await page.evaluate(() => !!window.__hitmark)).toBe(false);
     await page.evaluate(href.slice('javascript:'.length)); // same code a bookmark click runs
     await ready(page);
-    expect(await page.evaluate(() => !!document.querySelector('dial-notes').shadowRoot)).toBe(true);
-    expect(await page.evaluate(() => window.__dialNotes.instance.companionUrl)).toBe(COMPANION);
+    expect(await page.evaluate(() => !!document.querySelector('hitmark-overlay').shadowRoot)).toBe(true);
+    expect(await page.evaluate(() => window.__hitmark.instance.companionUrl)).toBe(COMPANION);
 
     await page.keyboard.press('c');
     const b = await center(page, '[data-testid=upgrade]');
@@ -467,8 +467,8 @@ test('bookmarklet injection into another localhost origin (CORS to companion)', 
     await writeNote(page, 'Injected via bookmarklet.');
     await save(page);
     await page.keyboard.press('Escape');
-    await page.evaluate(() => window.__dialNotes.copy('paths')); // cross-origin multipart POST
-    const res = await page.evaluate(() => window.__dialNotes.lastResult);
+    await page.evaluate(() => window.__hitmark.copy('paths')); // cross-origin multipart POST
+    const res = await page.evaluate(() => window.__hitmark.lastResult);
     log('cross-origin save:', JSON.stringify(res));
     expect(res.target).toBe('paths');
     expect(existsSync(join(res.detail, 'notes.md'))).toBe(true);
@@ -476,7 +476,7 @@ test('bookmarklet injection into another localhost origin (CORS to companion)', 
 
     // Clicking the bookmark again toggles instead of mounting twice.
     await page.evaluate(href.slice('javascript:'.length));
-    expect(await page.evaluate(() => document.querySelectorAll('dial-notes').length)).toBe(1);
+    expect(await page.evaluate(() => document.querySelectorAll('hitmark-overlay').length)).toBe(1);
     await expect(ui(page, '.toolbar')).toHaveAttribute('data-collapsed', '');
     await context.close();
   } finally {
@@ -511,7 +511,7 @@ test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, reso
   await page.keyboard.press('Escape');
 
   await test.step('copy keeps every pin and marks them copied', async () => {
-    await page.evaluate(() => window.__dialNotes.copy('chat'));
+    await page.evaluate(() => window.__hitmark.copy('chat'));
     expect(await toastText(page, 'Copied · Round 1')).not.toContain('Keep editing');
     await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(3);
     await expect(ui(page, '.pin[data-copied]')).toHaveCount(3);
@@ -543,7 +543,7 @@ test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, reso
     await expect(ui(page, '.pin[data-changed]')).toHaveCount(1, { timeout: 3000 });
     await page.evaluate(() => document.querySelector('.lede').remove());
     await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(3, { timeout: 3000 });
-    const anns = await page.evaluate(() => window.__dialNotes.batch().annotations.map((a) => ({ changed: !!a.changed, detached: !!a.detached })));
+    const anns = await page.evaluate(() => window.__hitmark.batch().annotations.map((a) => ({ changed: !!a.changed, detached: !!a.detached })));
     expect(anns).toEqual([{ changed: true, detached: false }, { changed: false, detached: true }, { changed: false, detached: false }, { changed: false, detached: false }]);
     await page.keyboard.press('l');
     await expect(ui(page, '.sec[data-sec=detached]')).toContainText('Detached');
@@ -568,11 +568,11 @@ test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, reso
   });
 
   await test.step('rounds persist across reloads', async () => {
-    await page.evaluate(() => window.__dialNotes.instance.flush());
+    await page.evaluate(() => window.__hitmark.instance.flush());
     await page.reload();
     await ready(page);
-    expect(await page.evaluate(() => window.__dialNotes.round())).toEqual({ round: 1, copied: true, copies: 2 });
-    const st = await page.evaluate(() => window.__dialNotes.batch().annotations.map((a) => [!!a.resolved, !!a.copiedAt]));
+    expect(await page.evaluate(() => window.__hitmark.round())).toEqual({ round: 1, copied: true, copies: 2 });
+    const st = await page.evaluate(() => window.__hitmark.batch().annotations.map((a) => [!!a.resolved, !!a.copiedAt]));
     expect(st).toEqual([[false, true], [false, true], [false, true], [true, true]]);
     // The reload restored the removed .lede, so it re-attaches; the h1 "changed" flag is sticky.
     await expect(ui(page, '.pin[data-copied]:not([data-hidden])')).toHaveCount(3);
@@ -587,14 +587,14 @@ test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, reso
     await expect(ui(page, '.confirm .btn.primary')).toBeFocused();
     await page.keyboard.press('Enter');
     await toastText(page, 'Round 1 archived · Round 2 started');
-    expect(await page.evaluate(() => window.__dialNotes.round())).toEqual({ round: 2, copied: false, copies: 0 });
-    const carried = await page.evaluate(() => window.__dialNotes.batch().annotations.map((a) => a.note));
+    expect(await page.evaluate(() => window.__hitmark.round())).toEqual({ round: 2, copied: false, copies: 0 });
+    const carried = await page.evaluate(() => window.__hitmark.batch().annotations.map((a) => a.note));
     expect(carried).toEqual(['Heading weight.', 'Lede copy.', 'Button label.']);
-    expect(await page.evaluate(() => window.__dialNotes.history().map((h) => [h.round, h.status, h.annotations.length, h.carried]))).toEqual([[1, 'round', 4, 3]]);
+    expect(await page.evaluate(() => window.__hitmark.history().map((h) => [h.round, h.status, h.annotations.length, h.carried]))).toEqual([[1, 'round', 4, 3]]);
     await page.reload();
     await ready(page);
-    expect(await page.evaluate(() => window.__dialNotes.round().round)).toBe(2);
-    expect(await page.evaluate(() => window.__dialNotes.history().length)).toBe(1);
+    expect(await page.evaluate(() => window.__hitmark.round().round)).toBe(2);
+    expect(await page.evaluate(() => window.__hitmark.history().length)).toBe(1);
     await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(3);
     await expect(ui(page, '.pin[data-copied]')).toHaveCount(0);
   });

@@ -1,4 +1,4 @@
-/*! Dial Notes v0.2.0 | MIT | https://github.com/ (local) */
+/*! hitmark v0.2.0 | MIT | https://github.com/ (local) */
 (() => {
   // src/css.js
   var SPRING = "linear(0, 0.067, 0.215, 0.393, 0.565, 0.714, 0.832, 0.918, 0.976, 1.012, 1.031, 1.038, 1.037, 1.032, 1.026, 1.019, 1.013, 1.008, 1.004, 1.002, 1)";
@@ -59,17 +59,17 @@
   --hl-padding: rgba(80, 180, 110, 0.22);
   /* Annotation colour: pins, area rectangles, on-page selection/hover highlights.
      The tool chrome (toolbar, buttons, focus, menus, toasts) stays neutral gray.
-     --dn-annotation is the stroke (>=3:1 on light and dark pages); --dn-annotation-fill carries
+     --hm-annotation is the stroke (>=3:1 on light and dark pages); --hm-annotation-fill carries
      white pin numbers (white on #d93036 = 4.74:1; #e5484d would be 3.91:1 and fail AA). */
-  --dn-annotation: #e5484d;
-  --dn-annotation-fill: #d93036;
-  --dn-annotation-hover: #c62a2f;
-  --dn-annotation-fg: #ffffff;
-  --dn-annotation-soft: rgba(229, 72, 77, 0.1);
-  --dn-annotation-faint: rgba(229, 72, 77, 0.05);
-  --dn-annotation-copied-bg: #f9dedf; /* quiet copied pin */
-  --dn-annotation-copied-fg: #b42318; /* 5.18:1 on the copied bg */
-  --dn-changed: #d97706; /* "changed, check it" dot */
+  --hm-annotation: #e5484d;
+  --hm-annotation-fill: #d93036;
+  --hm-annotation-hover: #c62a2f;
+  --hm-annotation-fg: #ffffff;
+  --hm-annotation-soft: rgba(229, 72, 77, 0.1);
+  --hm-annotation-faint: rgba(229, 72, 77, 0.05);
+  --hm-annotation-copied-bg: #f9dedf; /* quiet copied pin */
+  --hm-annotation-copied-fg: #b42318; /* 5.18:1 on the copied bg */
+  --hm-changed: #d97706; /* "changed, check it" dot */
   --hl-content: rgba(229, 72, 77, 0.14);
   --hl-line: rgba(229, 72, 77, 0.9);
   --edit-line: #737373; /* neutral: hovering/typing is chrome, not yet an annotation */
@@ -102,14 +102,14 @@
     --chip-fg2: #5c5c5c;
     --shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 4px 8px -4px rgba(0, 0, 0, 0.4), 0 16px 32px -8px rgba(0, 0, 0, 0.55);
     --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
-    --dn-annotation: #ff6166;
-    --dn-annotation-fill: #d93036;
-    --dn-annotation-hover: #e5484d;
-    --dn-annotation-soft: rgba(255, 97, 102, 0.14);
-    --dn-annotation-faint: rgba(255, 97, 102, 0.06);
-    --dn-annotation-copied-bg: #3b1b1c;
-    --dn-annotation-copied-fg: #ff8589; /* 6.6:1 */
-    --dn-changed: #f5a524;
+    --hm-annotation: #ff6166;
+    --hm-annotation-fill: #d93036;
+    --hm-annotation-hover: #e5484d;
+    --hm-annotation-soft: rgba(255, 97, 102, 0.14);
+    --hm-annotation-faint: rgba(255, 97, 102, 0.06);
+    --hm-annotation-copied-bg: #3b1b1c;
+    --hm-annotation-copied-fg: #ff8589; /* 6.6:1 */
+    --hm-changed: #f5a524;
     --hl-content: rgba(255, 97, 102, 0.16);
     --hl-line: rgba(255, 97, 102, 0.9);
     --edit-line: #a1a1a1;
@@ -218,8 +218,8 @@ kbd {
   position: absolute; left: var(--gx, 0px); top: var(--gy, 0px); width: 32px; height: 32px;
   border-radius: 999px; background: var(--ghost); pointer-events: none; opacity: 0;
 }
-.tbar-ghost[data-on] { animation: dn-ghost 240ms ease forwards; }
-@keyframes dn-ghost { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(0.7); } }
+.tbar-ghost[data-on] { animation: hm-ghost 240ms ease forwards; }
+@keyframes hm-ghost { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(0.7); } }
 
 /* Indicator: unresolved notes in this round, on the collapsed circle's top-right. Annotation red. */
 .tbar-ind {
@@ -234,7 +234,7 @@ kbd {
 .tbar-ind .badge {
   position: relative; top: 0; right: auto; display: block;
   min-width: 16px; height: 16px; line-height: 16px; padding: 0 4px;
-  background: var(--dn-annotation-fill); color: var(--dn-annotation-fg);
+  background: var(--hm-annotation-fill); color: var(--hm-annotation-fg);
   box-shadow: 0 0 0 1.5px var(--bg-solid);
 }
 .sep { width: 1px; height: 18px; background: var(--line2); margin: 0 3px; flex: none; }
@@ -257,14 +257,16 @@ kbd {
 }
 .badge:empty { display: none; }
 .badge .digit { display: block; }
-.badge .digit[data-out] { position: absolute; inset: 0; text-align: center; animation: dn-roll-out 240ms var(--ease-out) forwards; }
-.badge .digit[data-in] { animation: dn-roll-in 280ms var(--ease-out); }
-@keyframes dn-roll-out { to { transform: translateY(calc(-100% * var(--dir, 1))); filter: blur(3px); opacity: 0; } }
-@keyframes dn-roll-in { from { transform: translateY(calc(100% * var(--dir, 1))); filter: blur(3px); opacity: 0; } }
+.badge .digit[data-out] { position: absolute; inset: 0; text-align: center; animation: hm-roll-out 240ms var(--ease-out) forwards; }
+.badge .digit[data-in] { animation: hm-roll-in 280ms var(--ease-out); }
+@keyframes hm-roll-out { to { transform: translateY(calc(-100% * var(--dir, 1))); filter: blur(3px); opacity: 0; } }
+@keyframes hm-roll-in { from { transform: translateY(calc(100% * var(--dir, 1))); filter: blur(3px); opacity: 0; } }
 .dot {
   width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; color: var(--fg); position: relative; flex: none;
   transition: background-color 120ms ease, transform 160ms var(--ease-out);
 }
+.dot .ic:last-child, .toolbar:not([data-collapsed]) .dot .ic:first-child { display: none; } /* logo when collapsed, logoOpen when open */
+.toolbar:not([data-collapsed]) .dot .ic:last-child { display: inline-grid; }
 .dot::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; } /* fills the 36px circle */
 @media (hover: hover) and (pointer: fine) { .dot:hover { background: var(--row-hover); } }
 .dot:active { transform: scale(0.94); }
@@ -311,8 +313,8 @@ kbd {
 .ehl[data-on], .ering[data-on] { display: block; }
 .ehl { border-radius: 4px; outline: 1.5px dashed var(--edit-line); }
 .ering { border-radius: 4px; box-shadow: 0 0 0 1.5px var(--edit-line), 0 0 0 4px var(--edit-halo); }
-.emarks .emark { display: block; background: var(--dn-annotation-faint); border-bottom: 1.5px dashed var(--dn-annotation); border-radius: 2px 2px 0 0; }
-.emarks .emark[data-active] { background: var(--dn-annotation-soft); border-bottom-style: solid; }
+.emarks .emark { display: block; background: var(--hm-annotation-faint); border-bottom: 1.5px dashed var(--hm-annotation); border-radius: 2px 2px 0 0; }
+.emarks .emark[data-active] { background: var(--hm-annotation-soft); border-bottom-style: solid; }
 .hl { position: fixed; left: 0; top: 0; pointer-events: none; display: none; }
 .hl[data-on] { display: block; }
 .hl .m, .hl .b, .hl .p, .hl .c { position: absolute; box-sizing: border-box; border-style: solid; }
@@ -330,18 +332,18 @@ kbd {
 .chip .sel { overflow: hidden; text-overflow: ellipsis; }
 .chip .dim { color: var(--chip-fg2); flex: none; font-variant-numeric: tabular-nums; }
 .drawing, .outline { position: fixed; left: 0; top: 0; pointer-events: none; }
-.drawing { display: none; border-radius: 4px; border: 1.5px dashed var(--dn-annotation); background: var(--dn-annotation-soft); }
+.drawing { display: none; border-radius: 4px; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-soft); }
 .drawing[data-on] { display: block; }
-.outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--dn-annotation), 0 0 0 4px var(--dn-annotation-soft); }
-.outline[data-soft] { box-shadow: 0 0 0 1.5px var(--dn-annotation); background: var(--dn-annotation-soft); }
-.outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--dn-annotation); background: var(--dn-annotation-faint); }
-.outline[data-mark][data-active] { border-style: solid; background: var(--dn-annotation-soft); }
+.outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--hm-annotation), 0 0 0 4px var(--hm-annotation-soft); }
+.outline[data-soft] { box-shadow: 0 0 0 1.5px var(--hm-annotation); background: var(--hm-annotation-soft); }
+.outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-faint); }
+.outline[data-mark][data-active] { border-style: solid; background: var(--hm-annotation-soft); }
 
 /* ---------- Pins ---------- */
 .pin {
   position: fixed; left: 0; top: 0; min-width: 18px; height: 18px; padding: 0 5px;
   display: grid; place-items: center; pointer-events: auto;
-  background: var(--dn-annotation-fill); color: var(--dn-annotation-fg);
+  background: var(--hm-annotation-fill); color: var(--hm-annotation-fg);
   font: 600 10px/1 var(--font); font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 1.5px var(--bg-solid), 0 2px 6px rgba(0, 0, 0, 0.22);
   transform: translate(var(--x), var(--y));
@@ -353,11 +355,11 @@ kbd {
 .pin[data-kind="point"] { border-radius: 999px 999px 999px 3px; }
 .pin[data-kind="point"]::after {
   content: ""; position: absolute; left: -11px; bottom: -11px; width: 6px; height: 6px; border-radius: 999px;
-  background: var(--dn-annotation-fill); box-shadow: 0 0 0 1.5px var(--bg-solid); pointer-events: none;
+  background: var(--hm-annotation-fill); box-shadow: 0 0 0 1.5px var(--bg-solid); pointer-events: none;
 }
 /* Hover: see through the body to what is underneath; the number stays legible. */
 @media (hover: hover) and (pointer: fine) {
-  .pin:hover:not([data-active]) { background: color-mix(in srgb, var(--dn-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
+  .pin:hover:not([data-active]) { background: color-mix(in srgb, var(--hm-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
 }
 .pin > span { animation: pin-in 250ms var(--spring); display: block; }
 .pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color), 0 2px 6px rgba(0,0,0,0.22); }
@@ -366,11 +368,11 @@ kbd {
 .pin .pc { display: none; width: 9px; height: 9px; }
 .pin .pc svg { width: 9px; height: 9px; display: block; stroke-width: 3; }
 /* Copied in this round: quiet, dimmed red with a check. */
-.pin[data-copied] { background: var(--dn-annotation-copied-bg); color: var(--dn-annotation-copied-fg); box-shadow: 0 0 0 1.5px var(--bg-solid), inset 0 0 0 1px var(--dn-annotation), 0 1px 3px rgba(0, 0, 0, 0.12); }
+.pin[data-copied] { background: var(--hm-annotation-copied-bg); color: var(--hm-annotation-copied-fg); box-shadow: 0 0 0 1.5px var(--bg-solid), inset 0 0 0 1px var(--hm-annotation), 0 1px 3px rgba(0, 0, 0, 0.12); }
 .pin[data-copied] .pc { display: block; }
-.pin[data-copied][data-kind="point"]::after { background: var(--dn-annotation); opacity: 0.7; }
+.pin[data-copied][data-kind="point"]::after { background: var(--hm-annotation); opacity: 0.7; }
 /* Target changed since it was noted/copied: small amber dot on the pin's top-right. */
-.pin .cd { display: none; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--dn-changed); box-shadow: 0 0 0 1.5px var(--bg-solid); }
+.pin .cd { display: none; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--hm-changed); box-shadow: 0 0 0 1.5px var(--bg-solid); }
 .pin[data-changed] .cd { display: block; }
 /* Resolve / complete-round exits. */
 .pin, .outline[data-mark] { transition: box-shadow 120ms ease, background-color 120ms ease, opacity 180ms ease, scale 180ms var(--ease-out); }
@@ -566,8 +568,8 @@ kbd {
 
 /* Round state: tags in the list, section headings, confirm dialog. */
 .tag { display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border-radius: 5px; font-size: 10px; line-height: 16px; font-weight: 500; background: var(--row-on); color: var(--fg2); white-space: nowrap; }
-.tag[data-tone="changed"] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--dn-changed); }
-.tag[data-tone="changed"]::before { content: ""; width: 6px; height: 6px; border-radius: 9px; background: var(--dn-changed); }
+.tag[data-tone="changed"] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--hm-changed); }
+.tag[data-tone="changed"]::before { content: ""; width: 6px; height: 6px; border-radius: 9px; background: var(--hm-changed); }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .sec { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 10px 4px 4px; display: flex; align-items: center; gap: 6px; }
 .irow { display: flex; align-items: flex-start; gap: 4px; }
@@ -600,7 +602,7 @@ kbd {
 /* Review bar inside the popover: which flagged note this is, and the two decisions. */
 .rev { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-radius: 8px; background: var(--row); font-size: 12px; color: var(--fg); }
 .rev .rev-dot { width: 6px; height: 6px; border-radius: 9px; background: var(--fg2); flex: none; }
-.rev[data-level="changed"] .rev-dot { background: var(--dn-changed); }
+.rev[data-level="changed"] .rev-dot { background: var(--hm-changed); }
 .rev .rev-l { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rev .grow { flex: 1; }
 .rev .btn { height: 26px; padding: 0 8px; }
@@ -651,7 +653,10 @@ kbd {
     grip: '<circle cx="6" cy="4" r=".6"/><circle cx="10" cy="4" r=".6"/><circle cx="6" cy="8" r=".6"/><circle cx="10" cy="8" r=".6"/><circle cx="6" cy="12" r=".6"/><circle cx="10" cy="12" r=".6"/>',
     chevron: '<path d="m4.5 6.25 3.5 3.5 3.5-3.5"/>',
     minimize: '<path d="M4 8h8"/>',
-    logo: '<circle cx="8" cy="8" r="5.25"/><path d="M8 8 10.75 5.25"/><path d="M8 2.75v1M13.25 8h-1M8 13.25v-1M2.75 8h1"/>',
+    // hitmark pin glyph (art director's final package, hitmark-final/icons-snippet.js). Solid marks: the path
+    // overrides icon()'s stroke. logo -> collapsed circle (12-unit pin), logoOpen -> the same dot on the open toolbar.
+    logo: '<path fill="currentColor" stroke="none" d="M2 8A6 6 0 1 1 8 14H3A1 1 0 0 1 2 13Z"/>',
+    logoOpen: '<path fill="currentColor" stroke="none" d="M3 8.5A4.5 4.5 0 1 1 7.5 13H3.75A0.75 0.75 0 0 1 3 12.25Z"/>',
     json: '<path d="M5.5 2.75H5A1.5 1.5 0 0 0 3.5 4.25V6.5L2.5 8l1 1.5v2.25A1.5 1.5 0 0 0 5 13.25h.5M10.5 2.75h.5a1.5 1.5 0 0 1 1.5 1.5V6.5l1 1.5-1 1.5v2.25a1.5 1.5 0 0 1-1.5 1.5h-.5"/>',
     undo: '<path d="M5.5 6.75H10a2.75 2.75 0 0 1 0 5.5H7.25"/><path d="m7.75 4.25-2.5 2.5 2.5 2.5"/>',
     camera: '<path d="M2.75 5.75a1.5 1.5 0 0 1 1.5-1.5h1.25L6.5 2.75h3l1 1.5h1.25a1.5 1.5 0 0 1 1.5 1.5v5.5a1.5 1.5 0 0 1-1.5 1.5h-7.5a1.5 1.5 0 0 1-1.5-1.5Z"/><circle cx="8" cy="8.25" r="2.25"/>',
@@ -1315,7 +1320,7 @@ kbd {
     const meta = batch.page || {};
     const B = [];
     const nAtt = batch.annotations.reduce((s, a) => s + (a.attachments || []).length, 0) + (batch.screenshot ? 1 : 0);
-    B.push({ h: 1, text: "UI feedback (Dial Notes)" });
+    B.push({ h: 1, text: "UI feedback (hitmark)" });
     B.push({
       p: [
         'Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not.' + (nAtt ? ' Open the attachments before editing: "capture" attachments show the annotated spot as it is now; "reference" attachments are examples of the desired result (not the current page).' : "") + (batch.annotations.some((a) => a.kind === "text") ? ' Text edits were typed live on the page: for each one, find the element by its selector and HTML snippet, then replace the exact "before" string with the "after" string in that element only (the same string can appear elsewhere on the page).' : "")
@@ -1503,7 +1508,7 @@ kbd {
     const att = (a) => ({ file: pathFor(names.get(a.id)), name: a.name, type: a.type, size: a.size, pages: a.pages, text: a.text, textTruncated: a.textTruncated, width: a.width, height: a.height, duration: a.duration, source: a.source, role: roleOf(a) });
     return JSON.stringify(
       {
-        tool: "dial-notes",
+        tool: "hitmark",
         version: 2,
         batch: { id: batch.id, created: batch.created && new Date(batch.created).toISOString() },
         page: batch.page,
@@ -1540,26 +1545,114 @@ kbd {
   }
 
   // src/store.js
-  var DB_NAME = "dial-notes";
+  var DB_NAME = "hitmark";
   var DB_VERSION = 1;
-  var NS = "dial-notes:v2";
+  var NS = "hitmark:v2";
   var pageKey = () => `${location.origin}${location.pathname}${location.search}`;
   var draftId = () => `draft:${pageKey()}`;
+  var LEGACY_DB = "dial-notes";
+  var LEGACY_NS = "dial-notes:v2";
+  var MIGRATED_KEY = `${NS}:migrated`;
+  function openReq(req, upgrade) {
+    return new Promise((resolve2, reject) => {
+      req.onupgradeneeded = (e) => upgrade(req, e);
+      req.onsuccess = () => resolve2(req.result);
+      req.onerror = () => reject(req.error);
+      req.onblocked = () => {
+      };
+    });
+  }
+  function openLegacy() {
+    return openReq(indexedDB.open(LEGACY_DB), (req, e) => {
+      if (e.oldVersion === 0) req.transaction.abort();
+    }).catch(() => null);
+  }
+  function readAll(d, name) {
+    return new Promise((resolve2, reject) => {
+      if (!d.objectStoreNames.contains(name)) return resolve2([]);
+      const out = [];
+      const tx = d.transaction(name, "readonly");
+      const c = tx.objectStore(name).openCursor();
+      c.onsuccess = () => {
+        const cur = c.result;
+        if (!cur) return;
+        out.push([cur.primaryKey, cur.value]);
+        cur.continue();
+      };
+      tx.oncomplete = () => resolve2(out);
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+  async function migrateIDB(d) {
+    const old = await openLegacy();
+    if (!old) return 0;
+    try {
+      const batches = await readAll(old, "batches");
+      const blobs = await readAll(old, "blobs");
+      if (!batches.length && !blobs.length) return 0;
+      await new Promise((resolve2, reject) => {
+        const tx = d.transaction(["batches", "blobs"], "readwrite");
+        const copy = (store, rows, inline) => {
+          const s = tx.objectStore(store);
+          for (const [k, v] of rows) {
+            const g = s.getKey(k);
+            g.onsuccess = () => {
+              if (g.result === void 0) inline ? s.put(v) : s.put(v, k);
+            };
+          }
+        };
+        copy("batches", batches, true);
+        copy("blobs", blobs, false);
+        tx.oncomplete = resolve2;
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+      return batches.length + blobs.length;
+    } finally {
+      old.close();
+    }
+  }
+  function migrated() {
+    try {
+      return localStorage.getItem(MIGRATED_KEY) === "1";
+    } catch {
+      return null;
+    }
+  }
   var dbp = null;
   function db() {
     if (!dbp) {
-      dbp = new Promise((resolve2, reject) => {
-        const req = indexedDB.open(DB_NAME, DB_VERSION);
-        req.onupgradeneeded = () => {
-          const d = req.result;
-          if (!d.objectStoreNames.contains("batches")) d.createObjectStore("batches", { keyPath: "id" }).createIndex("pageKey", "pageKey");
-          if (!d.objectStoreNames.contains("blobs")) d.createObjectStore("blobs");
-        };
-        req.onsuccess = () => resolve2(req.result);
-        req.onerror = () => reject(req.error);
-      });
+      dbp = (async () => {
+        let fresh = false;
+        const d = await openReq(indexedDB.open(DB_NAME, DB_VERSION), (req, e) => {
+          fresh = e.oldVersion === 0;
+          const d2 = req.result;
+          if (!d2.objectStoreNames.contains("batches")) d2.createObjectStore("batches", { keyPath: "id" }).createIndex("pageKey", "pageKey");
+          if (!d2.objectStoreNames.contains("blobs")) d2.createObjectStore("blobs");
+        });
+        if (fresh || migrated() === false) {
+          try {
+            await migrateIDB(d);
+            localStorage.setItem(MIGRATED_KEY, "1");
+          } catch (e) {
+            console.warn("[hitmark] could not copy data from dial-notes", e);
+          }
+        }
+        return d;
+      })();
     }
     return dbp;
+  }
+  function legacyGet(storage, suffix) {
+    try {
+      const v = storage.getItem(`${NS}:${suffix}`);
+      if (v !== null) return v;
+      const old = storage.getItem(`${LEGACY_NS}:${suffix}`);
+      if (old !== null) storage.setItem(`${NS}:${suffix}`, old);
+      return old;
+    } catch {
+      return null;
+    }
   }
   async function run(store, mode, fn) {
     const d = await db();
@@ -1592,7 +1685,7 @@ kbd {
   function loadUI() {
     const base = { corner: "br", collapsed: false, target: "chat" };
     try {
-      const { capturePins, ...saved } = JSON.parse(localStorage.getItem(`${NS}:ui`) || "{}");
+      const { capturePins, ...saved } = JSON.parse(legacyGet(localStorage, "ui") || "{}");
       return { ...base, ...saved };
     } catch {
       return base;
@@ -1607,14 +1700,18 @@ kbd {
   var CAPTURE_KEY = `${NS}:capture-off`;
   function captureOffThisSession() {
     try {
-      return sessionStorage.getItem(CAPTURE_KEY) === "1";
+      return legacyGet(sessionStorage, "capture-off") === "1";
     } catch {
       return false;
     }
   }
   function setCaptureOffThisSession(off) {
     try {
-      off ? sessionStorage.setItem(CAPTURE_KEY, "1") : sessionStorage.removeItem(CAPTURE_KEY);
+      if (off) sessionStorage.setItem(CAPTURE_KEY, "1");
+      else {
+        sessionStorage.removeItem(CAPTURE_KEY);
+        sessionStorage.removeItem(`${LEGACY_NS}:capture-off`);
+      }
     } catch {
     }
   }
@@ -1760,7 +1857,7 @@ kbd {
   // src/targets/registry.js
   var targets = /* @__PURE__ */ new Map();
   function registerTarget(t) {
-    if (!t || !t.id || typeof t.run !== "function") throw new Error("dial-notes: a target needs an id and a run(ctx) function");
+    if (!t || !t.id || typeof t.run !== "function") throw new Error("hitmark: a target needs an id and a run(ctx) function");
     targets.set(t.id, { finishes: true, requires: null, icon: "copy", description: "", ...t });
     return () => targets.delete(t.id);
   }
@@ -1825,7 +1922,7 @@ kbd {
   var paths_default = {
     id: "paths",
     label: "Copy with file paths",
-    description: "Saves to ~/.dial-notes/inbox, absolute paths",
+    description: "Saves to ~/.hitmark/inbox, absolute paths",
     icon: "folder",
     finishes: true,
     requires: "companion",
@@ -1968,7 +2065,7 @@ kbd {
         { name: "batch.json", data: ctx.json() },
         ...files.map((f) => ({ name: `attachments/${f.name}`, data: f.blob }))
       ]);
-      const name = `dial-notes-${ctx.slug}-${ctx.stamp}.zip`;
+      const name = `hitmark-${ctx.slug}-${ctx.stamp}.zip`;
       ctx.download(zip, name);
       return { message: `Exported ${name}`, detail: `${files.length + 2} files, ${(zip.size / 1024).toFixed(0)} KB` };
     }
@@ -2077,7 +2174,7 @@ kbd {
     let inner = "";
     for (const n of el.childNodes) {
       if (n.nodeType === 3) inner += escText(textFor(n));
-      else if (n.nodeType === 1 && n.localName !== "dial-notes-edit") inner += `${openTag(n, 24)}\u2026</${n.localName}>`;
+      else if (n.nodeType === 1 && n.localName !== "hitmark-edit") inner += `${openTag(n, 24)}\u2026</${n.localName}>`;
       else if (n.nodeType === 1) inner += escText(n.textContent);
     }
     inner = inner.replace(/\s+/g, " ").trim();
@@ -2144,7 +2241,7 @@ kbd {
     reference: "Reference: an example of the desired result. Click to mark it as a capture of the spot.",
     capture: "Capture: shows the annotated spot as it is now. Click to mark it as a reference example."
   };
-  var DialNotes = class {
+  var Hitmark = class {
     constructor({ companion } = {}) {
       this.companionUrl = companion;
       this.ui = loadUI();
@@ -2173,7 +2270,7 @@ kbd {
         if (saved) this.batch = saved;
         this.batch.round ||= 1 + this.history.reduce((m, b) => Math.max(m, b.round || 0), 0);
       } catch (e) {
-        console.warn("[dial-notes] IndexedDB unavailable; notes will not persist.", e);
+        console.warn("[hitmark] IndexedDB unavailable; notes will not persist.", e);
       }
       this.persist(false);
       this.applyEdits();
@@ -2182,8 +2279,8 @@ kbd {
     }
     // ================================================================ DOM
     build() {
-      const host = this.host = document.createElement("dial-notes");
-      host.setAttribute("data-dial-notes", "");
+      const host = this.host = document.createElement("hitmark-overlay");
+      host.setAttribute("data-hitmark", "");
       const shadow = this.shadow = host.attachShadow({ mode: "open" });
       shadow.append(h("style", null, css));
       this.catcher = h("div", { class: "catcher", "aria-hidden": "true" });
@@ -2247,7 +2344,7 @@ kbd {
         h(
           "div",
           { class: "panel-head" },
-          h("div", { class: "panel-title" }, h("b", null, "Dial Notes"), this.lCount),
+          h("div", { class: "panel-title" }, h("b", null, "hitmark"), this.lCount),
           h("button", { class: "ib", type: "button", "aria-label": "Close", "data-close": "" }, icon("close"))
         ),
         h("div", { style: { padding: "0 8px" } }, h("div", { class: "tabs", role: "tablist" }, this.tabBatch, this.tabHist)),
@@ -2277,7 +2374,7 @@ kbd {
       this.recStop = h("button", { type: "button" }, icon("stop"), "Stop");
       this.recbar = h("div", { class: "recbar", role: "status" }, h("span", { class: "rec-dot" }), this.recTime, this.recStop);
       this.grip = h("button", { class: "grip", type: "button", "aria-label": "Move toolbar (drag, or arrow keys)", "data-tip": "Drag to move" }, icon("grip"));
-      this.dot = h("button", { class: "dot", type: "button", "aria-label": "Open Dial Notes", "aria-expanded": "true", "data-tip": "Dial Notes", "data-keys": "\u2325 D" }, icon("logo"));
+      this.dot = h("button", { class: "dot", type: "button", "aria-label": "Open hitmark", "aria-expanded": "true", "data-tip": "hitmark", "data-keys": "\u2325 D" }, icon("logo"), icon("logoOpen"));
       this.tools = h(
         "div",
         { class: "tbar-tools" },
@@ -2296,7 +2393,7 @@ kbd {
       this.clipEl = h("div", { class: "tbar-clip" }, this.dot, this.tools);
       this.ghost = h("span", { class: "tbar-ghost", "aria-hidden": "true" });
       this.ind = h("span", { class: "tbar-ind", "aria-hidden": "true" }, this.dotBadge);
-      this.toolbar = h("div", { class: "toolbar", role: "toolbar", "aria-label": "Dial Notes" }, this.shell, this.clipEl, this.ghost, this.ind);
+      this.toolbar = h("div", { class: "toolbar", role: "toolbar", "aria-label": "hitmark" }, this.shell, this.clipEl, this.ghost, this.ind);
       this.tip = h("div", { class: "tip", role: "tooltip" });
       this.toast = h("div", { class: "surface float toast", role: "status", "aria-live": "polite" });
       this.fixp = h("div", { class: "surface float fixp", role: "region", "aria-label": "Notes that look fixed" });
@@ -2763,7 +2860,7 @@ kbd {
     // Target of a point (viewport x, y). On a background, a big container or a container's padding /
     // gap: the container (short text), the nearest element, and the siblings the point sits between.
     pointDetails(ann, el, x, y) {
-      const skip = (n) => n === this.host || n.localName === "dial-notes";
+      const skip = (n) => n === this.host || n.localName === "hitmark-overlay";
       const hollow = isContainer(el) || isHollowHit(el, x, y, { skip });
       ann.targets = [describe(el, { style: true, container: hollow })];
       delete ann.nearest;
@@ -2782,7 +2879,7 @@ kbd {
       for (const k of ["overlaps", "common", "contained"]) delete ann[k];
       const meaningful = covered.filter(isMeaningful);
       if (meaningful.length >= 2) return;
-      const ov = overlapsIn(container || document.body, r, { skip: (n) => n === this.host || n.localName === "dial-notes" });
+      const ov = overlapsIn(container || document.body, r, { skip: (n) => n === this.host || n.localName === "hitmark-overlay" });
       if (!ov) return;
       const outside = ov.items.filter((_, i) => !ov.itemEls[i].every((el) => meaningful.some((c) => c === el || c.contains(el))));
       if (!outside.length) return;
@@ -2809,7 +2906,7 @@ kbd {
       const all = container.querySelectorAll("*");
       for (let i = 0; i < all.length && i < 4e3; i++) {
         const el = all[i];
-        if (el === this.host || el.closest("dial-notes")) continue;
+        if (el === this.host || el.closest("hitmark-overlay")) continue;
         const b = el.getBoundingClientRect();
         if (!b.width || !b.height || !inside2(b)) continue;
         let p = el.parentElement;
@@ -2960,8 +3057,8 @@ kbd {
       this.toolbar.toggleAttribute("data-collapsed", c);
       this.tools.inert = c;
       this.dot.setAttribute("aria-expanded", String(!c));
-      this.dot.setAttribute("aria-label", c ? "Open Dial Notes" : "Collapse Dial Notes");
-      this.dot.dataset.tip = c ? "Dial Notes" : "Collapse";
+      this.dot.setAttribute("aria-label", c ? "Open hitmark" : "Collapse hitmark");
+      this.dot.dataset.tip = c ? "hitmark" : "Collapse";
       if (instant) this.instant();
     }
     dropGhost(btn) {
@@ -3029,7 +3126,7 @@ kbd {
       clearTimeout(this.saveT);
       const b = this.batch;
       const p = b.annotations.length || b.screenshot ? putBatch(b) : deleteBatch(b.id);
-      this.lastSave = p.catch((e) => console.warn("[dial-notes] save failed", e));
+      this.lastSave = p.catch((e) => console.warn("[hitmark] save failed", e));
       return this.lastSave;
     }
     deleteAnn(ann) {
@@ -3406,8 +3503,8 @@ kbd {
         });
         return b;
       });
-      this.confirmEl.replaceChildren(h("b", { id: "dn-confirm-t" }, title2), body ? h("p", null, body) : null, h("div", { class: "opts" }, btns));
-      this.confirmEl.setAttribute("aria-labelledby", "dn-confirm-t");
+      this.confirmEl.replaceChildren(h("b", { id: "hm-confirm-t" }, title2), body ? h("p", null, body) : null, h("div", { class: "opts" }, btns));
+      this.confirmEl.setAttribute("aria-labelledby", "hm-confirm-t");
       this.confirmEl.setAttribute("data-open", "");
       this.updateFixPrompt();
       const cw = this.confirmEl.offsetWidth;
@@ -3765,7 +3862,7 @@ kbd {
     // ================================================================ Edit text
     // The editable thing under a hovered element: an input/textarea, or the element's own text.
     editTarget(el) {
-      if (!el || el === document.body || el.closest?.("dial-notes")) return null;
+      if (!el || el === document.body || el.closest?.("hitmark-overlay")) return null;
       if (fieldAttr(el)) return el;
       return ownText(el) ? el : null;
     }
@@ -3840,7 +3937,7 @@ kbd {
       const desc = existing ? null : describe(el, { style: true });
       const source = existing ? null : this.sourceOf(el);
       const textIndex = directTexts(el).indexOf(node);
-      const wrap = document.createElement("dial-notes-edit");
+      const wrap = document.createElement("hitmark-edit");
       wrap.style.cssText = "outline:none;cursor:text;white-space:inherit";
       wrap.contentEditable = "plaintext-only";
       if (wrap.contentEditable !== "plaintext-only") wrap.contentEditable = "true";
@@ -4044,7 +4141,7 @@ kbd {
       const before = /* @__PURE__ */ new Map([[node, ann.edit.nodeBefore]]);
       for (const a of this.batch.annotations) if (a.kind === "text" && a._applied && a._node && !a.edit.attr && a !== ann) before.set(a._node, a.edit.nodeBefore);
       const needle = ann.edit.segment.before;
-      const visible = countVisible(needle, { skip: (n) => n === this.host || n.localName === "dial-notes", textFor: (n) => before.has(n) ? before.get(n) : n.data });
+      const visible = countVisible(needle, { skip: (n) => n === this.host || n.localName === "hitmark-overlay", textFor: (n) => before.has(n) ? before.get(n) : n.data });
       return { visible, title: !!needle.trim() && norm(document.title).includes(norm(needle)) };
     }
     // The unresolved text annotation already recorded for this text node / field, if any.
@@ -4547,7 +4644,7 @@ kbd {
         try {
           ok = this.backfillOne(a);
         } catch (e) {
-          console.warn("[dial-notes] backfill failed", e);
+          console.warn("[hitmark] backfill failed", e);
         }
         a.v = NOTE_VERSION;
         if (ok) delete a.legacy;
@@ -5020,7 +5117,7 @@ kbd {
   var DEFAULT_COMPANION = "http://127.0.0.1:4999";
   function companionUrl() {
     const script = document.currentScript;
-    const cfg = window.DIAL_NOTES_COMPANION || script && script.dataset.companion;
+    const cfg = window.HITMARK_COMPANION || window.DIAL_NOTES_COMPANION || script && script.dataset.companion;
     if (cfg) return String(cfg).replace(/\/$/, "");
     try {
       if (script && script.src) {
@@ -5033,8 +5130,8 @@ kbd {
   }
   var COMPANION = typeof document !== "undefined" ? companionUrl() : DEFAULT_COMPANION;
   function mount() {
-    if (window.__dialNotes && window.__dialNotes.instance && window.__dialNotes.instance.host.isConnected) return window.__dialNotes;
-    const instance = new DialNotes({ companion: COMPANION });
+    if (window.__hitmark && window.__hitmark.instance && window.__hitmark.instance.host.isConnected) return window.__hitmark;
+    const instance = new Hitmark({ companion: COMPANION });
     const api = {
       version: VERSION,
       instance,
@@ -5044,7 +5141,7 @@ kbd {
       toggle: () => instance.setCollapsed(!instance.ui.collapsed),
       destroy: () => {
         instance.destroy();
-        delete window.__dialNotes;
+        delete window.__hitmark;
       },
       batch: () => instance.batch,
       history: () => instance.history,
@@ -5068,13 +5165,20 @@ kbd {
         return instance.lastResult;
       }
     };
-    window.__dialNotes = api;
+    window.__hitmark = api;
     return api;
+  }
+  function legacyAlias() {
+    try {
+      Object.defineProperty(window, "__dialNotes", { get: () => window.__hitmark, configurable: true });
+    } catch {
+    }
   }
   function pageMetaSafe() {
     return { url: location.href, route: location.pathname, title: document.title, viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio || 1 }, scroll: { x: scrollX, y: scrollY } };
   }
   if (typeof window !== "undefined" && typeof document !== "undefined") {
+    legacyAlias();
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount, { once: true });
     else mount();
   }

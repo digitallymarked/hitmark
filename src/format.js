@@ -161,7 +161,7 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
   const meta = batch.page || {};
   const B = [];
   const nAtt = batch.annotations.reduce((s, a) => s + (a.attachments || []).length, 0) + (batch.screenshot ? 1 : 0);
-  B.push({ h: 1, text: 'UI feedback (Dial Notes)' });
+  B.push({ h: 1, text: 'UI feedback (hitmark)' });
   B.push({
     p: [
       'Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. ' +
@@ -375,7 +375,7 @@ export function toJSON(batch, { pathFor = (n) => `attachments/${n}` } = {}) {
   const att = (a) => ({ file: pathFor(names.get(a.id)), name: a.name, type: a.type, size: a.size, pages: a.pages, text: a.text, textTruncated: a.textTruncated, width: a.width, height: a.height, duration: a.duration, source: a.source, role: roleOf(a) });
   return JSON.stringify(
     {
-      tool: 'dial-notes',
+      tool: 'hitmark',
       version: 2,
       batch: { id: batch.id, created: batch.created && new Date(batch.created).toISOString() },
       page: batch.page,

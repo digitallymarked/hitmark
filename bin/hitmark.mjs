@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// Dial Notes companion: optional local helper. Zero dependencies (Node 18+).
+// hitmark companion: optional local helper. Zero dependencies (Node 18+).
 //
-//   dial-notes serve [--port 4999] [--host 127.0.0.1]
+//   hitmark serve [--port 4999] [--host 127.0.0.1]
 //
-// - Serves dist/dial-notes.js (for the bookmarklet / script tag) and demo/.
+// - Serves dist/hitmark.js (for the bookmarklet / script tag) and demo/.
 // - POST /api/save: writes a batch to <home>/inbox/<stamp>-<slug>/ (notes.md, batch.json, attachments/)
 //   and, with pasteboard=1 on macOS, puts notes.md + attachments on the pasteboard as file URLs.
 // Only localhost origins and file:// (Origin: null) may call /api/*. Nothing is sent anywhere else.
 import http from 'node:http';
 import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, cpSync } from 'node:fs';
 import { join, resolve, dirname, extname, normalize, sep } from 'node:path';
 import { homedir, platform } from 'node:os';
 import { execFile } from 'node:child_process';
@@ -18,17 +18,44 @@ import { toMarkdown, toJSON, assignNames, slugFor } from '../src/format.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
-const HOME = process.env.DIAL_NOTES_HOME || join(homedir(), '.dial-notes');
+// HITMARK_HOME, then the pre-rename DIAL_NOTES_HOME, then ~/.hitmark.
+const HOME = process.env.HITMARK_HOME || process.env.DIAL_NOTES_HOME || join(homedir(), '.hitmark');
+const LEGACY_HOME = join(homedir(), '.dial-notes');
 const CONFIG_PATH = join(HOME, 'config.json');
+
+// One-time copy of the pre-rename home (~/.dial-notes, config + inbox) into ~/.hitmark. The old
+// folder is left untouched. Only for the default home: an explicit HITMARK_HOME/DIAL_NOTES_HOME is used as is.
+function migrateLegacyHome(home = HOME, legacy = LEGACY_HOME) {
+  if (existsSync(home) || !existsSync(legacy)) return false;
+  cpSync(legacy, home, { recursive: true, errorOnExist: false, preserveTimestamps: true });
+  const cfgPath = join(home, 'config.json');
+  try {
+    const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
+    // An inbox inside the old home moves with it; any other custom inbox stays where it is.
+    if (typeof cfg.inboxDir === 'string' && (cfg.inboxDir === legacy || cfg.inboxDir.startsWith(legacy + sep))) {
+      cfg.inboxDir = join(home, cfg.inboxDir.slice(legacy.length));
+      writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n');
+    }
+  } catch {}
+  console.log(`[hitmark] copied ${legacy} -> ${home} (the old folder was left in place)`);
+  return true;
+}
 const DEFAULT_CONFIG = { port: 4999, host: '127.0.0.1', inboxDir: join(HOME, 'inbox'), allowOrigins: [], allowFileOrigin: true, maxUploadMB: 500 };
 
 function loadConfig() {
+  if (!process.env.HITMARK_HOME && !process.env.DIAL_NOTES_HOME) {
+    try {
+      migrateLegacyHome();
+    } catch (e) {
+      console.warn(`[hitmark] could not copy ${LEGACY_HOME}: ${e.message}`);
+    }
+  }
   mkdirSync(HOME, { recursive: true });
   if (!existsSync(CONFIG_PATH)) writeFileSync(CONFIG_PATH, JSON.stringify(DEFAULT_CONFIG, null, 2) + '\n');
   try {
     return { ...DEFAULT_CONFIG, ...JSON.parse(readFileSync(CONFIG_PATH, 'utf8')) };
   } catch (e) {
-    console.warn(`[dial-notes] ${CONFIG_PATH} is not valid JSON, using defaults (${e.message})`);
+    console.warn(`[hitmark] ${CONFIG_PATH} is not valid JSON, using defaults (${e.message})`);
     return DEFAULT_CONFIG;
   }
 }
@@ -41,16 +68,16 @@ const flag = (name) => {
 };
 
 if (cmd === '--help' || cmd === '-h' || cmd === 'help') {
-  console.log(`dial-notes ${VERSION}\n\nUsage:\n  dial-notes serve [--port 4999] [--host 127.0.0.1]\n\nHome: ${HOME} (override with DIAL_NOTES_HOME)\nConfig: ${CONFIG_PATH}`);
+  console.log(`hitmark ${VERSION}\n\nUsage:\n  hitmark serve [--port 4999] [--host 127.0.0.1]\n\nHome: ${HOME} (override with HITMARK_HOME; DIAL_NOTES_HOME is still read)\nConfig: ${CONFIG_PATH}`);
   process.exit(0);
 }
 if (cmd !== 'serve') {
-  console.error(`Unknown command "${cmd}". Try: dial-notes serve`);
+  console.error(`Unknown command "${cmd}". Try: hitmark serve`);
   process.exit(2);
 }
 
 const config = loadConfig();
-const PORT = Number(flag('port') || process.env.DIAL_NOTES_PORT || config.port);
+const PORT = Number(flag('port') || process.env.HITMARK_PORT || process.env.DIAL_NOTES_PORT || config.port);
 const HOST = flag('host') || config.host;
 
 // ------------------------------------------------------------------ origin policy
@@ -220,19 +247,19 @@ async function serveFile(res, base, rel, extraHeaders = {}) {
 }
 
 function bookmarklet(origin) {
-  return `javascript:(()=>{if(window.__dialNotes){window.__dialNotes.toggle();return}const s=document.createElement('script');s.src='${origin}/dial-notes.js?'+Date.now();s.onerror=()=>alert('Dial Notes: companion not running at ${origin} (npm run serve)');document.documentElement.appendChild(s)})()`;
+  return `javascript:(()=>{if(window.__hitmark){window.__hitmark.toggle();return}const s=document.createElement('script');s.src='${origin}/hitmark.js?'+Date.now();s.onerror=()=>alert('hitmark: companion not running at ${origin} (npm run serve)');document.documentElement.appendChild(s)})()`;
 }
 
 function indexPage(origin) {
   const bm = bookmarklet(origin).replace(/"/g, '&quot;');
-  return `<!doctype html><meta charset="utf-8"><title>Dial Notes companion</title>
+  return `<!doctype html><meta charset="utf-8"><title>hitmark companion</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>body{font:14px/1.5 system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 16px;color:#171717}code,pre{font:12px ui-monospace,monospace;background:#f2f2f2;border-radius:6px;padding:2px 6px}pre{padding:12px;overflow:auto;white-space:pre-wrap;word-break:break-all}a.bm{display:inline-block;padding:8px 14px;border-radius:8px;background:#171717;color:#fff;text-decoration:none;font-weight:500}@media(prefers-color-scheme:dark){body{background:#0a0a0a;color:#ededed}code,pre{background:#1f1f1f}a.bm{background:#ededed;color:#0a0a0a}}</style>
-<h1>Dial Notes companion <small style="font-weight:400;color:#888">v${VERSION}</small></h1>
+<h1>hitmark companion <small style="font-weight:400;color:#888">v${VERSION}</small></h1>
 <p>Running on <code>${origin}</code>. Inbox: <code>${config.inboxDir}</code></p>
 <p>Drag this to your bookmarks bar, then click it on any localhost tab:</p>
-<p><a class="bm" href="${bm}">Dial Notes</a></p>
+<p><a class="bm" href="${bm}">hitmark</a></p>
 <pre>${bm.replace(/&quot;/g, '&amp;quot;')}</pre>
-<p>Script tag: <code>&lt;script src="${origin}/dial-notes.js"&gt;&lt;/script&gt;</code> · <a href="/demo/">Demo page</a></p>`;
+<p>Script tag: <code>&lt;script src="${origin}/hitmark.js"&gt;&lt;/script&gt;</code> · <a href="/demo/">Demo page</a></p>`;
 }
 
 // ------------------------------------------------------------------ server
@@ -247,7 +274,7 @@ const server = http.createServer(async (req, res) => {
   }
   try {
     if (req.method === 'GET' && url.pathname === '/api/health') {
-      return send(res, 200, { ok: true, name: 'dial-notes', version: VERSION, platform: platform(), inboxDir: config.inboxDir, pasteboardFiles: platform() === 'darwin' }, cors);
+      return send(res, 200, { ok: true, name: 'hitmark', version: VERSION, platform: platform(), inboxDir: config.inboxDir, pasteboardFiles: platform() === 'darwin' }, cors);
     }
     if (req.method === 'POST' && url.pathname === '/api/save') {
       const body = await readBody(req, config.maxUploadMB * 1048576);
@@ -256,34 +283,35 @@ const server = http.createServer(async (req, res) => {
       const wantPb = parts.some((p) => p.name === 'pasteboard' && p.data.toString() === '1');
       let pasteboard;
       if (wantPb) pasteboard = await pasteboardWriteFiles([saved.notesPath, ...saved.files]);
-      console.log(`[dial-notes] saved ${saved.dir} (${saved.files.length} attachment${saved.files.length === 1 ? '' : 's'})${wantPb ? ` · pasteboard ${pasteboard.ok ? 'ok' : 'FAILED: ' + pasteboard.error}` : ''}`);
+      console.log(`[hitmark] saved ${saved.dir} (${saved.files.length} attachment${saved.files.length === 1 ? '' : 's'})${wantPb ? ` · pasteboard ${pasteboard.ok ? 'ok' : 'FAILED: ' + pasteboard.error}` : ''}`);
       return send(res, 200, { ok: true, ...saved, pasteboard }, cors);
     }
     if (isApi) return send(res, 404, { ok: false, error: 'Unknown endpoint' }, cors);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
     const origin = `http://${req.headers.host || `${HOST}:${PORT}`}`;
     if (url.pathname === '/') return send(res, 200, indexPage(origin), { 'Content-Type': 'text/html; charset=utf-8' });
-    if (url.pathname === '/dial-notes.js' || url.pathname === '/dial-notes.min.js') {
-      return serveFile(res, join(ROOT, 'dist'), url.pathname.slice(1), { 'Access-Control-Allow-Origin': '*' });
-    }
+    // /dial-notes.js and /dial-notes.min.js: back-compat aliases for bookmarklets and script tags made before the rename.
+    const script = { '/hitmark.js': 'hitmark.js', '/hitmark.min.js': 'hitmark.min.js', '/dial-notes.js': 'hitmark.js', '/dial-notes.min.js': 'hitmark.min.js' }[url.pathname];
+    if (script) return serveFile(res, join(ROOT, 'dist'), script, { 'Access-Control-Allow-Origin': '*' });
+    if (url.pathname === '/favicon.svg' || url.pathname === '/favicon.ico') return serveFile(res, join(ROOT, 'assets', 'brand'), 'favicon.svg');
     if (url.pathname === '/demo') return send(res, 301, '', { Location: '/demo/' });
     if (url.pathname.startsWith('/demo/')) return serveFile(res, join(ROOT, 'demo'), decodeURIComponent(url.pathname.slice('/demo/'.length)) || '.');
     return send(res, 404, 'Not found');
   } catch (e) {
-    console.error('[dial-notes]', e);
+    console.error('[hitmark]', e);
     return send(res, e.status || 500, { ok: false, error: e.message }, cors);
   }
 });
 
 server.on('error', (e) => {
-  if (e.code === 'EADDRINUSE') console.error(`[dial-notes] Port ${PORT} is in use. Is the companion already running? Try --port.`);
-  else console.error('[dial-notes]', e);
+  if (e.code === 'EADDRINUSE') console.error(`[hitmark] Port ${PORT} is in use. Is the companion already running? Try --port.`);
+  else console.error('[hitmark]', e);
   process.exit(1);
 });
 server.listen(PORT, HOST, () => {
   const origin = `http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`;
-  console.log(`[dial-notes] companion v${VERSION} on ${origin}`);
-  console.log(`[dial-notes] script:  ${origin}/dial-notes.js`);
-  console.log(`[dial-notes] demo:    ${origin}/demo/`);
-  console.log(`[dial-notes] inbox:   ${config.inboxDir}`);
+  console.log(`[hitmark] companion v${VERSION} on ${origin}`);
+  console.log(`[hitmark] script:  ${origin}/hitmark.js`);
+  console.log(`[hitmark] demo:    ${origin}/demo/`);
+  console.log(`[hitmark] inbox:   ${config.inboxDir}`);
 });

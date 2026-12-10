@@ -1,18 +1,18 @@
 // Shared helpers for the headless suite. Playwright locators pierce open shadow roots,
-// so `ui(page, '.pop textarea')` finds elements inside <dial-notes>.
+// so `ui(page, '.pop textarea')` finds elements inside <hitmark-overlay>.
 import { expect } from '@playwright/test';
 
-export const ui = (page, sel) => page.locator(`dial-notes ${sel}`);
+export const ui = (page, sel) => page.locator(`hitmark-overlay ${sel}`);
 
 export async function ready(page) {
-  await page.waitForFunction(() => window.__dialNotes && window.__dialNotes.instance);
-  await page.evaluate(() => window.__dialNotes.ready);
+  await page.waitForFunction(() => window.__hitmark && window.__hitmark.instance);
+  await page.evaluate(() => window.__hitmark.ready);
 }
 
 // Headless has no screen to share: feed the capture pipeline an animated canvas stream instead.
 export async function fakeCapture(page) {
   await page.evaluate(() => {
-    window.__dialNotes.setStreamProvider(async () => {
+    window.__hitmark.setStreamProvider(async () => {
       const c = document.createElement('canvas');
       c.width = innerWidth;
       c.height = innerHeight;
@@ -35,7 +35,7 @@ export async function fakeCapture(page) {
 // share sees): visible pins, area/element marks, and whether any of our chrome leaks in.
 export async function watchCapture(page) {
   await page.evaluate(() => {
-    const root = document.querySelector('dial-notes').shadowRoot.querySelector('.root');
+    const root = document.querySelector('hitmark-overlay').shadowRoot.querySelector('.root');
     const vis = (el) => !!el && getComputedStyle(el).visibility === 'visible';
     const all = (sel) => [...root.querySelectorAll(sel)];
     window.__capSnaps = [];
@@ -70,7 +70,7 @@ export async function pasteImage(page, { w = 160, h = 100, name = 'pasted.png' }
       const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
       const dt = new DataTransfer();
       dt.items.add(new File([blob], name, { type: 'image/png' }));
-      const ta = document.querySelector('dial-notes').shadowRoot.querySelector('.pop textarea');
+      const ta = document.querySelector('hitmark-overlay').shadowRoot.querySelector('.pop textarea');
       ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true, composed: true }));
     },
     { w, h, name },
@@ -86,7 +86,7 @@ export async function dropImage(page) {
     const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg'));
     const dt = new DataTransfer();
     dt.items.add(new File([blob], 'dropped.jpg', { type: 'image/jpeg' }));
-    const pop = document.querySelector('dial-notes').shadowRoot.querySelector('.pop');
+    const pop = document.querySelector('hitmark-overlay').shadowRoot.querySelector('.pop');
     pop.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true, composed: true }));
     pop.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, composed: true }));
   });
@@ -139,7 +139,7 @@ export async function idbSummary(page) {
   return page.evaluate(
     () =>
       new Promise((resolve, reject) => {
-        const req = indexedDB.open('dial-notes');
+        const req = indexedDB.open('hitmark');
         req.onsuccess = () => {
           const db = req.result;
           const tx = db.transaction(['batches', 'blobs'], 'readonly');

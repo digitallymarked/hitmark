@@ -70,17 +70,17 @@ export const css = /* css */ `
   --hl-padding: rgba(80, 180, 110, 0.22);
   /* Annotation colour: pins, area rectangles, on-page selection/hover highlights.
      The tool chrome (toolbar, buttons, focus, menus, toasts) stays neutral gray.
-     --dn-annotation is the stroke (>=3:1 on light and dark pages); --dn-annotation-fill carries
+     --hm-annotation is the stroke (>=3:1 on light and dark pages); --hm-annotation-fill carries
      white pin numbers (white on #d93036 = 4.74:1; #e5484d would be 3.91:1 and fail AA). */
-  --dn-annotation: #e5484d;
-  --dn-annotation-fill: #d93036;
-  --dn-annotation-hover: #c62a2f;
-  --dn-annotation-fg: #ffffff;
-  --dn-annotation-soft: rgba(229, 72, 77, 0.1);
-  --dn-annotation-faint: rgba(229, 72, 77, 0.05);
-  --dn-annotation-copied-bg: #f9dedf; /* quiet copied pin */
-  --dn-annotation-copied-fg: #b42318; /* 5.18:1 on the copied bg */
-  --dn-changed: #d97706; /* "changed, check it" dot */
+  --hm-annotation: #e5484d;
+  --hm-annotation-fill: #d93036;
+  --hm-annotation-hover: #c62a2f;
+  --hm-annotation-fg: #ffffff;
+  --hm-annotation-soft: rgba(229, 72, 77, 0.1);
+  --hm-annotation-faint: rgba(229, 72, 77, 0.05);
+  --hm-annotation-copied-bg: #f9dedf; /* quiet copied pin */
+  --hm-annotation-copied-fg: #b42318; /* 5.18:1 on the copied bg */
+  --hm-changed: #d97706; /* "changed, check it" dot */
   --hl-content: rgba(229, 72, 77, 0.14);
   --hl-line: rgba(229, 72, 77, 0.9);
   --edit-line: #737373; /* neutral: hovering/typing is chrome, not yet an annotation */
@@ -113,14 +113,14 @@ export const css = /* css */ `
     --chip-fg2: #5c5c5c;
     --shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 4px 8px -4px rgba(0, 0, 0, 0.4), 0 16px 32px -8px rgba(0, 0, 0, 0.55);
     --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
-    --dn-annotation: #ff6166;
-    --dn-annotation-fill: #d93036;
-    --dn-annotation-hover: #e5484d;
-    --dn-annotation-soft: rgba(255, 97, 102, 0.14);
-    --dn-annotation-faint: rgba(255, 97, 102, 0.06);
-    --dn-annotation-copied-bg: #3b1b1c;
-    --dn-annotation-copied-fg: #ff8589; /* 6.6:1 */
-    --dn-changed: #f5a524;
+    --hm-annotation: #ff6166;
+    --hm-annotation-fill: #d93036;
+    --hm-annotation-hover: #e5484d;
+    --hm-annotation-soft: rgba(255, 97, 102, 0.14);
+    --hm-annotation-faint: rgba(255, 97, 102, 0.06);
+    --hm-annotation-copied-bg: #3b1b1c;
+    --hm-annotation-copied-fg: #ff8589; /* 6.6:1 */
+    --hm-changed: #f5a524;
     --hl-content: rgba(255, 97, 102, 0.16);
     --hl-line: rgba(255, 97, 102, 0.9);
     --edit-line: #a1a1a1;
@@ -229,8 +229,8 @@ kbd {
   position: absolute; left: var(--gx, 0px); top: var(--gy, 0px); width: 32px; height: 32px;
   border-radius: 999px; background: var(--ghost); pointer-events: none; opacity: 0;
 }
-.tbar-ghost[data-on] { animation: dn-ghost 240ms ease forwards; }
-@keyframes dn-ghost { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(0.7); } }
+.tbar-ghost[data-on] { animation: hm-ghost 240ms ease forwards; }
+@keyframes hm-ghost { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(0.7); } }
 
 /* Indicator: unresolved notes in this round, on the collapsed circle's top-right. Annotation red. */
 .tbar-ind {
@@ -245,7 +245,7 @@ kbd {
 .tbar-ind .badge {
   position: relative; top: 0; right: auto; display: block;
   min-width: 16px; height: 16px; line-height: 16px; padding: 0 4px;
-  background: var(--dn-annotation-fill); color: var(--dn-annotation-fg);
+  background: var(--hm-annotation-fill); color: var(--hm-annotation-fg);
   box-shadow: 0 0 0 1.5px var(--bg-solid);
 }
 .sep { width: 1px; height: 18px; background: var(--line2); margin: 0 3px; flex: none; }
@@ -268,14 +268,16 @@ kbd {
 }
 .badge:empty { display: none; }
 .badge .digit { display: block; }
-.badge .digit[data-out] { position: absolute; inset: 0; text-align: center; animation: dn-roll-out 240ms var(--ease-out) forwards; }
-.badge .digit[data-in] { animation: dn-roll-in 280ms var(--ease-out); }
-@keyframes dn-roll-out { to { transform: translateY(calc(-100% * var(--dir, 1))); filter: blur(3px); opacity: 0; } }
-@keyframes dn-roll-in { from { transform: translateY(calc(100% * var(--dir, 1))); filter: blur(3px); opacity: 0; } }
+.badge .digit[data-out] { position: absolute; inset: 0; text-align: center; animation: hm-roll-out 240ms var(--ease-out) forwards; }
+.badge .digit[data-in] { animation: hm-roll-in 280ms var(--ease-out); }
+@keyframes hm-roll-out { to { transform: translateY(calc(-100% * var(--dir, 1))); filter: blur(3px); opacity: 0; } }
+@keyframes hm-roll-in { from { transform: translateY(calc(100% * var(--dir, 1))); filter: blur(3px); opacity: 0; } }
 .dot {
   width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; color: var(--fg); position: relative; flex: none;
   transition: background-color 120ms ease, transform 160ms var(--ease-out);
 }
+.dot .ic:last-child, .toolbar:not([data-collapsed]) .dot .ic:first-child { display: none; } /* logo when collapsed, logoOpen when open */
+.toolbar:not([data-collapsed]) .dot .ic:last-child { display: inline-grid; }
 .dot::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; } /* fills the 36px circle */
 @media (hover: hover) and (pointer: fine) { .dot:hover { background: var(--row-hover); } }
 .dot:active { transform: scale(0.94); }
@@ -322,8 +324,8 @@ kbd {
 .ehl[data-on], .ering[data-on] { display: block; }
 .ehl { border-radius: 4px; outline: 1.5px dashed var(--edit-line); }
 .ering { border-radius: 4px; box-shadow: 0 0 0 1.5px var(--edit-line), 0 0 0 4px var(--edit-halo); }
-.emarks .emark { display: block; background: var(--dn-annotation-faint); border-bottom: 1.5px dashed var(--dn-annotation); border-radius: 2px 2px 0 0; }
-.emarks .emark[data-active] { background: var(--dn-annotation-soft); border-bottom-style: solid; }
+.emarks .emark { display: block; background: var(--hm-annotation-faint); border-bottom: 1.5px dashed var(--hm-annotation); border-radius: 2px 2px 0 0; }
+.emarks .emark[data-active] { background: var(--hm-annotation-soft); border-bottom-style: solid; }
 .hl { position: fixed; left: 0; top: 0; pointer-events: none; display: none; }
 .hl[data-on] { display: block; }
 .hl .m, .hl .b, .hl .p, .hl .c { position: absolute; box-sizing: border-box; border-style: solid; }
@@ -341,18 +343,18 @@ kbd {
 .chip .sel { overflow: hidden; text-overflow: ellipsis; }
 .chip .dim { color: var(--chip-fg2); flex: none; font-variant-numeric: tabular-nums; }
 .drawing, .outline { position: fixed; left: 0; top: 0; pointer-events: none; }
-.drawing { display: none; border-radius: 4px; border: 1.5px dashed var(--dn-annotation); background: var(--dn-annotation-soft); }
+.drawing { display: none; border-radius: 4px; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-soft); }
 .drawing[data-on] { display: block; }
-.outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--dn-annotation), 0 0 0 4px var(--dn-annotation-soft); }
-.outline[data-soft] { box-shadow: 0 0 0 1.5px var(--dn-annotation); background: var(--dn-annotation-soft); }
-.outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--dn-annotation); background: var(--dn-annotation-faint); }
-.outline[data-mark][data-active] { border-style: solid; background: var(--dn-annotation-soft); }
+.outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--hm-annotation), 0 0 0 4px var(--hm-annotation-soft); }
+.outline[data-soft] { box-shadow: 0 0 0 1.5px var(--hm-annotation); background: var(--hm-annotation-soft); }
+.outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-faint); }
+.outline[data-mark][data-active] { border-style: solid; background: var(--hm-annotation-soft); }
 
 /* ---------- Pins ---------- */
 .pin {
   position: fixed; left: 0; top: 0; min-width: 18px; height: 18px; padding: 0 5px;
   display: grid; place-items: center; pointer-events: auto;
-  background: var(--dn-annotation-fill); color: var(--dn-annotation-fg);
+  background: var(--hm-annotation-fill); color: var(--hm-annotation-fg);
   font: 600 10px/1 var(--font); font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 1.5px var(--bg-solid), 0 2px 6px rgba(0, 0, 0, 0.22);
   transform: translate(var(--x), var(--y));
@@ -364,11 +366,11 @@ kbd {
 .pin[data-kind="point"] { border-radius: 999px 999px 999px 3px; }
 .pin[data-kind="point"]::after {
   content: ""; position: absolute; left: -11px; bottom: -11px; width: 6px; height: 6px; border-radius: 999px;
-  background: var(--dn-annotation-fill); box-shadow: 0 0 0 1.5px var(--bg-solid); pointer-events: none;
+  background: var(--hm-annotation-fill); box-shadow: 0 0 0 1.5px var(--bg-solid); pointer-events: none;
 }
 /* Hover: see through the body to what is underneath; the number stays legible. */
 @media (hover: hover) and (pointer: fine) {
-  .pin:hover:not([data-active]) { background: color-mix(in srgb, var(--dn-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
+  .pin:hover:not([data-active]) { background: color-mix(in srgb, var(--hm-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
 }
 .pin > span { animation: pin-in 250ms var(--spring); display: block; }
 .pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color), 0 2px 6px rgba(0,0,0,0.22); }
@@ -377,11 +379,11 @@ kbd {
 .pin .pc { display: none; width: 9px; height: 9px; }
 .pin .pc svg { width: 9px; height: 9px; display: block; stroke-width: 3; }
 /* Copied in this round: quiet, dimmed red with a check. */
-.pin[data-copied] { background: var(--dn-annotation-copied-bg); color: var(--dn-annotation-copied-fg); box-shadow: 0 0 0 1.5px var(--bg-solid), inset 0 0 0 1px var(--dn-annotation), 0 1px 3px rgba(0, 0, 0, 0.12); }
+.pin[data-copied] { background: var(--hm-annotation-copied-bg); color: var(--hm-annotation-copied-fg); box-shadow: 0 0 0 1.5px var(--bg-solid), inset 0 0 0 1px var(--hm-annotation), 0 1px 3px rgba(0, 0, 0, 0.12); }
 .pin[data-copied] .pc { display: block; }
-.pin[data-copied][data-kind="point"]::after { background: var(--dn-annotation); opacity: 0.7; }
+.pin[data-copied][data-kind="point"]::after { background: var(--hm-annotation); opacity: 0.7; }
 /* Target changed since it was noted/copied: small amber dot on the pin's top-right. */
-.pin .cd { display: none; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--dn-changed); box-shadow: 0 0 0 1.5px var(--bg-solid); }
+.pin .cd { display: none; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--hm-changed); box-shadow: 0 0 0 1.5px var(--bg-solid); }
 .pin[data-changed] .cd { display: block; }
 /* Resolve / complete-round exits. */
 .pin, .outline[data-mark] { transition: box-shadow 120ms ease, background-color 120ms ease, opacity 180ms ease, scale 180ms var(--ease-out); }
@@ -577,8 +579,8 @@ kbd {
 
 /* Round state: tags in the list, section headings, confirm dialog. */
 .tag { display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border-radius: 5px; font-size: 10px; line-height: 16px; font-weight: 500; background: var(--row-on); color: var(--fg2); white-space: nowrap; }
-.tag[data-tone="changed"] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--dn-changed); }
-.tag[data-tone="changed"]::before { content: ""; width: 6px; height: 6px; border-radius: 9px; background: var(--dn-changed); }
+.tag[data-tone="changed"] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--hm-changed); }
+.tag[data-tone="changed"]::before { content: ""; width: 6px; height: 6px; border-radius: 9px; background: var(--hm-changed); }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .sec { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 10px 4px 4px; display: flex; align-items: center; gap: 6px; }
 .irow { display: flex; align-items: flex-start; gap: 4px; }
@@ -611,7 +613,7 @@ kbd {
 /* Review bar inside the popover: which flagged note this is, and the two decisions. */
 .rev { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-radius: 8px; background: var(--row); font-size: 12px; color: var(--fg); }
 .rev .rev-dot { width: 6px; height: 6px; border-radius: 9px; background: var(--fg2); flex: none; }
-.rev[data-level="changed"] .rev-dot { background: var(--dn-changed); }
+.rev[data-level="changed"] .rev-dot { background: var(--hm-changed); }
 .rev .rev-l { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rev .grow { flex: 1; }
 .rev .btn { height: 26px; padding: 0 8px; }

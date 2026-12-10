@@ -18,7 +18,7 @@
 const targets = new Map();
 
 export function registerTarget(t) {
-  if (!t || !t.id || typeof t.run !== 'function') throw new Error('dial-notes: a target needs an id and a run(ctx) function');
+  if (!t || !t.id || typeof t.run !== 'function') throw new Error('hitmark: a target needs an id and a run(ctx) function');
   targets.set(t.id, { finishes: true, requires: null, icon: 'copy', description: '', ...t });
   return () => targets.delete(t.id);
 }

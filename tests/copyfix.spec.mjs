@@ -28,7 +28,7 @@ async function drag(page, r) {
 // Mark's two boxes (page coordinates at 1920×963, scrolled to the top).
 const AMOUNT = { x: 1286, y: 318, w: 78, h: 165 };
 const BULLETS = { x: 489, y: 368, w: 31, h: 127 };
-const anns = (page) => page.evaluate(() => window.__dialNotes.batch().annotations);
+const anns = (page) => page.evaluate(() => window.__hitmark.batch().annotations);
 
 async function markAreas(page, { dropRef = false } = {}) {
   await page.keyboard.press('c');
@@ -58,7 +58,7 @@ test('area over a table column: falls back to the cells it overlaps, collapsed i
   expect(col.common.selector).toMatch(/table$/);
   expect(col.targets.length).toBeGreaterThanOrEqual(3);
 
-  const md = await page.evaluate(() => window.__dialNotes.getMarkdown());
+  const md = await page.evaluate(() => window.__hitmark.getMarkdown());
   expect(md).not.toContain('Covers 0 elements');
   expect(md).toContain(`\`${cells.selector}\` ×3`);
   expect(md).toContain('"$140.00", "$140.00", "$120.00"');
@@ -81,7 +81,7 @@ test('area over list bullets: li pattern with first text and a leading-edge / bu
   expect(li.hint).toMatch(/bullet/);
   expect(await page.evaluate((s) => document.querySelectorAll(s).length, li.selector)).toBe(4);
   expect(bul.common.selector).toBe('#plan > ul.features');
-  const md = await page.evaluate(() => window.__dialNotes.getMarkdown());
+  const md = await page.evaluate(() => window.__hitmark.getMarkdown());
   log(md.split('## 2.')[1]);
   expect(md).toContain(`\`${li.selector}\` ×4`);
   expect(md).toContain('"Unlimited projects"');
@@ -97,7 +97,7 @@ test('area notes get an automatic area capture (pin + outline in frame); when ca
     await expect.poll(async () => (await anns(page)).map((a) => a.autoCapture?.status)).toEqual(['unsupported', 'unsupported']);
     expect((await anns(page)).map((a) => a.attachments.length)).toEqual([0, 0]);
     await expect(ui(page, '.toast[data-tone=error]')).toHaveCount(0);
-    const md = await page.evaluate(() => window.__dialNotes.getMarkdown());
+    const md = await page.evaluate(() => window.__hitmark.getMarkdown());
     expect(md).toContain('Area capture: not attached (screen capture is not available in this browser');
     await context.close();
   });
@@ -118,7 +118,7 @@ test('area notes get an automatic area capture (pin + outline in frame); when ca
     expect(snaps.length).toBeGreaterThanOrEqual(2);
     for (const s of snaps) expect(s).toMatchObject({ mode: 'capture', toolbar: false, pop: false });
     expect(snaps.every((s) => s.pins >= 1 && s.marks >= 1)).toBe(true);
-    const md = await page.evaluate(() => window.__dialNotes.getMarkdown());
+    const md = await page.evaluate(() => window.__hitmark.getMarkdown());
     expect(md).toContain('area capture');
     await context.close();
   });
@@ -128,14 +128,14 @@ test('area notes get an automatic area capture (pin + outline in frame); when ca
 async function editWord(page, sel, { prefix = '', replace = null, suffix = '' }, fx = 0.3) {
   const b = await page.locator(sel).first().boundingBox();
   await page.mouse.click(b.x + Math.min(b.width * fx, 60), b.y + b.height / 2);
-  await expect(page.locator('dial-notes-edit')).toHaveCount(1);
+  await expect(page.locator('hitmark-edit')).toHaveCount(1);
   if (replace != null) await page.keyboard.type(replace);
   else {
     if (prefix) (await page.keyboard.press('ArrowLeft'), await page.keyboard.type(prefix));
     if (suffix) (await page.keyboard.press('End'), await page.keyboard.type(suffix));
   }
   await page.keyboard.press('Enter');
-  await expect(page.locator('dial-notes-edit')).toHaveCount(0);
+  await expect(page.locator('hitmark-edit')).toHaveCount(0);
 }
 
 test('text edits carry the element snippet and parent; an ambiguous before string gets an occurrence warning', async ({ browser }) => {
@@ -157,7 +157,7 @@ test('text edits carry the element snippet and parent; an ambiguous before strin
   expect(seats.parent.tag).toBe('div');
   expect(seats.occurrences).toMatchObject({ visible: 1, title: false });
 
-  const md = await page.evaluate(() => window.__dialNotes.getMarkdown());
+  const md = await page.evaluate(() => window.__hitmark.getMarkdown());
   log(md.split('## 1.')[1].split('## 3.')[0]);
   expect(md).toContain('find the element by its selector and HTML snippet');
   expect(md).toContain('HTML before the edit: `<h1>Billing</h1>`');
@@ -199,7 +199,7 @@ test('attachment roles: pasted/dropped default to reference, captures to capture
   await waitThumbs(page, 2);
   await ui(page, '.pop .act').filter({ hasText: 'Capture' }).click();
   await waitThumbs(page, 3);
-  const roles = () => page.evaluate(() => (window.__dialNotes.instance.active?.ann || window.__dialNotes.batch().annotations[0]).attachments.map((a) => [a.source, a.role]));
+  const roles = () => page.evaluate(() => (window.__hitmark.instance.active?.ann || window.__hitmark.batch().annotations[0]).attachments.map((a) => [a.source, a.role]));
   expect(await roles()).toEqual([['paste', 'reference'], ['drop', 'reference'], ['capture', 'capture']]);
 
   await test.step('the chip shows the role and a click toggles it (keyboard reachable, labelled)', async () => {
@@ -218,20 +218,20 @@ test('attachment roles: pasted/dropped default to reference, captures to capture
   await save(page);
   await page.keyboard.press('Escape');
 
-  const md = await page.evaluate(() => window.__dialNotes.getMarkdown());
+  const md = await page.evaluate(() => window.__hitmark.getMarkdown());
   log(md.split('## 1.')[1]);
   expect(md).toContain('pasted) — reference: example of the desired result');
   expect(md).toContain('dropped) — reference: example of the desired result');
   expect(md).toContain('area capture) — capture: shows the annotated spot');
   expect(md).toContain('"capture" attachments show the annotated spot as it is now; "reference" attachments are examples of the desired result');
   expect(md).not.toContain('Attachments show what each note points at');
-  const json = JSON.parse(await page.evaluate(() => window.__dialNotes.getJSON()));
+  const json = JSON.parse(await page.evaluate(() => window.__hitmark.getJSON()));
   expect(json.annotations[0].attachments.map((a) => a.role)).toEqual(['reference', 'reference', 'capture']);
   // Persisted: the role survives a reload.
-  await page.evaluate(() => window.__dialNotes.instance.flush());
+  await page.evaluate(() => window.__hitmark.instance.flush());
   await page.reload();
   await ready(page);
-  expect(await page.evaluate(() => window.__dialNotes.batch().annotations[0].attachments.map((a) => a.role))).toEqual(['reference', 'reference', 'capture']);
+  expect(await page.evaluate(() => window.__hitmark.batch().annotations[0].attachments.map((a) => a.role))).toEqual(['reference', 'reference', 'capture']);
   expect(errors).toEqual([]);
   await context.close();
 });

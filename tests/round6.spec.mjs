@@ -9,8 +9,8 @@ import { ui, ready, writeNote, save, clipboard, toastText, waitThumbs } from './
 const ORIGIN = 'http://127.0.0.1:4997';
 const FILES = '/Users/markmarkov/.hermes/cache/scratch/dial-notes-testfiles';
 const log = (...a) => console.log('   ', ...a);
-const anns = (page) => page.evaluate(() => window.__dialNotes.batch().annotations);
-const md = (page) => page.evaluate(() => window.__dialNotes.getMarkdown());
+const anns = (page) => page.evaluate(() => window.__hitmark.batch().annotations);
+const md = (page) => page.evaluate(() => window.__hitmark.getMarkdown());
 
 async function open(browser, { init } = {}) {
   const context = await browser.newContext({ viewport: { width: 1920, height: 963 } });
@@ -42,7 +42,7 @@ async function dropFiles(page, files) {
       const data = f.b64 ? Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0)) : new Uint8Array(f.size);
       dt.items.add(new File([data], f.name, { type: f.type }));
     }
-    const pop = document.querySelector('dial-notes').shadowRoot.querySelector('.pop');
+    const pop = document.querySelector('hitmark-overlay').shadowRoot.querySelector('.pop');
     pop.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true, composed: true }));
     pop.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, composed: true }));
   }, files);
@@ -66,7 +66,7 @@ test('any file type attaches: PDF and Markdown as file cards (reference), inline
     await expect(cards.nth(0).locator(':scope > .ic svg')).toHaveCount(1);
     await expect(ui(page, '.pop .thumbs .thumb video')).toHaveCount(1);
   });
-  const [a] = (await anns(page)).length ? await anns(page) : [await page.evaluate(() => window.__dialNotes.instance.active.ann)];
+  const [a] = (await anns(page)).length ? await anns(page) : [await page.evaluate(() => window.__hitmark.instance.active.ann)];
   expect(a.attachments.map((x) => [x.name, x.role])).toEqual([['billing-brief.pdf', 'reference'], ['billing-copy-spec.md', 'reference'], ['test-clip.mp4', 'reference']]);
   expect(a.attachments[0].pages).toBe(2);
 
@@ -87,7 +87,7 @@ test('any file type attaches: PDF and Markdown as file cards (reference), inline
   expect(m).not.toMatch(/```pdf/);
 
   await test.step('Copy for chat with the companion saves every file and lists absolute paths', async () => {
-    await page.evaluate(() => window.__dialNotes.copy('chat'));
+    await page.evaluate(() => window.__hitmark.copy('chat'));
     await toastText(page, 'Copied · Round 1');
     const text = (await clipboard(page))['text/plain'];
     const dir = /Saved batch: `(.+)\/notes\.md`/.exec(text)[1];
@@ -167,7 +167,7 @@ test('a note with no description and no attachments: Copy warns (Add / Copy anyw
   await save(page);
   await page.keyboard.press('Escape');
   // Reopen note 2 and remove its only attachment: it stays in the round with nothing in it.
-  await page.evaluate(() => window.__dialNotes.instance.focusAnn(window.__dialNotes.instance.batch.annotations[1]));
+  await page.evaluate(() => window.__hitmark.instance.focusAnn(window.__hitmark.instance.batch.annotations[1]));
   await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
   await ui(page, '.pop .thumb button[aria-label="Remove attachment"]').click();
   await waitThumbs(page, 0);
@@ -207,10 +207,10 @@ test('nearest element is the smallest true edge distance (Mark: 510,493 in #plan
   const word = async (sel, keys) => {
     const b = await page.locator(sel).first().boundingBox();
     await page.mouse.click(b.x + Math.min(b.width * 0.2, 60), b.y + b.height / 2);
-    await page.locator('dial-notes-edit').waitFor();
+    await page.locator('hitmark-edit').waitFor();
     await keys();
     await page.keyboard.press('Enter');
-    await page.locator('dial-notes-edit').waitFor({ state: 'detached' });
+    await page.locator('hitmark-edit').waitFor({ state: 'detached' });
   };
   await page.keyboard.press('t');
   await word('main > h1', async () => (await page.keyboard.press('End'), await page.keyboard.type(' page')));
@@ -336,7 +336,7 @@ test('area capture asks once per page session, explains first, uses a one-click 
   });
   await test.step('Enable asks again (a click), turns capture on and fills in the visible areas', async () => {
     await page.evaluate(() => {
-      window.__dialNotes.setStreamProvider(async () => {
+      window.__hitmark.setStreamProvider(async () => {
         window.__gdm.push('enable');
         const c = document.createElement('canvas');
         c.width = innerWidth;
@@ -381,7 +381,7 @@ test('notes made with an older version: Copy backfills from the live DOM, or say
       ],
     };
     await new Promise((res, rej) => {
-      const r = indexedDB.open('dial-notes');
+      const r = indexedDB.open('hitmark');
       r.onsuccess = () => {
         const tx = r.result.transaction('batches', 'readwrite');
         tx.objectStore('batches').put(batch);
@@ -393,7 +393,7 @@ test('notes made with an older version: Copy backfills from the live DOM, or say
   await page.reload();
   await ready(page);
   expect(await page.locator('main > h1').innerText()).toBe('Billing page');
-  await page.evaluate(() => window.__dialNotes.copy('chat'));
+  await page.evaluate(() => window.__hitmark.copy('chat'));
   await toastText(page, 'Copied · Round 3');
   const text = (await clipboard(page))['text/plain'];
   log(text.split('## 1.')[1]);

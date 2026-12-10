@@ -14,7 +14,7 @@ import { join } from 'node:path';
 
 const URL_ = process.argv[2] || 'http://127.0.0.1:4999/demo/';
 const OUT = process.argv[3] || null;
-const FILES = process.env.DIAL_NOTES_TESTFILES || '/Users/markmarkov/.hermes/cache/scratch/dial-notes-testfiles';
+const FILES = process.env.HITMARK_TESTFILES || '/Users/markmarkov/.hermes/cache/scratch/dial-notes-testfiles';
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1920, height: 963 } });
 await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(URL_).origin });
@@ -23,17 +23,17 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 await page.exposeBinding('__dnShot', async ({ page }) => (await page.screenshot({ type: 'png' })).toString('base64'));
 await page.goto(URL_);
-await page.waitForFunction(() => window.__dialNotes && window.__dialNotes.instance);
-await page.evaluate(() => window.__dialNotes.ready);
+await page.waitForFunction(() => window.__hitmark && window.__hitmark.instance);
+await page.evaluate(() => window.__hitmark.ready);
 await page.evaluate(() =>
-  window.__dialNotes.setStreamProvider(async () => {
+  window.__hitmark.setStreamProvider(async () => {
     const c = document.createElement('canvas');
     c.width = innerWidth;
     c.height = innerHeight;
     const g = c.getContext('2d');
     g.fillStyle = '#fff';
     g.fillRect(0, 0, c.width, c.height);
-    const root = document.querySelector('dial-notes').shadowRoot.querySelector('.root');
+    const root = document.querySelector('hitmark-overlay').shadowRoot.querySelector('.root');
     const stream = c.captureStream(30);
     let live = true;
     stream.getVideoTracks()[0].addEventListener('ended', () => (live = false));
@@ -56,10 +56,10 @@ await page.evaluate(() =>
 const word = async (sel, fx, keys) => {
   const b = await page.locator(sel).first().boundingBox();
   await page.mouse.click(b.x + Math.min(b.width * fx, 60), b.y + b.height / 2);
-  await page.locator('dial-notes-edit').waitFor();
+  await page.locator('hitmark-edit').waitFor();
   await keys();
   await page.keyboard.press('Enter');
-  await page.locator('dial-notes-edit').waitFor({ state: 'detached' });
+  await page.locator('hitmark-edit').waitFor({ state: 'detached' });
 };
 const drag = async (r) => {
   await page.mouse.move(r.x, r.y);
@@ -68,26 +68,26 @@ const drag = async (r) => {
   await page.mouse.move(r.x + r.w, r.y + r.h, { steps: 4 });
   await page.mouse.up();
 };
-const pop = (s) => page.locator(`dial-notes .pop ${s}`);
+const pop = (s) => page.locator(`hitmark .pop ${s}`);
 const saveNote = async () => {
   await pop('textarea').press('ControlOrMeta+Enter');
-  await page.waitForFunction(() => !document.querySelector('dial-notes').shadowRoot.querySelector('.pop').hasAttribute('data-open'), null, { timeout: 5000 }).catch(async (e) => {
-    console.error(await page.evaluate(() => { const i = window.__dialNotes.instance; return JSON.stringify({ active: i.active && i.active.ann.kind, note: i.popNote.value, n: i.batch.annotations.length, focus: i.shadow.activeElement && i.shadow.activeElement.className, toast: i.toast.innerText }); }));
+  await page.waitForFunction(() => !document.querySelector('hitmark-overlay').shadowRoot.querySelector('.pop').hasAttribute('data-open'), null, { timeout: 5000 }).catch(async (e) => {
+    console.error(await page.evaluate(() => { const i = window.__hitmark.instance; return JSON.stringify({ active: i.active && i.active.ann.kind, note: i.popNote.value, n: i.batch.annotations.length, focus: i.shadow.activeElement && i.shadow.activeElement.className, toast: i.toast.innerText }); }));
     throw e;
   });
 };
 // Let an area's automatic capture finish first: while it grabs a frame the overlay hides its chrome.
-const captured = () => page.waitForFunction(() => window.__dialNotes.batch().annotations.every((a) => a.kind !== 'area' || (a.autoCapture && a.autoCapture.status !== 'pending')), null, { timeout: 15_000 });
+const captured = () => page.waitForFunction(() => window.__hitmark.batch().annotations.every((a) => a.kind !== 'area' || (a.autoCapture && a.autoCapture.status !== 'pending')), null, { timeout: 15_000 });
 const dropFiles = async (specs) => {
   const files = specs.map(([name, type]) => ({ name, type, b64: readFileSync(join(FILES, name)).toString('base64') }));
   await page.evaluate(async (files) => {
     const dt = new DataTransfer();
     for (const f of files) dt.items.add(new File([Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0))], f.name, { type: f.type }));
-    const el = document.querySelector('dial-notes').shadowRoot.querySelector('.pop');
+    const el = document.querySelector('hitmark-overlay').shadowRoot.querySelector('.pop');
     el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true, composed: true }));
     el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, composed: true }));
   }, files);
-  await page.waitForFunction((n) => document.querySelector('dial-notes').shadowRoot.querySelectorAll('.pop .thumbs .thumb').length >= n, files.length);
+  await page.waitForFunction((n) => document.querySelector('hitmark-overlay').shadowRoot.querySelectorAll('.pop .thumbs .thumb').length >= n, files.length);
 };
 
 // Text edits: h1 Billing → "Billing page", and the lede.
@@ -117,26 +117,26 @@ await pop('textarea').fill('Follow the brief and the copy spec for the billing p
 await dropFiles([['billing-brief.pdf', 'application/pdf'], ['billing-copy-spec.md', 'text/markdown']]);
 await saveNote();
 await page.keyboard.press('Escape');
-await page.waitForFunction(() => window.__dialNotes.batch().annotations.filter((a) => a.kind === 'area').every((a) => a.autoCapture && a.autoCapture.status !== 'pending'), null, { timeout: 15_000 });
+await page.waitForFunction(() => window.__hitmark.batch().annotations.filter((a) => a.kind === 'area').every((a) => a.autoCapture && a.autoCapture.status !== 'pending'), null, { timeout: 15_000 });
 
 const goBtn = async () => {
-  const b = await page.locator('dial-notes .send .go').boundingBox();
+  const b = await page.locator('hitmark-overlay .send .go').boundingBox();
   return [b.x + b.width / 2, b.y + b.height / 2];
 };
 await page.mouse.click(...(await goBtn()));
 // One note has no description: the copy flow warns first (Add / Copy anyway).
-const warn = page.locator('dial-notes .toast').filter({ hasText: 'no description' });
+const warn = page.locator('hitmark-overlay .toast').filter({ hasText: 'no description' });
 await warn.waitFor({ timeout: 5_000 });
 console.error('copy warning:', (await warn.innerText()).replace(/\s+/g, ' '));
-const anyway = page.locator('dial-notes .toast .btn').filter({ hasText: 'Copy anyway' });
+const anyway = page.locator('hitmark-overlay .toast .btn').filter({ hasText: 'Copy anyway' });
 const ab = await anyway.boundingBox();
 await page.mouse.click(ab.x + ab.width / 2, ab.y + ab.height / 2);
-await page.locator('dial-notes .toast').filter({ hasText: 'Copied · Round' }).waitFor({ timeout: 15_000 });
+await page.locator('hitmark-overlay .toast').filter({ hasText: 'Copied · Round' }).waitFor({ timeout: 15_000 });
 const text = await page.evaluate(async () => {
   for (const it of await navigator.clipboard.read()) if (it.types.includes('text/plain')) return (await it.getType('text/plain')).text();
   return '';
 });
-const caps = await page.evaluate(() => window.__dialNotes.batch().annotations.filter((a) => a.kind === 'area').map((a) => a.autoCapture));
+const caps = await page.evaluate(() => window.__hitmark.batch().annotations.filter((a) => a.kind === 'area').map((a) => a.autoCapture));
 console.error('area captures:', JSON.stringify(caps), errors.length ? `page errors: ${errors}` : 'no page errors');
 if (OUT) writeFileSync(OUT, text);
 process.stdout.write(text);

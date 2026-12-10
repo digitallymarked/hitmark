@@ -2,7 +2,7 @@
 // so rich editors (chat apps, docs) receive the pictures and plain fields receive the text.
 //
 // Plain-text pastes cannot carry images. So when the companion is reachable, the batch is also
-// saved to ~/.dial-notes/inbox/<batch>/ and the text/plain flavour points at the saved files by
+// saved to ~/.hitmark/inbox/<batch>/ and the text/plain flavour points at the saved files by
 // ABSOLUTE path (a local agent can open them). When it is offline, the text keeps relative paths
 // and says plainly that the attachments were not included.
 const MAX_INLINE = 8 * 1024 * 1024;

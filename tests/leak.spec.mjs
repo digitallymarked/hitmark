@@ -1,11 +1,11 @@
 // Style isolation, both directions:
-//  - host -> overlay: a page with hostile global CSS must not change how Dial Notes renders.
-//  - overlay -> host: injecting and using Dial Notes must not change any host element's computed style.
+//  - host -> overlay: a page with hostile global CSS must not change how hitmark renders.
+//  - overlay -> host: injecting and using hitmark must not change any host element's computed style.
 import { test, expect } from '@playwright/test';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { ui, ready } from './helpers.mjs';
 
-const DIST = new URL('../dist/dial-notes.js', import.meta.url).pathname;
+const DIST = new URL('../dist/hitmark.js', import.meta.url).pathname;
 const SHOTS = new URL('../screenshots/', import.meta.url).pathname;
 mkdirSync(SHOTS, { recursive: true });
 const log = (...a) => console.log('   ', ...a);
@@ -15,7 +15,7 @@ const PROPS = ['display', 'position', 'font-family', 'font-size', 'font-weight',
 async function snapshot(page, limit = 600, props = PROPS) {
   return page.evaluate(
     ({ props, limit }) => {
-      const els = [...document.querySelectorAll('html, body, body *')].filter((e) => e.localName !== 'dial-notes' && !e.closest('dial-notes') && e.localName !== 'script').slice(0, limit);
+      const els = [...document.querySelectorAll('html, body, body *')].filter((e) => e.localName !== 'hitmark-overlay' && !e.closest('hitmark-overlay') && e.localName !== 'script').slice(0, limit);
       return {
         count: els.length,
         attrs: els.map((e) => `${e.getAttribute('style') || ''}§${e.getAttribute('class') || ''}`),
@@ -57,10 +57,10 @@ async function exercise(page) {
 }
 
 test('demo page: no host style changes after injecting and using the overlay', async ({ page }) => {
-  await page.route('**/dial-notes.js', (r) => r.abort());
+  await page.route('**/hitmark.js', (r) => r.abort());
   await page.goto('/demo/');
   const before = await snapshot(page);
-  await page.unroute('**/dial-notes.js');
+  await page.unroute('**/hitmark.js');
   await page.addScriptTag({ path: DIST });
   await ready(page);
   await exercise(page);
@@ -77,20 +77,20 @@ test('hostile CSS page: overlay renders identically, page unchanged', async ({ p
   await ready(ref);
   const measure = (p) =>
     p.evaluate(() => {
-      const root = document.querySelector('dial-notes').shadowRoot;
+      const root = document.querySelector('hitmark-overlay').shadowRoot;
       const tb = root.querySelector('.toolbar').getBoundingClientRect();
       const cs = getComputedStyle(root.querySelector('.toolbar'));
       const btn = getComputedStyle(root.querySelector('.tb'));
-      const host = getComputedStyle(document.querySelector('dial-notes'));
+      const host = getComputedStyle(document.querySelector('hitmark-overlay'));
       return { w: Math.round(tb.width), h: Math.round(tb.height), font: cs.fontFamily, size: cs.fontSize, ls: cs.letterSpacing, btnBg: btn.backgroundColor, btnPad: btn.padding, btnBorder: btn.borderTopWidth, hostDisplay: host.display, hostOpacity: host.opacity, hostTransform: host.transform, hostFilter: host.filter };
     });
   const expected = await measure(ref);
   await ref.close();
 
-  await page.route('**/dial-notes.js', (r) => r.abort());
+  await page.route('**/hitmark.js', (r) => r.abort());
   await page.goto('/demo/stress.html');
   const before = await snapshot(page);
-  await page.unroute('**/dial-notes.js');
+  await page.unroute('**/hitmark.js');
   await page.addScriptTag({ path: DIST });
   await ready(page);
   const got = await measure(page);
@@ -136,7 +136,7 @@ test('real-world page (tailwindcss.com, live): no leakage either way', async ({ 
   const d = diff(before2, after, volatile);
   log(`tailwindcss.com: compared ${before.count} elements × ${LIVE_PROPS.length} properties; differences: ${d.length}`);
   if (d.length) log(d.slice(0, 10).join('\n'));
-  const fontInside = await page.evaluate(() => getComputedStyle(document.querySelector('dial-notes').shadowRoot.querySelector('.toolbar')).fontFamily);
+  const fontInside = await page.evaluate(() => getComputedStyle(document.querySelector('hitmark-overlay').shadowRoot.querySelector('.toolbar')).fontFamily);
   log('overlay font inside shadow:', fontInside);
   expect(fontInside).toContain('Geist');
   await page.waitForTimeout(400);

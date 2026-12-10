@@ -35,7 +35,7 @@ mkdirSync(STILLS, { recursive: true });
 const ff = (...args) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args]);
 
 // ---------------------------------------------------------------- temp demo + server
-const TMP = mkdtempSync(join(process.env.TMPDIR || tmpdir(), 'dial-notes-demo-'));
+const TMP = mkdtempSync(join(process.env.TMPDIR || tmpdir(), 'hitmark-demo-'));
 const SRC = join(TMP, 'index.html');
 const ORIGINAL = readFileSync(join(ROOT, 'demo/index.html'), 'utf8');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml' };
@@ -43,7 +43,7 @@ const server = http.createServer((req, res) => {
   const u = new URL(req.url, ORIGIN).pathname;
   let file = null;
   if (u === '/demo/' || u === '/demo/index.html') file = SRC;
-  else if (u === '/dial-notes.js') file = join(ROOT, 'dist/dial-notes.js');
+  else if (u === '/hitmark.js') file = join(ROOT, 'dist/hitmark.js');
   else if (u.startsWith('/demo/assets/')) file = join(ROOT, u.slice(1));
   if (!file || !existsSync(file)) return res.writeHead(404).end('not found');
   res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' }).end(readFileSync(file));
@@ -67,7 +67,7 @@ function applyFix() {
 // A fake cursor and a caption live on <html> (outside <body>, which the overlay observes).
 const INIT = () => {
   const mo = (window.__mo = { anims: [], now: 0, on: false });
-  const sr = () => window.__dialNotes?.instance?.shadow;
+  const sr = () => window.__hitmark?.instance?.shadow;
   mo.adopt = () => {
     if (!mo.on || !sr()) return;
     for (const a of sr().getAnimations()) {
@@ -197,7 +197,7 @@ function makeFilm(page, stepped, dir) {
 
 // ---------------------------------------------------------------- the scenario
 async function scenario(page, film) {
-  const box = async (sel) => (sel.startsWith('dn:') ? page.locator(`dial-notes ${sel.slice(3)}`) : page.locator(sel)).first().boundingBox();
+  const box = async (sel) => (sel.startsWith('hm:') ? page.locator(`hitmark-overlay ${sel.slice(3)}`) : page.locator(sel)).first().boundingBox();
   const centerOf = async (sel) => {
     const b = await box(sel);
     return [b.x + b.width / 2, b.y + b.height / 2];
@@ -206,7 +206,7 @@ async function scenario(page, film) {
 
   await film.caption('Round 1: three text edits and one area note');
   await film.hold(900);
-  await film.click(...(await centerOf('dn:.tb[data-action=text]')));
+  await film.click(...(await centerOf('hm:.tb[data-action=text]')));
   // Text edit 1: h1 "Billing" -> "My Billing"
   let b = await box('main > h1');
   await film.click(b.x + 30, b.y + b.height / 2);
@@ -225,7 +225,7 @@ async function scenario(page, film) {
   await press('Enter', 400);
   await press('Escape', 200);
   // Area over the Amount column.
-  await film.click(...(await centerOf('dn:.tb[data-action=point]')));
+  await film.click(...(await centerOf('hm:.tb[data-action=point]')));
   const th = await box('#usage th:nth-child(3)');
   const last = await box('#usage tbody tr:last-child td:nth-child(3)');
   const r = { x: Math.round(th.x - 4), y: Math.round(th.y + 6), w: Math.round(th.width * 0.62), h: Math.round(last.y + last.height - th.y) };
@@ -239,42 +239,42 @@ async function scenario(page, film) {
   await press('Escape', 200);
   await film.hold(500);
   await film.caption('Copy for chat, paste it to the LLM');
-  await film.click(...(await centerOf('dn:.send .go')), 500);
+  await film.click(...(await centerOf('hm:.send .go')), 500);
   await film.hold(1600);
 
   await film.caption('The LLM edits the source: 2 of the 3 text edits, and the Amount column. Reload.');
   await film.hold(1400);
   applyFix();
-  await page.evaluate(() => window.__dialNotes.instance.flush());
+  await page.evaluate(() => window.__hitmark.instance.flush());
   await page.evaluate((p) => sessionStorage.setItem('cursor', p), `translate(${film.pos.x - 2}px, ${film.pos.y - 1}px)`);
   await page.reload({ waitUntil: 'load' });
-  await page.waitForFunction(() => window.__dialNotes && window.__dialNotes.instance);
-  await page.evaluate(() => window.__dialNotes.ready);
+  await page.waitForFunction(() => window.__hitmark && window.__hitmark.instance);
+  await page.evaluate(() => window.__hitmark.ready);
   // The prompt opens a frame after load (its transition was adopted paused by the setAttribute hook).
-  await page.waitForFunction(() => document.querySelector('dial-notes').shadowRoot.querySelector('.fixp')?.hasAttribute('data-open'));
-  await film.caption('Dial Notes notices: 2 fixed · 1 changed');
+  await page.waitForFunction(() => document.querySelector('hitmark-overlay').shadowRoot.querySelector('.fixp')?.hasAttribute('data-open'));
+  await film.caption('hitmark notices: 2 fixed · 1 changed');
   film.enterStart = film.frames();
   await film.act(() => {}, 400);
   film.enterEnd = film.frames();
   await film.hold(1800);
 
   await film.caption('Review steps through them, pin by pin');
-  await film.click(...(await centerOf('dn:.fixp .btn[data-fx=review]')), 450);
+  await film.click(...(await centerOf('hm:.fixp .btn[data-fx=review]')), 450);
   await film.hold(1600);
   await film.caption('Resolve all: the 2 fixed text edits (Undo in the toast)');
-  await film.click(...(await centerOf('dn:.fixp .btn[data-fx=resolve]')), 600);
+  await film.click(...(await centerOf('hm:.fixp .btn[data-fx=resolve]')), 600);
   await film.hold(1600);
   await film.caption('The changed area is next: checked, Resolve');
-  await page.waitForFunction(() => document.querySelector('dial-notes').shadowRoot.querySelector('.pop')?.hasAttribute('data-open'));
+  await page.waitForFunction(() => document.querySelector('hitmark-overlay').shadowRoot.querySelector('.pop')?.hasAttribute('data-open'));
   await film.hold(600);
-  await film.click(...(await centerOf('dn:.pop .rev .btn.primary')), 600);
+  await film.click(...(await centerOf('hm:.pop .rev .btn.primary')), 600);
   await film.hold(1400);
   await film.caption('Every flagged note handled: Complete round');
   await film.hold(800);
-  await film.click(...(await centerOf('dn:.fixp .btn[data-fx=complete]')), 450);
+  await film.click(...(await centerOf('hm:.fixp .btn[data-fx=complete]')), 450);
   await film.hold(1300);
   await film.caption('The unfixed note (182 gB) carries over into Round 2');
-  await film.click(...(await centerOf('dn:.confirm .btn.primary')), 600);
+  await film.click(...(await centerOf('hm:.confirm .btn.primary')), 600);
   await film.hold(2200);
   await film.caption('');
   await film.hold(400);
@@ -298,11 +298,11 @@ async function run({ stepped }) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`${ORIGIN}/demo/`);
-  await page.waitForFunction(() => window.__dialNotes && window.__dialNotes.instance);
-  await page.evaluate(() => window.__dialNotes.ready);
+  await page.waitForFunction(() => window.__hitmark && window.__hitmark.instance);
+  await page.evaluate(() => window.__hitmark.ready);
   const film = makeFilm(page, stepped, dir);
   await scenario(page, film);
-  const state = await page.evaluate(() => ({ round: window.__dialNotes.round(), notes: window.__dialNotes.batch().annotations.map((a) => a.edit?.segment || a.note), history: window.__dialNotes.history().map((h) => [h.round, h.annotations.map((a) => !!a.resolved)]) }));
+  const state = await page.evaluate(() => ({ round: window.__hitmark.round(), notes: window.__hitmark.batch().annotations.map((a) => a.edit?.segment || a.note), history: window.__hitmark.history().map((h) => [h.round, h.annotations.map((a) => !!a.resolved)]) }));
   console.log(stepped ? 'stepped' : 'realtime', 'end state:', JSON.stringify(state), errors.length ? `ERRORS: ${errors}` : 'no page errors');
   const video = page.video();
   await context.close();

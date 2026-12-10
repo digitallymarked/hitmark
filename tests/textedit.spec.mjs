@@ -8,9 +8,9 @@ import { ui, ready, writeNote, save, center, clipboard, toastText } from './help
 import { changedSegment } from '../src/textedit.js';
 
 const ORIGIN = 'http://127.0.0.1:4997';
-const OUT = join(process.env.DIAL_NOTES_TEST_HOME, 'test-output');
+const OUT = join(process.env.HITMARK_TEST_HOME, 'test-output');
 const log = (...a) => console.log('   ', ...a);
-const anns = (page) => page.evaluate(() => window.__dialNotes.batch().annotations.map((a) => ({ id: a.id, kind: a.kind, note: a.note, changed: !!a.changed, edit: a.edit })));
+const anns = (page) => page.evaluate(() => window.__hitmark.batch().annotations.map((a) => ({ id: a.id, kind: a.kind, note: a.note, changed: !!a.changed, edit: a.edit })));
 const h2Text = (page) => page.evaluate(() => document.querySelector('.plan-head h2').textContent);
 
 async function setup(browser, opts = {}) {
@@ -28,18 +28,18 @@ async function setup(browser, opts = {}) {
 async function clickText(page, sel, fx = 0.25) {
   const b = await page.locator(sel).first().boundingBox();
   await page.mouse.click(b.x + Math.min(b.width * fx, 60), b.y + b.height / 2);
-  await expect(page.locator('dial-notes-edit')).toHaveCount(1);
+  await expect(page.locator('hitmark-edit')).toHaveCount(1);
 }
 
 // After a commit: nothing of ours opens or takes focus. The popover and panels stay closed and
 // hidden, focus is back on the page, and Edit text mode is still on for the next piece of text.
 async function committedQuietly(page) {
-  await expect(page.locator('dial-notes-edit')).toHaveCount(0);
+  await expect(page.locator('hitmark-edit')).toHaveCount(0);
   await expect(ui(page, '.pop')).not.toHaveAttribute('data-open', '');
   await expect(ui(page, '.pop')).toBeHidden();
   await expect(ui(page, '.panel[data-open]')).toHaveCount(0);
   await expect(ui(page, '.tb[data-action=text]')).toHaveAttribute('aria-pressed', 'true');
-  expect(await page.evaluate(() => [document.activeElement === document.body, !!document.querySelector('dial-notes').shadowRoot.activeElement])).toEqual([true, false]);
+  expect(await page.evaluate(() => [document.activeElement === document.body, !!document.querySelector('hitmark-overlay').shadowRoot.activeElement])).toEqual([true, false]);
 }
 
 // Open a note's popover from its pin (in Edit text mode the pin stays clickable).
@@ -80,21 +80,21 @@ test('edit text: hover hint, click-to-edit, Enter commits a Text edit with befor
       parent: document.activeElement.parentElement.localName,
     }));
     log('editing:', JSON.stringify(st));
-    expect(st).toEqual({ active: 'dial-notes-edit', ce: 'plaintext-only', sel: 'plan', parent: 'h2' });
+    expect(st).toEqual({ active: 'hitmark-edit', ce: 'plaintext-only', sel: 'plan', parent: 'h2' });
     await expect(ui(page, '.ering')).toHaveAttribute('data-on', '');
     // Single-letter shortcuts (T, E, C, S, L, X) are inert while editing: they type.
     let downloads = 0;
     page.on('download', () => downloads++);
     await page.keyboard.press('ArrowRight');
     await page.keyboard.type('tecslx');
-    expect(await page.locator('dial-notes-edit').textContent()).toBe('Pro plantecslx');
+    expect(await page.locator('hitmark-edit').textContent()).toBe('Pro plantecslx');
     await expect(ui(page, '.tb[data-action=text]')).toHaveAttribute('aria-pressed', 'true');
     await expect(ui(page, '.panel')).not.toHaveAttribute('data-open', '');
     for (let i = 0; i < 6; i++) await page.keyboard.press('Backspace');
     expect(downloads).toBe(0);
     // Shift+Enter in a single-line heading inserts nothing.
     await page.keyboard.press('Shift+Enter');
-    expect(await page.locator('dial-notes-edit').textContent()).toBe('Pro plan');
+    expect(await page.locator('hitmark-edit').textContent()).toBe('Pro plan');
     await page.keyboard.type(' (billed yearly)');
     await page.keyboard.press('Enter');
   });
@@ -115,9 +115,9 @@ test('edit text: hover hint, click-to-edit, Enter commits a Text edit with befor
 
   await test.step('the next click edits another piece of text straight away', async () => {
     await clickText(page, 'h1');
-    expect(await page.evaluate(() => [document.activeElement.localName, document.activeElement.parentElement.localName])).toEqual(['dial-notes-edit', 'h1']);
+    expect(await page.evaluate(() => [document.activeElement.localName, document.activeElement.parentElement.localName])).toEqual(['hitmark-edit', 'h1']);
     await page.keyboard.press('Escape');
-    await expect(page.locator('dial-notes-edit')).toHaveCount(0);
+    await expect(page.locator('hitmark-edit')).toHaveCount(0);
     expect(await anns(page)).toHaveLength(1);
     await expect(ui(page, '.tb[data-action=text]')).toHaveAttribute('aria-pressed', 'true');
   });
@@ -148,7 +148,7 @@ test('edit text: hover hint, click-to-edit, Enter commits a Text edit with befor
 
   let md = '';
   await test.step('copy for chat: section with Type, Selector, Element, Note, diff block and changed segment', async () => {
-    await page.evaluate(() => window.__dialNotes.copy('chat'));
+    await page.evaluate(() => window.__hitmark.copy('chat'));
     await toastText(page, 'Copied · Round 1');
     const clip = await clipboard(page);
     md = clip['text/plain'];
@@ -169,7 +169,7 @@ test('edit text: hover hint, click-to-edit, Enter commits a Text edit with befor
   });
 
   await test.step('other targets carry it too: paths (companion), zip notes.md + batch.json, JSON', async () => {
-    await page.evaluate(() => window.__dialNotes.copy('paths', { scope: 'all' }));
+    await page.evaluate(() => window.__hitmark.copy('paths', { scope: 'all' }));
     await toastText(page, 'Copied · Round 1');
     const paths = (await clipboard(page))['text/plain'];
     expect(paths).toContain('```diff\n- Pro plan\n+ Pro plan (billed yearly)\n```');
@@ -182,13 +182,13 @@ test('edit text: hover hint, click-to-edit, Enter commits a Text edit with befor
     expect(notes).toContain('Changed segment: "Pro plan" → "Pro plan (billed yearly)"');
     const bj = JSON.parse(execFileSync('unzip', ['-p', zipPath, 'batch.json'], { encoding: 'utf8' }));
     expect(bj.annotations[0].edit.nodeAfter).toBe('Pro plan (billed yearly)');
-    const json = JSON.parse(await page.evaluate(() => window.__dialNotes.getJSON()));
+    const json = JSON.parse(await page.evaluate(() => window.__hitmark.getJSON()));
     expect(json.annotations[0]).toMatchObject({ kind: 'text', edit: { before: 'Pro plan', after: 'Pro plan (billed yearly)' } });
   });
 
   await test.step('editing the same element again updates the same annotation, still without a popover', async () => {
     await clickText(page, '.plan-head h2', 0.2);
-    expect(await page.locator('dial-notes-edit').textContent()).toBe('Pro plan (billed yearly)');
+    expect(await page.locator('hitmark-edit').textContent()).toBe('Pro plan (billed yearly)');
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('Pro plan, billed yearly');
     await page.keyboard.press('Enter');
@@ -226,9 +226,9 @@ test('edit text: Esc cancels, click outside commits, links and buttons never fir
   await test.step('Esc cancels and restores the original text', async () => {
     await clickText(page, '.plan-head h2');
     await page.keyboard.type('Nope');
-    expect(await page.locator('dial-notes-edit').textContent()).toContain('Nope');
+    expect(await page.locator('hitmark-edit').textContent()).toContain('Nope');
     await page.keyboard.press('Escape');
-    await expect(page.locator('dial-notes-edit')).toHaveCount(0);
+    await expect(page.locator('hitmark-edit')).toHaveCount(0);
     expect(await page.evaluate(() => document.querySelector('.plan-head h2').outerHTML)).toBe('<h2 style="margin:0;font-size:18px;color:var(--muted)">Pro plan</h2>');
     expect(await anns(page)).toEqual([]);
     await expect(ui(page, '.tb[data-action=text]')).toHaveAttribute('aria-pressed', 'true'); // still in the mode
@@ -264,7 +264,7 @@ test('edit text: Esc cancels, click outside commits, links and buttons never fir
     await page.keyboard.press('ArrowDown'); // h1
     await expect(ui(page, '.chip')).toContainText('h1');
     await page.keyboard.press('Enter');
-    await expect(page.locator('h1 dial-notes-edit')).toHaveCount(1);
+    await expect(page.locator('h1 hitmark-edit')).toHaveCount(1);
     expect(await page.evaluate(() => String(getSelection()))).toBe('Billing');
     await page.keyboard.type('Plans & billing');
     await page.keyboard.press('Enter');
@@ -283,7 +283,7 @@ test('edit text: revert + undo, persistence and re-apply after reload, source fi
   await page.keyboard.press('Escape');
 
   await test.step('reload re-applies the edit where the page still shows the before text', async () => {
-    await page.evaluate(() => window.__dialNotes.instance.flush());
+    await page.evaluate(() => window.__hitmark.instance.flush());
     await page.reload();
     await ready(page);
     await expect.poll(() => h2Text(page)).toBe('Pro plan (billed yearly)');
@@ -318,12 +318,12 @@ test('edit text: revert + undo, persistence and re-apply after reload, source fi
   });
 
   await test.step('source fixed: the page now shows the after text -> "likely fixed, check it"', async () => {
-    await page.evaluate(() => window.__dialNotes.instance.flush());
+    await page.evaluate(() => window.__hitmark.instance.flush());
     // Clear the sticky flag first so the reload decides on its own.
     await page.evaluate(() => {
-      const a = window.__dialNotes.batch().annotations[0];
+      const a = window.__hitmark.batch().annotations[0];
       delete a.changed;
-      return window.__dialNotes.instance.flush();
+      return window.__hitmark.instance.flush();
     });
     await page.route('**/demo/', async (route) => {
       const res = await route.fetch();
@@ -338,7 +338,7 @@ test('edit text: revert + undo, persistence and re-apply after reload, source fi
     await expect(ui(page, '.pin[data-changed]')).toHaveCount(1);
     await page.keyboard.press('l');
     await expect(ui(page, '.tag[data-tone=changed]')).toHaveText('Likely fixed, check it');
-    const md = await page.evaluate(() => window.__dialNotes.getMarkdown());
+    const md = await page.evaluate(() => window.__hitmark.getMarkdown());
     expect(md).toContain('likely already fixed in source');
     await page.unroute('**/demo/');
   });
@@ -378,7 +378,7 @@ test('edit text: input placeholder and value edits are recorded as attribute cha
     ['placeholder', 'Email address', 'Teammate email'],
     ['value', '10 seats', '12 seats'],
   ]);
-  const md = await page.evaluate(() => window.__dialNotes.getMarkdown());
+  const md = await page.evaluate(() => window.__hitmark.getMarkdown());
   expect(md).toContain('## 1. Placeholder edit on input "Email address"');
   expect(md).toContain('Attribute: placeholder');
   expect(md).toContain('```diff\n- Email address\n+ Teammate email\n```');
@@ -401,7 +401,7 @@ test('edit text: mixed children keep their markup; raw whitespace round-trips; l
     const before = await page.evaluate(() => document.querySelector('footer').innerHTML);
     const f = await page.locator('footer').boundingBox();
     await page.mouse.click(f.x + 60, f.y + f.height / 2); // "Acme"
-    expect(await page.evaluate(() => document.querySelector('dial-notes-edit').textContent)).toBe('© 2026 Acme Inc. ·'); // trimmed core
+    expect(await page.evaluate(() => document.querySelector('hitmark-edit').textContent)).toBe('© 2026 Acme Inc. ·'); // trimmed core
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('© 2026 Acme Corp. ·');
     await page.keyboard.press('Enter');
@@ -434,7 +434,7 @@ test('edit text: mixed children keep their markup; raw whitespace round-trips; l
     expect(a.edit.nodeBefore).toBe(`\n      ${long}\n    `);
     expect(a.edit.nodeAfter).toBe(`\n      ${long.replace('quick', 'slow')}\n    `);
     expect(a.edit.segment).toEqual({ before: 'quick', after: 'slow' });
-    const md = await page.evaluate(() => window.__dialNotes.getMarkdown());
+    const md = await page.evaluate(() => window.__hitmark.getMarkdown());
     expect(md).toContain('```diff\n- quick\n+ slow\n```'); // long element text: the diff shows the segment
     expect(md).toContain('Changed segment: "quick" → "slow"');
   });

@@ -1,6 +1,6 @@
-// Dial Notes: point at UI, describe it, attach images, copy one batch for an LLM.
-// Single-file IIFE build; mounts once per page and exposes window.__dialNotes.
-import { DialNotes } from './app.js';
+// hitmark: point at UI, describe it, attach images, copy one batch for an LLM.
+// Single-file IIFE build; mounts once per page and exposes window.__hitmark.
+import { Hitmark } from './app.js';
 import { registerTarget, getTargets } from './targets/index.js';
 import { setStreamProvider } from './capture.js';
 import { getBlob } from './store.js';
@@ -13,7 +13,7 @@ const DEFAULT_COMPANION = 'http://127.0.0.1:4999';
 // Companion origin: explicit config > the origin this script was served from (bookmarklet) > default.
 function companionUrl() {
   const script = document.currentScript;
-  const cfg = window.DIAL_NOTES_COMPANION || (script && script.dataset.companion);
+  const cfg = window.HITMARK_COMPANION || window.DIAL_NOTES_COMPANION /* legacy name */ || (script && script.dataset.companion);
   if (cfg) return String(cfg).replace(/\/$/, '');
   try {
     // Loaded from the companion (bookmarklet / script tag pointing at it): talk back to that origin.
@@ -29,8 +29,8 @@ function companionUrl() {
 const COMPANION = typeof document !== 'undefined' ? companionUrl() : DEFAULT_COMPANION;
 
 function mount() {
-  if (window.__dialNotes && window.__dialNotes.instance && window.__dialNotes.instance.host.isConnected) return window.__dialNotes;
-  const instance = new DialNotes({ companion: COMPANION });
+  if (window.__hitmark && window.__hitmark.instance && window.__hitmark.instance.host.isConnected) return window.__hitmark;
+  const instance = new Hitmark({ companion: COMPANION });
   const api = {
     version: VERSION,
     instance,
@@ -40,7 +40,7 @@ function mount() {
     toggle: () => instance.setCollapsed(!instance.ui.collapsed),
     destroy: () => {
       instance.destroy();
-      delete window.__dialNotes;
+      delete window.__hitmark;
     },
     batch: () => instance.batch,
     history: () => instance.history,
@@ -64,8 +64,15 @@ function mount() {
       return instance.lastResult;
     },
   };
-  window.__dialNotes = api;
+  window.__hitmark = api;
   return api;
+}
+
+// Back-compat: bookmarklets and scripts written for the old name ("dial-notes") use window.__dialNotes.
+function legacyAlias() {
+  try {
+    Object.defineProperty(window, '__dialNotes', { get: () => window.__hitmark, configurable: true });
+  } catch {}
 }
 
 function pageMetaSafe() {
@@ -73,6 +80,7 @@ function pageMetaSafe() {
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  legacyAlias();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, { once: true });
   else mount();
 }

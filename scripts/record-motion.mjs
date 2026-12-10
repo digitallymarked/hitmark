@@ -28,18 +28,18 @@ async function setup(browser, scheme, corner, video) {
     ...(video ? { recordVideo: { dir: TMP, size: { width: 1280, height: 800 } } } : {}),
   });
   await context.addInitScript(STEPPER);
-  await context.addInitScript((corner) => localStorage.setItem('dial-notes:v2:ui', JSON.stringify({ corner, collapsed: false, target: 'chat' })), corner);
+  await context.addInitScript((corner) => localStorage.setItem('hitmark:v2:ui', JSON.stringify({ corner, collapsed: false, target: 'chat' })), corner);
   const page = await context.newPage();
   page.on('pageerror', (e) => console.error('pageerror', e.message));
   await page.goto(URL_);
-  await page.waitForFunction(() => window.__dialNotes && window.__dialNotes.instance);
-  await page.evaluate(() => window.__dialNotes.ready);
+  await page.waitForFunction(() => window.__hitmark && window.__hitmark.instance);
+  await page.evaluate(() => window.__hitmark.ready);
   // Two unresolved notes, so the collapsed circle carries the indicator.
   for (const [x, y, note] of [[420, 300, 'First note'], [640, 420, 'Second note']]) {
     await page.keyboard.press('c');
     await page.mouse.click(x, y);
-    await page.locator('dial-notes .pop textarea').fill(note);
-    await page.locator('dial-notes .pop textarea').press('ControlOrMeta+Enter');
+    await page.locator('hitmark-overlay .pop textarea').fill(note);
+    await page.locator('hitmark-overlay .pop textarea').press('ControlOrMeta+Enter');
     await page.keyboard.press('Escape');
   }
   await page.mouse.click(640, 200); // pointer modality, so moving focus to the circle shows no focus ring
@@ -49,7 +49,7 @@ async function setup(browser, scheme, corner, video) {
 
 const geom = (page) =>
   page.evaluate(() => {
-    const i = window.__dialNotes.instance;
+    const i = window.__hitmark.instance;
     const r = (el) => el.getBoundingClientRect();
     return { box: r(i.toolbar).toJSON(), dot: r(i.dot).toJSON(), collapse: r(i.btn.collapse).toJSON() };
   });
@@ -58,7 +58,7 @@ const geom = (page) =>
 // window click listener runs right after the app's own handlers), then all are stepped together.
 const STEPPER = () => {
   const mo = (window.__mo = { anims: [], now: 0, armed: false });
-  const sr = () => window.__dialNotes.instance.shadow;
+  const sr = () => window.__hitmark.instance.shadow;
   mo.adopt = () => {
     for (const a of sr().getAnimations()) {
       if (mo.anims.includes(a)) continue;
@@ -142,11 +142,11 @@ for (const scheme of ['light', 'dark']) {
     const indClip = { x: g.dot.x - 20, y: g.box.y - 8, width: 76, height: 60 };
     await sequence(page, `${tag}-count`, indClip, () =>
       page.evaluate(() => {
-        const i = window.__dialNotes.instance;
+        const i = window.__hitmark.instance;
         i.batch.annotations[0].resolved = Date.now(); // what resolveAnn() does after its pin fades
         i.persist(false);
       }), { frames: 12 });
-    await page.evaluate(() => window.__dialNotes.instance.hideToast?.());
+    await page.evaluate(() => window.__hitmark.instance.hideToast?.());
     await context.close();
   }
 
