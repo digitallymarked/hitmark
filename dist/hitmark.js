@@ -624,6 +624,18 @@ kbd {
 .toast[data-tone="error"] .ic { color: var(--danger); }
 .toast .btn { height: 26px; padding: 0 8px; }
 
+/* ---------- Visibility ---------- */
+/* \u2325\u21E7D hides everything; nothing of ours is rendered or hit-testable. */
+.root[data-hidden-all] { display: none !important; }
+/* H / eye button (persisted) and holding '.' (peek): the marks drawn on the page fade out fast. */
+.pins, .marks, .emarks { transition: opacity 100ms ease, visibility 0s linear 0s; }
+.root:is([data-marks-hidden], [data-peek]) :is(.pins, .marks, .emarks) { opacity: 0; visibility: hidden; transition: opacity 100ms ease, visibility 0s linear 100ms; }
+.root:is([data-marks-hidden], [data-peek]) :is(.pin, .outline[data-mark]) { pointer-events: none !important; }
+.tb[data-action="eye"] .ic:last-child, .tb[data-action="eye"][aria-pressed="true"] .ic:first-child { display: none; }
+.tb[data-action="eye"][aria-pressed="true"] .ic:last-child { display: inline-grid; }
+/* Collapsed count while annotations are hidden: outlined instead of filled. */
+.tbar-ind[data-muted] .badge { background: var(--bg-solid); color: var(--fg); box-shadow: 0 0 0 1.5px var(--bg-solid), inset 0 0 0 1.5px var(--hm-annotation-fill); }
+
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -639,6 +651,7 @@ kbd {
   .dot:active { transform: none; }
   .pin > span { animation: none; }
   .pin, .outline[data-mark] { transition: none; }
+  .pins, .marks, .emarks, .root:is([data-marks-hidden], [data-peek]) :is(.pins, .marks, .emarks) { transition: none; }
   .tb, .btn, .act, .send > button, .swap > .ic { transition: none; }
   .tb:active, .btn:active, .act:active, .send > button:active { transform: none; }
 }
@@ -670,6 +683,9 @@ kbd {
     download: '<path d="M8 2.75v7.5M5 7.5l3 3 3-3"/><path d="M2.75 10.75v1a1.5 1.5 0 0 0 1.5 1.5h7.5a1.5 1.5 0 0 0 1.5-1.5v-1"/>',
     send: '<path d="M13.25 2.75 6.75 9.25"/><path d="M13.25 2.75 9.25 13.25l-2.5-4-4-2.5Z"/>',
     history: '<path d="M2.75 8a5.25 5.25 0 1 0 1.54-3.71"/><path d="M2.75 2.75v2.5h2.5"/><path d="M8 5.25V8l1.75 1.25"/>',
+    // Annotation visibility: an eye (almond + pupil) and the same eye struck through.
+    eye: '<path d="M1.75 8S4 3.75 8 3.75 14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8Z"/><circle cx="8" cy="8" r="2"/>',
+    eyeOff: '<path d="M6.5 3.95A6.4 6.4 0 0 1 8 3.75C12 3.75 14.25 8 14.25 8a11.3 11.3 0 0 1-1.55 2.1M10.75 11.6A5.7 5.7 0 0 1 8 12.25C4 12.25 1.75 8 1.75 8a11.4 11.4 0 0 1 2.6-3.05"/><path d="M6.6 6.6a2 2 0 0 0 2.8 2.8"/><path d="m2.75 2.75 10.5 10.5"/>',
     plus: '<path d="M8 3.25v9.5M3.25 8h9.5"/>',
     folder: '<path d="M2.75 4.5a1.25 1.25 0 0 1 1.25-1.25h2.5l1.5 1.5H12a1.25 1.25 0 0 1 1.25 1.25v5.5A1.25 1.25 0 0 1 12 12.75H4a1.25 1.25 0 0 1-1.25-1.25Z"/>',
     file: '<path d="M9.25 2.75H5a1.25 1.25 0 0 0-1.25 1.25v8A1.25 1.25 0 0 0 5 13.25h6A1.25 1.25 0 0 0 12.25 12V5.75Z"/><path d="M9.25 2.75v3h3M6.25 8.75h3.5M6.25 10.75h2"/>',
@@ -1686,7 +1702,7 @@ kbd {
     for (const id of ids) s.delete(id);
   });
   function loadUI() {
-    const base = { corner: "br", collapsed: false, target: "chat", theme: "auto" };
+    const base = { corner: "br", collapsed: false, target: "chat", theme: "auto", hidden: false, marksHidden: false };
     try {
       const { capturePins, ...saved } = JSON.parse(legacyGet(localStorage, "ui") || "{}");
       return { ...base, ...saved };
@@ -2273,10 +2289,11 @@ kbd {
         element: tb("element", icon("element"), "Pick elements", "S"),
         text: tb("text", icon("text"), "Edit text", "T"),
         list: tb("list", [icon("list"), this.listBadge], "Notes & history", "L"),
+        eye: tb("eye", [icon("eye"), icon("eyeOff")], "Hide annotations", "H"),
         clear: tb("clear", icon("trash"), "Clear batch", ""),
         collapse: tb("collapse", icon("minimize"), "Collapse", "\u2325 D")
       };
-      for (const k of ["point", "element", "text", "list"]) this.btn[k].setAttribute("aria-pressed", "false");
+      for (const k of ["point", "element", "text", "list", "eye"]) this.btn[k].setAttribute("aria-pressed", "false");
       this.goIcon = h("span", { class: "swap" }, icon("copy"), icon("check"));
       this.goLabel = h("span", { class: "tname" });
       this.go = h("button", { class: "go", type: "button", "data-tip": "Copy", "data-keys": `${modKey} \u21E7 C` }, this.goIcon, this.goLabel);
@@ -2293,6 +2310,7 @@ kbd {
         this.btn.text,
         h("span", { class: "sep", role: "separator" }),
         this.btn.list,
+        this.btn.eye,
         this.btn.clear,
         this.send,
         this.btn.collapse
@@ -2336,6 +2354,7 @@ kbd {
       this.applyCollapsed(!!this.ui.collapsed, true);
       this.renderGo();
       this.renderThemeSwitch();
+      this.applyVisibility();
       (document.documentElement || document.body).appendChild(host);
       this.applyTheme();
     }
@@ -2405,6 +2424,8 @@ kbd {
       for (const ev of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "auxclick", "dblclick"]) on(window, ev, (e) => this.fenceEdit(e), true);
       for (const ev of ["keyup", "keypress", "beforeinput", "input"]) on(window, ev, (e) => this.editing && e.composedPath().includes(this.editing.target) && e.stopPropagation(), true);
       on(window, "pointerdown", (e) => this.onOutside(e), true);
+      on(window, "keyup", (e) => this.peek && e.key === "." && this.setPeek(false), true);
+      on(window, "blur", () => this.setPeek(false));
       on(window, "pagehide", () => this.gcBlobs(true));
       this.mo = new MutationObserver(() => {
         this.schedule();
@@ -2419,6 +2440,7 @@ kbd {
         const a = b.dataset.action;
         if (a === "point" || a === "element" || a === "text") this.toggleMode(a);
         else if (a === "list") this.togglePanel("list");
+        else if (a === "eye") this.setMarksHidden(!this.ui.marksHidden);
         else if (a === "clear") this.clearBatch();
         else if (a === "collapse") this.setCollapsed(true, b);
       });
@@ -2806,6 +2828,7 @@ kbd {
     }
     // The smallest saved, visible area containing the viewport point (nested areas: the inner one).
     areaAt(x, y) {
+      if (this.ui.marksHidden || this.peek) return null;
       let best = null;
       let size = Infinity;
       for (const a of this.batch.annotations) {
@@ -2870,6 +2893,7 @@ kbd {
     }
     // Build a draft annotation. Coordinates are viewport (clientX/Y) on input.
     draft(kind, o) {
+      if (this.ui.marksHidden) this.setMarksHidden(false);
       const ann = { id: uid(), v: NOTE_VERSION, kind, draft: true, note: "", created: Date.now(), attachments: [], targets: [] };
       if (kind === "point") {
         const el = this.elementAt(o.x, o.y);
@@ -3002,8 +3026,15 @@ kbd {
     }
     // ================================================================ Keyboard
     onKey(e) {
+      if (e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === "KeyD") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.setHiddenAll(!this.ui.hidden);
+        return;
+      }
+      if (this.ui.hidden) return;
       if (this.editing) return this.onEditKey(e);
-      if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyD") {
+      if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === "KeyD") {
         e.preventDefault();
         this.setCollapsed(!this.ui.collapsed);
         return;
@@ -3034,6 +3065,7 @@ kbd {
       if ((this.mode === "element" || this.mode === "text") && this.navigatePick(e)) return;
       const path = e.composedPath();
       if (path.includes(this.menu) || path.includes(this.pop)) return;
+      if (e.key === ".") return void (stop(), e.repeat || this.setPeek(true));
       const k = e.code;
       if (k === "KeyC" && e.shiftKey) stop(), this.runTarget(getTarget(this.ui.target));
       else if (e.shiftKey) return;
@@ -3041,6 +3073,7 @@ kbd {
       else if (k === "KeyS" || k === "KeyV") stop(), this.toggleMode("element");
       else if (k === "KeyT") stop(), this.toggleMode("text");
       else if (k === "KeyL") stop(), this.togglePanel("list");
+      else if (k === "KeyH") stop(), this.setMarksHidden(!this.ui.marksHidden);
       else if (k === "KeyE") stop(), this.runTarget(getTarget("zip"));
     }
     navigatePick(e) {
@@ -3078,6 +3111,7 @@ kbd {
       return false;
     }
     onOutside(e) {
+      if (this.ui.hidden) return;
       const path = e.composedPath();
       if (path.includes(this.host)) {
         if (this.panel === "menu" && !path.includes(this.menu) && !path.includes(this.more)) this.togglePanel(null);
@@ -3101,6 +3135,51 @@ kbd {
       this.placeToolbar();
       this.schedule();
       (c ? this.dot : this.btn.point).focus({ preventScroll: true });
+    }
+    // ================================================================ Visibility
+    // ⌥⇧D: hide everything (persisted per origin; while hidden only ⌥⇧D is ours).
+    setHiddenAll(v) {
+      if (v === !!this.ui.hidden) return;
+      if (v) {
+        if (this.editing) this.commitEdit();
+        this.closeActive(true, true);
+        this.togglePanel(null);
+        this.setMode(null);
+        this.hideTip();
+        this.hideToast?.();
+        this.setPeek(false);
+        if (this.shadow.activeElement) this.shadow.activeElement.blur();
+      }
+      this.ui.hidden = v;
+      saveUI(this.ui);
+      this.applyVisibility();
+      this.placeToolbar();
+      this.schedule();
+    }
+    // H / eye button: hide the annotations drawn on the page (pins, areas, edit markers), keep the toolbar.
+    setMarksHidden(v) {
+      if (v === !!this.ui.marksHidden) return;
+      this.ui.marksHidden = v;
+      saveUI(this.ui);
+      if (v && this.hoverArea) this.setHoverArea(null);
+      this.applyVisibility();
+      this.announce(v ? "Annotations hidden" : "Annotations shown");
+    }
+    // Hold '.': a temporary hide, back on release.
+    setPeek(v) {
+      if (!!this.peek === v) return;
+      this.peek = v;
+      this.root.toggleAttribute("data-peek", v);
+    }
+    applyVisibility() {
+      const hide = !!this.ui.marksHidden;
+      this.root.toggleAttribute("data-hidden-all", !!this.ui.hidden);
+      this.root.toggleAttribute("data-marks-hidden", hide);
+      this.ind.toggleAttribute("data-muted", hide);
+      const label = hide ? "Show annotations" : "Hide annotations";
+      this.btn.eye.setAttribute("aria-label", label);
+      this.btn.eye.setAttribute("aria-pressed", String(hide));
+      this.btn.eye.dataset.tip = label;
     }
     applyCollapsed(c, instant) {
       this.toolbar.toggleAttribute("data-collapsed", c);
@@ -4061,6 +4140,7 @@ kbd {
             ...ed.source
           }
         };
+        if (this.ui.marksHidden) this.setMarksHidden(false);
         this.batch.annotations.push(ann);
       }
       const num = this.batch.annotations.indexOf(ann) + 1;
@@ -5065,7 +5145,11 @@ kbd {
       ready: instance.ready,
       open: () => instance.setCollapsed(false),
       close: () => instance.setCollapsed(true),
-      toggle: () => instance.setCollapsed(!instance.ui.collapsed),
+      // The bookmarklet calls toggle(): it brings a hidden hitmark back, otherwise collapses/expands it.
+      toggle: () => instance.ui.hidden ? instance.setHiddenAll(false) : instance.setCollapsed(!instance.ui.collapsed),
+      show: () => instance.setHiddenAll(false),
+      hide: () => instance.setHiddenAll(true),
+      setAnnotationsHidden: (v) => instance.setMarksHidden(!!v),
       destroy: () => {
         instance.destroy();
         delete window.__hitmark;

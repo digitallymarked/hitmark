@@ -279,3 +279,39 @@ for (const [tone, path] of [['light-page', '/demo/'], ['dark-page', '/fixture-da
     await context.close();
   });
 }
+
+// Annotation visibility: the eye toggle (on / off) and the outlined count on the collapsed circle,
+// in both inverse themes. Output: screenshots/visibility-<page>-<state>.png
+for (const [tone, path] of [['light-page', '/demo/'], ['dark-page', '/fixture-dark/']]) {
+  test(`screenshots: visibility (${tone})`, async ({ browser }) => {
+    const context = await browser.newContext({ colorScheme: 'light', viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+    const page = await context.newPage();
+    if (path !== '/demo/') await page.route(`**${path}`, (r) => r.fulfill({ contentType: 'text/html', body: DARK_FIXTURE }));
+    await page.goto(path);
+    await ready(page);
+    const shot = (name, opts = {}) => page.screenshot({ path: `${SHOTS}visibility-${tone}-${name}.png`, ...opts });
+    const btn = await center(page, tone === 'light-page' ? '[data-testid=upgrade]' : '[data-testid=promote]');
+    await page.keyboard.press('c');
+    await page.mouse.click(btn.x - 30, btn.y - 4);
+    await writeNote(page, 'Primary action');
+    await save(page);
+    await page.mouse.click(btn.x + 60, btn.y - 80);
+    await writeNote(page, 'Spacing');
+    await save(page);
+    await page.keyboard.press('Escape');
+    const eye = await ui(page, '.tb[data-action=eye]').boundingBox();
+    const corner = {}; // full viewport: the pins and the toolbar
+    await page.mouse.move(eye.x + eye.width / 2, eye.y + eye.height / 2);
+    await page.waitForTimeout(900); // tooltip
+    await shot('eye-on', corner);
+    await page.keyboard.press('h');
+    await page.mouse.move(eye.x + eye.width / 2 + 1, eye.y + eye.height / 2);
+    await page.waitForTimeout(900);
+    await shot('eye-off', corner);
+    await page.keyboard.press('Alt+KeyD');
+    await page.mouse.move(640, 400);
+    await page.waitForTimeout(700);
+    await shot('hidden-badge', { clip: { x: 1280 - 120, y: 800 - 100, width: 120, height: 100 } });
+    await context.close();
+  });
+}

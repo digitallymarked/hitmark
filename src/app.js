@@ -194,10 +194,11 @@ export class Hitmark {
       element: tb('element', icon('element'), 'Pick elements', 'S'),
       text: tb('text', icon('text'), 'Edit text', 'T'),
       list: tb('list', [icon('list'), this.listBadge], 'Notes & history', 'L'),
+      eye: tb('eye', [icon('eye'), icon('eyeOff')], 'Hide annotations', 'H'),
       clear: tb('clear', icon('trash'), 'Clear batch', ''),
       collapse: tb('collapse', icon('minimize'), 'Collapse', '⌥ D'),
     };
-    for (const k of ['point', 'element', 'text', 'list']) this.btn[k].setAttribute('aria-pressed', 'false');
+    for (const k of ['point', 'element', 'text', 'list', 'eye']) this.btn[k].setAttribute('aria-pressed', 'false');
     this.goIcon = h('span', { class: 'swap' }, icon('copy'), icon('check'));
     this.goLabel = h('span', { class: 'tname' });
     this.go = h('button', { class: 'go', type: 'button', 'data-tip': 'Copy', 'data-keys': `${modKey} ⇧ C` }, this.goIcon, this.goLabel);
@@ -217,6 +218,7 @@ export class Hitmark {
       this.btn.text,
       h('span', { class: 'sep', role: 'separator' }),
       this.btn.list,
+      this.btn.eye,
       this.btn.clear,
       this.send,
       this.btn.collapse,
@@ -244,6 +246,7 @@ export class Hitmark {
     this.applyCollapsed(!!this.ui.collapsed, true);
     this.renderGo();
     this.renderThemeSwitch();
+    this.applyVisibility();
     (document.documentElement || document.body).appendChild(host);
     this.applyTheme();
   }
@@ -321,6 +324,8 @@ export class Hitmark {
     for (const ev of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'dblclick']) on(window, ev, (e) => this.fenceEdit(e), true);
     for (const ev of ['keyup', 'keypress', 'beforeinput', 'input']) on(window, ev, (e) => this.editing && e.composedPath().includes(this.editing.target) && e.stopPropagation(), true);
     on(window, 'pointerdown', (e) => this.onOutside(e), true);
+    on(window, 'keyup', (e) => this.peek && e.key === '.' && this.setPeek(false), true);
+    on(window, 'blur', () => this.setPeek(false));
     // The undo history dies with the page: free the blobs only it was keeping.
     on(window, 'pagehide', () => this.gcBlobs(true));
     this.mo = new MutationObserver(() => {
@@ -338,6 +343,7 @@ export class Hitmark {
       const a = b.dataset.action;
       if (a === 'point' || a === 'element' || a === 'text') this.toggleMode(a);
       else if (a === 'list') this.togglePanel('list');
+      else if (a === 'eye') this.setMarksHidden(!this.ui.marksHidden);
       else if (a === 'clear') this.clearBatch();
       else if (a === 'collapse') this.setCollapsed(true, b);
     });
@@ -761,6 +767,7 @@ export class Hitmark {
 
   // The smallest saved, visible area containing the viewport point (nested areas: the inner one).
   areaAt(x, y) {
+    if (this.ui.marksHidden || this.peek) return null;
     let best = null;
     let size = Infinity;
     for (const a of this.batch.annotations) {
@@ -832,6 +839,7 @@ export class Hitmark {
 
   // Build a draft annotation. Coordinates are viewport (clientX/Y) on input.
   draft(kind, o) {
+    if (this.ui.marksHidden) this.setMarksHidden(false); // a new note shows the annotations again
     // v: shape version. Notes without it were made by an older build (see backfill()).
     const ann = { id: uid(), v: NOTE_VERSION, kind, draft: true, note: '', created: Date.now(), attachments: [], targets: [] };
     if (kind === 'point') {
@@ -974,8 +982,15 @@ export class Hitmark {
 
   // ================================================================ Keyboard
   onKey(e) {
+    if (e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.setHiddenAll(!this.ui.hidden);
+      return;
+    }
+    if (this.ui.hidden) return; // hidden: every other key belongs to the page
     if (this.editing) return this.onEditKey(e);
-    if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') {
+    if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') {
       e.preventDefault();
       this.setCollapsed(!this.ui.collapsed);
       return;
@@ -1007,6 +1022,7 @@ export class Hitmark {
     if ((this.mode === 'element' || this.mode === 'text') && this.navigatePick(e)) return;
     const path = e.composedPath();
     if (path.includes(this.menu) || path.includes(this.pop)) return;
+    if (e.key === '.') return void (stop(), e.repeat || this.setPeek(true));
     const k = e.code;
     if (k === 'KeyC' && e.shiftKey) (stop(), this.runTarget(getTarget(this.ui.target)));
     else if (e.shiftKey) return;
@@ -1014,6 +1030,7 @@ export class Hitmark {
     else if (k === 'KeyS' || k === 'KeyV') (stop(), this.toggleMode('element'));
     else if (k === 'KeyT') (stop(), this.toggleMode('text'));
     else if (k === 'KeyL') (stop(), this.togglePanel('list'));
+    else if (k === 'KeyH') (stop(), this.setMarksHidden(!this.ui.marksHidden));
     else if (k === 'KeyE') (stop(), this.runTarget(getTarget('zip')));
   }
 
@@ -1054,6 +1071,7 @@ export class Hitmark {
   }
 
   onOutside(e) {
+    if (this.ui.hidden) return;
     const path = e.composedPath();
     if (path.includes(this.host)) {
       if (this.panel === 'menu' && !path.includes(this.menu) && !path.includes(this.more)) this.togglePanel(null);
@@ -1079,6 +1097,55 @@ export class Hitmark {
     this.placeToolbar();
     this.schedule();
     (c ? this.dot : this.btn.point).focus({ preventScroll: true });
+  }
+
+  // ================================================================ Visibility
+  // ⌥⇧D: hide everything (persisted per origin; while hidden only ⌥⇧D is ours).
+  setHiddenAll(v) {
+    if (v === !!this.ui.hidden) return;
+    if (v) {
+      if (this.editing) this.commitEdit();
+      this.closeActive(true, true);
+      this.togglePanel(null);
+      this.setMode(null);
+      this.hideTip();
+      this.hideToast?.();
+      this.setPeek(false);
+      if (this.shadow.activeElement) this.shadow.activeElement.blur();
+    }
+    this.ui.hidden = v;
+    saveUI(this.ui);
+    this.applyVisibility();
+    this.placeToolbar();
+    this.schedule();
+  }
+
+  // H / eye button: hide the annotations drawn on the page (pins, areas, edit markers), keep the toolbar.
+  setMarksHidden(v) {
+    if (v === !!this.ui.marksHidden) return;
+    this.ui.marksHidden = v;
+    saveUI(this.ui);
+    if (v && this.hoverArea) this.setHoverArea(null);
+    this.applyVisibility();
+    this.announce(v ? 'Annotations hidden' : 'Annotations shown');
+  }
+
+  // Hold '.': a temporary hide, back on release.
+  setPeek(v) {
+    if (!!this.peek === v) return;
+    this.peek = v;
+    this.root.toggleAttribute('data-peek', v);
+  }
+
+  applyVisibility() {
+    const hide = !!this.ui.marksHidden;
+    this.root.toggleAttribute('data-hidden-all', !!this.ui.hidden);
+    this.root.toggleAttribute('data-marks-hidden', hide);
+    this.ind.toggleAttribute('data-muted', hide);
+    const label = hide ? 'Show annotations' : 'Hide annotations';
+    this.btn.eye.setAttribute('aria-label', label);
+    this.btn.eye.setAttribute('aria-pressed', String(hide));
+    this.btn.eye.dataset.tip = label;
   }
 
   applyCollapsed(c, instant) {
@@ -2114,6 +2181,7 @@ export class Hitmark {
           ...ed.source,
         },
       };
+      if (this.ui.marksHidden) this.setMarksHidden(false);
       this.batch.annotations.push(ann);
     }
     const num = this.batch.annotations.indexOf(ann) + 1;

@@ -629,6 +629,18 @@ kbd {
 .toast[data-tone="error"] .ic { color: var(--danger); }
 .toast .btn { height: 26px; padding: 0 8px; }
 
+/* ---------- Visibility ---------- */
+/* ⌥⇧D hides everything; nothing of ours is rendered or hit-testable. */
+.root[data-hidden-all] { display: none !important; }
+/* H / eye button (persisted) and holding '.' (peek): the marks drawn on the page fade out fast. */
+.pins, .marks, .emarks { transition: opacity 100ms ease, visibility 0s linear 0s; }
+.root:is([data-marks-hidden], [data-peek]) :is(.pins, .marks, .emarks) { opacity: 0; visibility: hidden; transition: opacity 100ms ease, visibility 0s linear 100ms; }
+.root:is([data-marks-hidden], [data-peek]) :is(.pin, .outline[data-mark]) { pointer-events: none !important; }
+.tb[data-action="eye"] .ic:last-child, .tb[data-action="eye"][aria-pressed="true"] .ic:first-child { display: none; }
+.tb[data-action="eye"][aria-pressed="true"] .ic:last-child { display: inline-grid; }
+/* Collapsed count while annotations are hidden: outlined instead of filled. */
+.tbar-ind[data-muted] .badge { background: var(--bg-solid); color: var(--fg); box-shadow: 0 0 0 1.5px var(--bg-solid), inset 0 0 0 1.5px var(--hm-annotation-fill); }
+
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -644,6 +656,7 @@ kbd {
   .dot:active { transform: none; }
   .pin > span { animation: none; }
   .pin, .outline[data-mark] { transition: none; }
+  .pins, .marks, .emarks, .root:is([data-marks-hidden], [data-peek]) :is(.pins, .marks, .emarks) { transition: none; }
   .tb, .btn, .act, .send > button, .swap > .ic { transition: none; }
   .tb:active, .btn:active, .act:active, .send > button:active { transform: none; }
 }

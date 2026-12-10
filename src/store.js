@@ -160,7 +160,7 @@ export const deleteBlobs = (ids) =>
   });
 
 export function loadUI() {
-  const base = { corner: 'br', collapsed: false, target: 'chat', theme: 'auto' };
+  const base = { corner: 'br', collapsed: false, target: 'chat', theme: 'auto', hidden: false, marksHidden: false };
   try {
     const { capturePins, ...saved } = JSON.parse(legacyGet(localStorage, 'ui') || '{}'); // drop the retired setting
     return { ...base, ...saved };

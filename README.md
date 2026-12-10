@@ -97,6 +97,9 @@ Pins re-anchor to the element under them, so they follow scroll, resize and layo
 | Key | Action |
 | --- | --- |
 | ⌥D | Show / collapse the toolbar. It folds into a 36px circle at its corner (also: click the circle, or the – button). A red count on the circle means the round still has unresolved notes. Drag the circle to move it. |
+| ⌥⇧D | **Hide everything**: the toolbar or circle, pins, areas, text-edit markers and popovers. Text edits stay applied to the page. While hidden hitmark takes no events or shortcuts except ⌥⇧D. Remembered per origin across reloads until shown again with ⌥⇧D, the bookmarklet, or `window.__hitmark.toggle()` / `.show()`. |
+| H (or the eye button) | Hide / show annotations: pins, area outlines and text-edit markers. The toolbar stays; text edits stay applied (only their red markers hide). Remembered per origin. While hidden the collapsed circle's count turns into an outlined badge, and starting a new note shows them again. |
+| Hold . | Peek: annotations hide while the period key is held and come back on release (a ≤100 ms fade; instant under reduced motion). Ignored while typing. |
 | C (or P) | Point / area mode |
 | S (or V) | Element pick mode |
 | T | Edit text mode: click text (or drag across it, or select it and press Enter; arrow keys + Enter from the keyboard) to edit it in place. Enter / ⌘↵ saves it as a **Text edit** note, Esc cancels, clicking outside saves. |
@@ -111,7 +114,7 @@ Pins re-anchor to the element under them, so they follow scroll, resize and layo
 | ↑ ↓ / ⌘⌫ | Move through / delete notes in the list |
 | Grip + arrow keys | Move the toolbar between corners. You can also drag it (grip or the hitmark glyph); it snaps to the nearest corner. |
 
-Single-letter shortcuts only work while the toolbar is expanded and focus isn't in a text field.
+Single-letter shortcuts (and the `.` peek) only work while the toolbar is expanded and focus isn't in a text field, the note box or an Edit text session.
 
 ### Theme
 
@@ -345,6 +348,7 @@ npm run screenshots    # light/dark screenshots -> screenshots/
 - `scripts/record-clear-fixed.mjs`: records the end-to-end demo (real-time and frame-stepped 30 fps mp4, contact sheets) from a temporary copy of the demo whose source file is edited on disk between rounds.
 - `tests/migrate.spec.mjs`: the rename: real rounds, history, an attachment blob and toolbar settings written under the old `dial-notes` IndexedDB/localStorage names come back identical under hitmark, once (a note deleted afterwards stays deleted), the old database stays; `window.__dialNotes` and `/dial-notes.js` aliases; the real CLI with `HOME` in a temp dir copies `~/.dial-notes` → `~/.hitmark` (config `inboxDir` rewritten, old folder untouched, no second copy).
 - `tests/theme.spec.mjs`: inverse theme: light demo → dark chrome, `tests/fixtures/dark/` → light chrome, transparent body over a dark html, explicit signals with nothing painted, a painted background beating a stale class (each under both OS settings); live flips on a class toggle and a transitioning background (one switch, no transition frames), the OS flip for a page that follows it, no flip from `prefers-color-scheme` alone, CSSOM edits picked up on `visibilitychange`; the Theme override (mouse, arrow keys, persistence); ≥3:1 for on-page marks against the page.
+- `tests/visibility.spec.mjs`: ⌥⇧D hides everything (persisted across reloads, page keys and clicks untouched while hidden, back with ⌥⇧D or `toggle()`), H / the eye button (persisted, hidden areas don't catch clicks, outlined collapsed count, a new note shows them again), the `.` peek and shortcuts ignored while typing, fade ≤120 ms / none under reduced motion.
 - `tests/float.spec.mjs`: popover, list and menu never travel: sampled every frame, the first painted frame is already at the final position (new pin, far pin, pin A→B, scroll, after snapping, after collapse/expand).
 - The **Copy files** test writes to the real macOS pasteboard; the test restores your previous text clipboard afterwards.
 

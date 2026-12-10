@@ -36,7 +36,11 @@ function mount() {
     ready: instance.ready,
     open: () => instance.setCollapsed(false),
     close: () => instance.setCollapsed(true),
-    toggle: () => instance.setCollapsed(!instance.ui.collapsed),
+    // The bookmarklet calls toggle(): it brings a hidden hitmark back, otherwise collapses/expands it.
+    toggle: () => (instance.ui.hidden ? instance.setHiddenAll(false) : instance.setCollapsed(!instance.ui.collapsed)),
+    show: () => instance.setHiddenAll(false),
+    hide: () => instance.setHiddenAll(true),
+    setAnnotationsHidden: (v) => instance.setMarksHidden(!!v),
     destroy: () => {
       instance.destroy();
       delete window.__hitmark;
