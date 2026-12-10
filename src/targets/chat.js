@@ -6,7 +6,7 @@
 // ABSOLUTE path (a local agent can open them). When it is offline, the text keeps relative paths
 // and says plainly that the attachments were not included.
 const MAX_INLINE = 8 * 1024 * 1024;
-const OFFLINE_HINT = (n) => `${n === 1 ? 'Image' : 'Images'} not included in plain-text paste - start companion or use Copy image/Export`;
+const OFFLINE_HINT = (n, word = 'Image') => `${n === 1 ? word : word + 's'} not included in plain-text paste - start companion or use Copy image/Export`;
 
 const toDataURI = (blob) =>
   new Promise((resolve, reject) => {
@@ -59,6 +59,6 @@ export default {
     if (r.dir) return { message, detail: `Files saved to ${r.dir}${inl}`, saved: r.dir };
     if (!nAtt) return { message, detail: r.error ? `Companion save failed: ${r.error.message}` : 'Text only (no images attached)' };
     const images = ctx.batch.annotations.reduce((s, a) => s + (a.attachments || []).filter((x) => (x.type || '').startsWith('image/')).length, 0) + (ctx.batch.screenshot ? 1 : 0);
-    return { message, detail: `${OFFLINE_HINT(images || nAtt)}${r.error ? ` (companion save failed: ${r.error.message})` : ''}`, warn: true };
+    return { message, detail: `${images === nAtt ? OFFLINE_HINT(nAtt) : OFFLINE_HINT(nAtt, 'File')}${r.error ? ` (companion save failed: ${r.error.message})` : ''}`, warn: true };
   },
 };

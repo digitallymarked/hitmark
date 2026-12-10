@@ -73,3 +73,18 @@ export function saveUI(ui) {
     localStorage.setItem(`${NS}:ui`, JSON.stringify(ui));
   } catch {}
 }
+
+// Tab capture declined or dismissed: remembered for this tab's session (survives reloads, not new tabs).
+const CAPTURE_KEY = `${NS}:capture-off`;
+export function captureOffThisSession() {
+  try {
+    return sessionStorage.getItem(CAPTURE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+export function setCaptureOffThisSession(off) {
+  try {
+    off ? sessionStorage.setItem(CAPTURE_KEY, '1') : sessionStorage.removeItem(CAPTURE_KEY);
+  } catch {}
+}

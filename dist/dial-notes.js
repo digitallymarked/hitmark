@@ -466,9 +466,18 @@ kbd {
 .thumb .role:focus-visible { box-shadow: var(--ring); }
 .thumbs.sm .thumb { width: 36px; height: 26px; border-radius: 5px; }
 .thumbs.sm .thumb .kind, .thumbs.sm .thumb .tools { display: none; }
+/* Documents (PDF, Markdown, any file): a compact card instead of a preview. */
+.thumb[data-file] { width: auto; min-width: 120px; max-width: 248px; display: flex; align-items: center; gap: 8px; padding: 0 8px; }
+.thumb[data-file] > .ic { color: var(--fg2); flex: none; display: grid; }
+.thumb[data-file] .fmeta { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.thumb[data-file] .fname { font-size: 12px; line-height: 16px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thumb[data-file] .fsub { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.thumb[data-file] .role { position: static; flex: none; align-self: flex-end; margin-bottom: 4px; }
+.thumbs.sm .thumb[data-file] { width: auto; min-width: 0; max-width: 132px; padding: 0 6px; gap: 4px; }
+.thumbs.sm .thumb[data-file] .fname { font-size: 11px; line-height: 14px; }
 .drop { position: relative; }
 .drop[data-over]::after {
-  content: "Drop images or videos"; position: absolute; inset: 0; border-radius: 8px; display: grid; place-items: center;
+  content: "Drop files"; position: absolute; inset: 0; border-radius: 8px; display: grid; place-items: center;
   background: var(--row-on); color: var(--fg); font-size: 12px; font-weight: 500;
   box-shadow: inset 0 0 0 1.5px var(--ring-color); pointer-events: none;
 }
@@ -495,6 +504,19 @@ kbd {
 .item .meta .n.edit { font-family: var(--mono); font-size: 11px; line-height: 16px; -webkit-line-clamp: 2; }
 .pop-foot .grow { flex: 1; }
 .hint { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 0 2px; }
+.caphint { display: flex; align-items: center; gap: 6px; color: var(--fg2); padding: 0 4px; }
+.caphint[hidden] { display: none; }
+.caphint > .ic { color: var(--fg3); flex: none; display: grid; }
+.caphint .sub { color: var(--fg3); }
+/* Tab capture declined: a quiet status with one action. */
+.capoff { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--fg2); white-space: nowrap; }
+.capoff > .ic { color: var(--fg3); display: grid; }
+.capoff .dot-sep { color: var(--fg3); }
+.capoff button { height: 24px; padding: 0 8px; margin-left: -2px; border-radius: 6px; color: var(--fg); font-size: 12px; font-weight: 500; }
+@media (hover: hover) and (pointer: fine) { .capoff button:hover { background: var(--row-hover); } }
+.capoff button:focus-visible { box-shadow: var(--ring); }
+.menu-cap { padding: 4px 8px 4px 10px; }
+.caprow { display: flex; align-items: center; min-height: 32px; padding: 0 4px 0 8px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); }
 
 /* ---------- List / history ---------- */
 .tabs { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--row); margin: 0 0 4px; }
@@ -642,6 +664,7 @@ kbd {
     stop: '<rect x="4.25" y="4.25" width="7.5" height="7.5" rx="1.5"/>',
     plus: '<path d="M8 3.25v9.5M3.25 8h9.5"/>',
     folder: '<path d="M2.75 4.5a1.25 1.25 0 0 1 1.25-1.25h2.5l1.5 1.5H12a1.25 1.25 0 0 1 1.25 1.25v5.5A1.25 1.25 0 0 1 12 12.75H4a1.25 1.25 0 0 1-1.25-1.25Z"/>',
+    file: '<path d="M9.25 2.75H5a1.25 1.25 0 0 0-1.25 1.25v8A1.25 1.25 0 0 0 5 13.25h6A1.25 1.25 0 0 0 12.25 12V5.75Z"/><path d="M9.25 2.75v3h3M6.25 8.75h3.5M6.25 10.75h2"/>',
     resend: '<path d="M13.25 8a5.25 5.25 0 1 1-1.54-3.71"/><path d="M13.25 2.75v2.5h-2.5"/>'
   };
   function icon(name, size = 16) {
@@ -855,6 +878,46 @@ kbd {
     if (best) best.within = best.distance <= near;
     return best;
   }
+  var within = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  var blockish = (el) => !/^inline/.test(getComputedStyle(el).display);
+  var layoutKids = (el, skip) => [...el.children].filter((c) => !skip(c) && !/^(script|style|template|noscript|link|meta|br|wbr)$/.test(c.localName));
+  function isHollowHit(el, x, y, { skip = () => false } = {}) {
+    if (!el || el.nodeType !== 1 || LEAF.test(el.localName)) return false;
+    const kids = layoutKids(el, skip);
+    if (!kids.length || !kids.some(blockish)) return false;
+    if (kids.some((c) => within(c.getBoundingClientRect(), x, y))) return false;
+    const range = document.createRange();
+    for (const n of el.childNodes) {
+      if (n.nodeType !== 3 || !n.data.trim()) continue;
+      range.selectNodeContents(n);
+      for (const r of range.getClientRects()) if (within(r, x, y)) return false;
+    }
+    return true;
+  }
+  function insertionAt(el, x, y, { skip = () => false } = {}) {
+    const kids = layoutKids(el, skip).map((c) => ({ el: c, r: c.getBoundingClientRect() })).filter((k) => k.r.width || k.r.height);
+    if (!kids.length) return null;
+    const row = kids.filter((k) => k.r.top < y && k.r.bottom > y);
+    let axis = "y";
+    let prev;
+    let next;
+    if (row.length) {
+      axis = "x";
+      prev = row.filter((k) => k.r.right <= x).sort((a, b) => b.r.right - a.r.right)[0];
+      next = row.filter((k) => k.r.left >= x).sort((a, b) => a.r.left - b.r.left)[0];
+    } else {
+      prev = kids.filter((k) => k.r.bottom <= y).sort((a, b) => b.r.bottom - a.r.bottom)[0];
+      next = kids.filter((k) => k.r.top >= y).sort((a, b) => a.r.top - b.r.top)[0];
+    }
+    if (!prev && !next) return null;
+    const side = (k, gap) => k && { selector: robustSelector(k.el), tag: k.el.localName, text: visibleText(k.el, 40), gap: Math.round(gap) };
+    return {
+      container: robustSelector(el),
+      axis,
+      prev: side(prev, prev && (axis === "x" ? x - prev.r.right : y - prev.r.bottom)),
+      next: side(next, next && (axis === "x" ? next.r.left - x : next.r.top - y))
+    };
+  }
   function visibleText(el, max = 80) {
     let t = "";
     if (el.localName === "input" || el.localName === "textarea") t = el.value || el.placeholder || "";
@@ -932,13 +995,13 @@ kbd {
     const r = el.getBoundingClientRect();
     return { x: Math.round(r.x), y: Math.round(r.y + window.scrollY), w: Math.round(r.width), h: Math.round(r.height) };
   }
-  function describe(el, { style = false } = {}) {
+  function describe(el, { style = false, container: hollow = false } = {}) {
     const attrs = {};
     for (const a of ["data-testid", "data-test", "data-cy", "role", "aria-label", "href", "type", "name"]) {
       const v = el.getAttribute(a);
       if (v) attrs[a] = v.length > 80 ? v.slice(0, 79) + "\u2026" : v;
     }
-    const container = isContainer(el);
+    const container = hollow || isContainer(el);
     const out = {
       selector: robustSelector(el),
       tag: el.localName,
@@ -1068,7 +1131,7 @@ kbd {
     const pos = (it) => it.members[0].el.getBoundingClientRect();
     const order = kept.map((it, i) => [i, pos(it)]).sort((a, b) => a[1].top - b[1].top || a[1].left - b[1].left).map(([i]) => i);
     const flat = order.flatMap((i) => els(kept[i]));
-    return { items: order.map((i) => out[i]), els: flat, common: commonAncestor(flat) || container };
+    return { items: order.map((i) => out[i]), itemEls: order.map((i) => els(kept[i])), els: flat, common: commonAncestor(flat) || container };
   }
   var keys = /* @__PURE__ */ new WeakMap();
   var keyN = 0;
@@ -1106,6 +1169,9 @@ kbd {
   };
   var extFor = (type, name) => EXT[(type || "").split(";")[0]] || (name && name.includes(".") ? name.split(".").pop().toLowerCase() : "bin");
   var SCREENSHOT_NAME = "annotated-screenshot.png";
+  var isMedia = (att) => /^(image|video)\//.test(att && att.type || "");
+  var fmtSize = (n) => n == null ? "? B" : n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+  var FENCE = { md: "md", markdown: "md", txt: "text", json: "json", css: "css", html: "html", htm: "html", csv: "csv" };
   function assignNames(batch) {
     const names = /* @__PURE__ */ new Map();
     batch.annotations.forEach((a, i) => {
@@ -1120,14 +1186,35 @@ kbd {
   var exact = (s) => `"${s}"`;
   var SOURCE = { capture: "area capture", clip: "screen recording", paste: "pasted", drop: "dropped", file: "file", screenshot: "annotated screenshot" };
   var CAPTURE_MISSING = {
-    denied: "screen capture permission was denied",
+    denied: "tab capture was declined: the share prompt was dismissed or blocked",
+    off: "tab capture is off for this session",
+    legacy: "note made with an older version",
     unsupported: "screen capture is not available in this browser or context",
     failed: "the capture failed"
   };
   var roleOf = (att) => att.role || (/^(paste|drop|file)$/.test(att.source || "") ? "reference" : "capture");
   var ROLE_TEXT = { capture: "capture: shows the annotated spot", reference: "reference: example of the desired result" };
-  var attRuns = (pathFor, names) => (att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)}) \u2014 ${ROLE_TEXT[roleOf(att)]}`];
+  var DOC_ROLE_TEXT = { capture: "capture: shows the annotated spot", reference: "reference: supporting file for this note (brief, spec or example), not the current page" };
+  var attRuns = (pathFor, names) => (att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)}) \u2014 ${(isMedia(att) ? ROLE_TEXT : DOC_ROLE_TEXT)[roleOf(att)]}`];
+  function fileContentBlocks(B, atts, pathFor, names) {
+    for (const att of atts) {
+      if (att.text == null) continue;
+      const path = pathFor(names.get(att.id));
+      const cut = att.textTruncated ? `, truncated: first ${fmtSize(att.textBytes)} of ${fmtSize(att.size)}; open the file for the rest` : "";
+      B.push({ p: ["Contents of ", { code: path }, ` (${att.name || "file"}${cut}):`] });
+      const ext = (/\.([a-z0-9]+)$/i.exec(att.name || "") || [])[1];
+      B.push({ pre: String(att.text).replace(/\s+$/, ""), lang: FENCE[(ext || "").toLowerCase()] || "text" });
+    }
+  }
   function attLabel(att) {
+    if (!isMedia(att)) {
+      const parts2 = [];
+      if (att.name) parts2.push(att.name);
+      parts2.push(att.type || "file", fmtSize(att.size));
+      if (att.pages) parts2.push(`${att.pages} page${att.pages === 1 ? "" : "s"}`);
+      if (att.source && SOURCE[att.source]) parts2.push(SOURCE[att.source]);
+      return parts2.join(", ");
+    }
     const parts = [att.type || "file"];
     if (att.width && att.height) parts.push(`${att.width}\xD7${att.height}`);
     if (att.duration) parts.push(`${att.duration.toFixed(1)}s`);
@@ -1233,7 +1320,7 @@ kbd {
       B.push({ h: 2, text: `${a.number || i + 1}. ${title(a)}` });
       const note = (a.note || "").trim();
       if (a.kind === "text") return textEditBlocks(B, a, note, { pathFor, names, inlineImages, n: a.number || i + 1 });
-      B.push({ note: note || null });
+      B.push({ note: note || null, atts: (a.attachments || []).length });
       const L = [];
       L.push([`Type: ${KIND[a.kind] || a.kind}`]);
       if (a.kind === "point" && a.point) {
@@ -1244,14 +1331,20 @@ kbd {
         }
         const n = a.nearest;
         if (n) L.push([`Nearest element (${n.distance}px away${n.within ? "" : ", nothing within 24px"}):`, { sub: targetBullets(n) }]);
+        if (a.insertion) L.push(insertionRuns(a.insertion));
       } else if (a.kind === "area" && a.area) {
         const r = a.area;
         L.push([`Where: page x=${r.x} y=${r.y} w=${r.w} h=${r.h} \xB7 viewport x=${r.vx} y=${r.vy}`]);
         if (a.container) L.push(["Inside: ", { code: a.container.selector }, a.container.component?.name ? ` (${a.container.component.name})` : ""]);
         if (a.overlaps && a.overlaps.length) {
           const nc = a.contained || 0;
-          L.push([nc ? `Fully contains only ${nc} meaningful element${nc === 1 ? "" : "s"}; the box mostly overlaps parts of the elements below.` : "Fully contains no meaningful element; the box only overlaps parts of the elements below."]);
-          L.push(["Overlaps (most specific elements under the box; repeated ones collapsed into one selector):", { sub: a.overlaps.map(overlapRuns) }]);
+          if (nc) {
+            L.push(["Contains (fully inside the box):", { sub: a.targets.slice(0, nc).map((t) => [{ code: t.selector }, t.text ? ` ${quote(t.text, 48)}` : "", t.component?.name ? ` \xB7 ${t.component.name}` : ""]) }]);
+            L.push(["Also overlaps parts of (most specific elements under the box; repeated ones collapsed into one selector):", { sub: a.overlaps.map(overlapRuns) }]);
+          } else {
+            L.push(["Fully contains no meaningful element; the box only overlaps parts of the elements below."]);
+            L.push(["Overlaps (most specific elements under the box; repeated ones collapsed into one selector):", { sub: a.overlaps.map(overlapRuns) }]);
+          }
           if (a.common) L.push(["Nearest common container: ", { code: a.common.selector }, a.common.text ? ` ${quote(a.common.text, 48)}` : ""]);
         } else if (a.targets.length) {
           L.push([
@@ -1281,7 +1374,9 @@ kbd {
       }
       const cap = a.kind === "area" && a.autoCapture && CAPTURE_MISSING[a.autoCapture.status];
       if (cap) L.push([`Area capture: not attached (${cap}).`]);
+      if (a.legacy) L.push([LEGACY]);
       B.push({ ul: L });
+      fileContentBlocks(B, atts, pathFor, names);
       if (inlineImages) {
         for (const att of atts) if ((att.type || "").startsWith("image/")) B.push({ img: names.get(att.id), alt: `Annotation ${a.number || i + 1} attachment` });
       }
@@ -1296,10 +1391,12 @@ kbd {
     if (e.html) L.push(["HTML before the edit: ", { code: e.html }]);
     if (e.parent) L.push(["Parent: ", { code: e.parent.selector }, ` (<${e.parent.tag}>)`]);
     if (e.attr) L.push([`Attribute: ${e.attr} (the change is to the element's ${e.attr}, not its text content)`]);
+    if (a.legacy) L.push([LEGACY]);
     if (e.landed) L.push(['Status: the page now shows the "after" text, so this is likely already fixed in source. Verify, then resolve.']);
     const atts = a.attachments || [];
     if (atts.length) L.push(["Attachments:", { sub: atts.map(attRuns(pathFor, names)) }]);
     B.push({ ul: L });
+    fileContentBlocks(B, atts, pathFor, names);
     if (note) B.push({ note });
     const seg = e.segment || { before: e.before, after: e.after };
     const full = (e.before || "").length <= 300 && (e.after || "").length <= 300;
@@ -1314,6 +1411,19 @@ kbd {
     if (inlineImages) {
       for (const att of atts) if ((att.type || "").startsWith("image/")) B.push({ img: names.get(att.id), alt: `Annotation ${n} attachment` });
     }
+  }
+  var LEGACY = "Details unavailable (note made with an older version): its target is no longer on the page, so the HTML snippet, occurrence count and layout details could not be filled in.";
+  function insertionRuns(ins) {
+    const x = ins.axis === "x";
+    const [before, after] = x ? ["to the left", "to the right"] : ["above", "below"];
+    const p = ins.prev;
+    const n = ins.next;
+    const runs = ["Insertion point: inside ", { code: ins.container }, ", "];
+    if (p && n) runs.push("between ", { code: p.selector }, ` (ends ${p.gap}px ${before}) and `, { code: n.selector }, ` (starts ${n.gap}px ${after})`);
+    else if (p) runs.push("after ", { code: p.selector }, ` (ends ${p.gap}px ${before}; nothing follows it ${x ? "to the right of" : "below"} the point)`);
+    else runs.push("before ", { code: n.selector }, ` (starts ${n.gap}px ${after}; nothing comes before it ${x ? "to the left of" : "above"} the point)`);
+    runs.push(". New content for this note goes there.");
+    return runs;
   }
   var isSub = (r) => r !== null && typeof r === "object" && Array.isArray(r.sub);
   function mdInline(runs) {
@@ -1338,7 +1448,7 @@ kbd {
       else if (b.ul) L.push(...mdList(b.ul), "");
       else if (b.pre != null) L.push("```" + (b.lang || ""), b.pre.replace(/```/g, "\u02CB\u02CB\u02CB"), "```", "");
       else if ("note" in b) {
-        if (!b.note) L.push("**Note:** _(none)_", "");
+        if (!b.note) L.push(b.atts ? "**Note:** (none, see attachments)" : "**Note:** _(none)_", "");
         else if (!b.note.includes("\n")) L.push(`**Note:** ${b.note}`, "");
         else L.push("**Note:**", ...b.note.split("\n").map((l) => `> ${l}`), "");
       } else if (b.img) L.push(`![${b.alt}](${(opts && opts.pathFor ? opts.pathFor : (n) => `attachments/${n}`)(b.img)})`, "");
@@ -1363,7 +1473,7 @@ kbd {
       else if (b.p) out.push(`<p>${htmlInline(b.p)}</p>`);
       else if (b.ul) out.push(htmlList(b.ul));
       else if (b.pre != null) out.push(`<pre><code${b.lang ? ` class="language-${b.lang}"` : ""}>${esc2(b.pre)}</code></pre>`);
-      else if ("note" in b) out.push(`<p><strong>Note:</strong> ${b.note ? esc2(b.note).replace(/\n/g, "<br>") : "<em>(none)</em>"}</p>`);
+      else if ("note" in b) out.push(`<p><strong>Note:</strong> ${b.note ? esc2(b.note).replace(/\n/g, "<br>") : b.atts ? "(none, see attachments)" : "<em>(none)</em>"}</p>`);
       else if (b.img) {
         const src = srcFor(b.img);
         if (src) out.push(`<p><img src="${src}" alt="${esc2(b.alt)} (${esc2(b.img)})" style="max-width:100%"></p>`);
@@ -1373,7 +1483,7 @@ kbd {
   }
   function toJSON(batch, { pathFor = (n) => `attachments/${n}` } = {}) {
     const names = assignNames(batch);
-    const att = (a) => ({ file: pathFor(names.get(a.id)), type: a.type, size: a.size, width: a.width, height: a.height, duration: a.duration, source: a.source, role: roleOf(a) });
+    const att = (a) => ({ file: pathFor(names.get(a.id)), name: a.name, type: a.type, size: a.size, pages: a.pages, text: a.text, textTruncated: a.textTruncated, width: a.width, height: a.height, duration: a.duration, source: a.source, role: roleOf(a) });
     return JSON.stringify(
       {
         tool: "dial-notes",
@@ -1395,7 +1505,9 @@ kbd {
           autoCapture: a.autoCapture,
           targets: a.targets,
           nearest: a.nearest,
+          insertion: a.insertion,
           edit: a.edit,
+          legacy: a.legacy || void 0,
           attachments: (a.attachments || []).map(att),
           createdAt: a.created && new Date(a.created).toISOString()
         }))
@@ -1475,6 +1587,20 @@ kbd {
     } catch {
     }
   }
+  var CAPTURE_KEY = `${NS}:capture-off`;
+  function captureOffThisSession() {
+    try {
+      return sessionStorage.getItem(CAPTURE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+  function setCaptureOffThisSession(off) {
+    try {
+      off ? sessionStorage.setItem(CAPTURE_KEY, "1") : sessionStorage.removeItem(CAPTURE_KEY);
+    } catch {
+    }
+  }
 
   // src/capture.js
   var provider = () => navigator.mediaDevices.getDisplayMedia({
@@ -1488,8 +1614,12 @@ kbd {
     provider = fn;
     stopStream();
   }
+  function captureSupported() {
+    return !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) || provider.custom;
+  }
   var cached = null;
   var idleT = 0;
+  var held = false;
   async function getStream() {
     if (cached && cached.getVideoTracks().some((t) => t.readyState === "live")) return cached;
     cached = await provider();
@@ -1499,7 +1629,17 @@ kbd {
   }
   function keepAlive() {
     clearTimeout(idleT);
-    idleT = setTimeout(stopStream, 9e4);
+    if (!held) idleT = setTimeout(stopStream, 9e4);
+  }
+  function holdStream(on) {
+    held = !!on;
+    keepAlive();
+  }
+  var streamLive = () => !!(cached && cached.getVideoTracks().some((t) => t.readyState === "live"));
+  async function requestStream() {
+    const s = await getStream();
+    keepAlive();
+    return s;
   }
   function stopStream() {
     if (cached) cached.getTracks().forEach((t) => t.stop());
@@ -1612,7 +1752,7 @@ kbd {
 
   // src/targets/chat.js
   var MAX_INLINE = 8 * 1024 * 1024;
-  var OFFLINE_HINT = (n) => `${n === 1 ? "Image" : "Images"} not included in plain-text paste - start companion or use Copy image/Export`;
+  var OFFLINE_HINT = (n, word = "Image") => `${n === 1 ? word : word + "s"} not included in plain-text paste - start companion or use Copy image/Export`;
   var toDataURI = (blob) => new Promise((resolve2, reject) => {
     const r = new FileReader();
     r.onload = () => resolve2(r.result);
@@ -1660,7 +1800,7 @@ kbd {
       if (r.dir) return { message, detail: `Files saved to ${r.dir}${inl}`, saved: r.dir };
       if (!nAtt) return { message, detail: r.error ? `Companion save failed: ${r.error.message}` : "Text only (no images attached)" };
       const images = ctx.batch.annotations.reduce((s, a) => s + (a.attachments || []).filter((x) => (x.type || "").startsWith("image/")).length, 0) + (ctx.batch.screenshot ? 1 : 0);
-      return { message, detail: `${OFFLINE_HINT(images || nAtt)}${r.error ? ` (companion save failed: ${r.error.message})` : ""}`, warn: true };
+      return { message, detail: `${images === nAtt ? OFFLINE_HINT(nAtt) : OFFLINE_HINT(nAtt, "File")}${r.error ? ` (companion save failed: ${r.error.message})` : ""}`, warn: true };
     }
   };
 
@@ -1952,6 +2092,12 @@ kbd {
   var DOT_INSET = 4;
   var DOT_SIZE = 36;
   var uid = () => Math.random().toString(36).slice(2, 10);
+  var NOTE_VERSION = 2;
+  var MAX_FILE = 50 * 1024 * 1024;
+  var TEXT_INLINE = 16 * 1024;
+  var TEXT_EXT = /^(md|markdown|txt|json|css|html?|csv)$/;
+  var TYPE_BY_EXT = { md: "text/markdown", markdown: "text/markdown", txt: "text/plain", csv: "text/csv", json: "application/json", css: "text/css", html: "text/html", htm: "text/html", pdf: "application/pdf" };
+  var extOf = (name) => (/\.([a-z0-9]+)$/i.exec(name || "") || [])[1]?.toLowerCase() || "";
   var MODES = { point: "Point", element: "Element", text: "Edit text" };
   var KIND_LABEL = { point: "Point", area: "Area", element: "Element", text: "Text edit" };
   var ON_ELEMENT = (a) => a.kind === "element" || a.kind === "text";
@@ -1997,6 +2143,7 @@ kbd {
       this.urls = /* @__PURE__ */ new Map();
       this.raf = 0;
       this.lastTipAt = 0;
+      this.cap = { state: captureOffThisSession() ? "off" : null };
       this.build();
       this.bind();
       this.placeToolbar();
@@ -2032,16 +2179,17 @@ kbd {
       this.ering = h("div", { class: "ering" });
       this.chip = h("div", { class: "chip" }, h("span", { class: "sel" }), h("span", { class: "dim" }));
       this.pins = h("div", { class: "pins", role: "list", "aria-label": "Annotation pins" });
-      this.fileInput = h("input", { type: "file", accept: "image/*,video/*", multiple: true, hidden: true, tabindex: "-1" });
+      this.fileInput = h("input", { type: "file", multiple: true, hidden: true, tabindex: "-1" });
       this.popNum = h("span", { class: "num" });
       this.popTitle = h("b");
       this.popSub = h("span");
-      this.popNote = h("textarea", { class: "note", rows: "3", placeholder: "What should change? Paste or drop images and videos here.", spellcheck: "true", "aria-label": "Note" });
+      this.popNote = h("textarea", { class: "note", rows: "3", placeholder: "What should change? Paste or drop images, videos or files here.", spellcheck: "true", "aria-label": "Note" });
       this.popDrop = h("div", { class: "drop" }, this.popNote);
       this.popThumbs = h("div", { class: "thumbs", "aria-label": "Attachments" });
+      this.capHint = h("div", { class: "hint caphint" }, icon("camera"), h("span", null, "Allow tab capture so areas include a screenshot", h("span", { class: "sub" }, " \xB7 Chrome asks once, when you save")));
       this.actCapture = h("button", { class: "act", type: "button", title: "Grab a PNG of this spot from the tab" }, icon("camera"), "Capture");
       this.actRecord = h("button", { class: "act", type: "button", title: "Record a short clip (max 30s)" }, icon("video"), h("span", null, "Record"));
-      this.actAttach = h("button", { class: "act", type: "button", title: "Attach images or videos" }, icon("clip"), "Attach");
+      this.actAttach = h("button", { class: "act", type: "button", title: "Attach images, videos or files (max 50 MB each)" }, icon("clip"), "Attach");
       this.popDelete = h("button", { class: "btn danger", type: "button" }, icon("trash"), "Delete");
       this.popRevert = h("button", { class: "btn", type: "button", title: "Put the original text back and drop this edit (undo available)" }, icon("undo"), "Revert");
       this.popDiff = h("div", { class: "pdiff", "aria-label": "Text change" });
@@ -2064,6 +2212,7 @@ kbd {
         this.popDiff,
         this.popDrop,
         this.popThumbs,
+        this.capHint,
         h("div", { class: "actions" }, this.actCapture, this.actRecord, this.actAttach),
         h("div", { class: "pop-foot" }, this.popDelete, this.popRevert, this.popResolve, h("span", { class: "grow" }), this.popSave)
       );
@@ -2260,7 +2409,7 @@ kbd {
         }
       });
       this.pop.addEventListener("paste", (e) => {
-        const files = [...e.clipboardData?.files || []].filter((f) => /^(image|video)\//.test(f.type));
+        const files = [...e.clipboardData?.files || []];
         if (!files.length || !this.active) return;
         e.preventDefault();
         this.addFiles(this.active.ann, files, "paste");
@@ -2275,7 +2424,7 @@ kbd {
       });
       this.pop.addEventListener("drop", (e) => {
         this.popDrop.removeAttribute("data-over");
-        const files = [...e.dataTransfer?.files || []].filter((f) => /^(image|video)\//.test(f.type));
+        const files = [...e.dataTransfer?.files || []];
         if (!files.length || !this.active) return;
         e.preventDefault();
         this.addFiles(this.active.ann, files, "drop");
@@ -2309,7 +2458,7 @@ kbd {
         }
       });
       this.menu.addEventListener("keydown", (e) => {
-        const items = [...this.menuList.querySelectorAll(".mi:not([disabled])")];
+        const items = [...this.menuList.querySelectorAll(".mi:not([disabled]), .capoff button")];
         const i = items.indexOf(this.shadow.activeElement);
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
           e.preventDefault();
@@ -2567,16 +2716,12 @@ kbd {
     }
     // Build a draft annotation. Coordinates are viewport (clientX/Y) on input.
     draft(kind, o) {
-      const ann = { id: uid(), kind, draft: true, note: "", created: Date.now(), attachments: [], targets: [] };
+      const ann = { id: uid(), v: NOTE_VERSION, kind, draft: true, note: "", created: Date.now(), attachments: [], targets: [] };
       if (kind === "point") {
         const el = this.elementAt(o.x, o.y);
         ann.point = { x: Math.round(o.x + scrollX), y: Math.round(o.y + scrollY), vx: Math.round(o.x), vy: Math.round(o.y) };
         if (el) {
-          ann.targets = [describe(el, { style: true })];
-          if (isContainer(el)) {
-            const near = nearestMeaningful(o.x, o.y, { skip: (n) => n === this.host || n.localName === "dial-notes" });
-            if (near) ann.nearest = { ...describe(near.el, { style: true }), distance: near.distance, within: near.within };
-          }
+          this.pointDetails(ann, el, o.x, o.y);
           const r = el.getBoundingClientRect();
           ann.anchor = { selector: ann.targets[0].selector, dx: Math.round(o.x - r.left), dy: Math.round(o.y - r.top) };
           ann._anchor = el;
@@ -2584,41 +2729,65 @@ kbd {
       } else if (kind === "area") {
         const r = o.rect;
         ann.area = { x: Math.round(r.left + scrollX), y: Math.round(r.top + scrollY), w: Math.round(r.w), h: Math.round(r.h), vx: Math.round(r.left), vy: Math.round(r.top) };
-        const { container, covered } = this.coveredBy(r);
+        const container = this.areaContainer(r);
         if (container) {
           ann.container = describe(container);
           const cr = container.getBoundingClientRect();
           ann.anchor = { selector: ann.container.selector, dx: Math.round(r.left - cr.left), dy: Math.round(r.top - cr.top) };
           ann._anchor = container;
         }
-        ann.targets = covered.map((el, i) => describe(el, { style: i < 3 }));
-        const meaningful = covered.filter(isMeaningful);
-        if (meaningful.length < 2) {
-          const ov = overlapsIn(container || document.body, r, { skip: (n) => n === this.host || n.localName === "dial-notes" });
-          if (ov) {
-            const extra = ov.els.filter((el) => !covered.some((c) => c === el || c.contains(el) || el.contains(c)));
-            ann.overlaps = ov.items;
-            ann.common = describe(ov.common);
-            ann.contained = meaningful.length;
-            ann.targets = [...covered.filter(isMeaningful), ...extra].slice(0, 12).map((el, i) => describe(el, { style: i < 3 }));
-          }
-        }
+        this.areaDetails(ann, container, r);
       } else {
         ann.targets = o.elements.map((el) => describe(el, { style: true }));
         ann._els = o.elements;
       }
       return ann;
     }
-    // The smallest element containing the rectangle, plus the top-most elements fully inside it.
-    coveredBy(r) {
-      const inside2 = (b) => b.left >= r.left - 1 && b.top >= r.top - 1 && b.right <= r.left + r.w + 1 && b.bottom <= r.top + r.h + 1;
+    // Target of a point (viewport x, y). On a background, a big container or a container's padding /
+    // gap: the container (short text), the nearest element, and the siblings the point sits between.
+    pointDetails(ann, el, x, y) {
+      const skip = (n) => n === this.host || n.localName === "dial-notes";
+      const hollow = isContainer(el) || isHollowHit(el, x, y, { skip });
+      ann.targets = [describe(el, { style: true, container: hollow })];
+      delete ann.nearest;
+      delete ann.insertion;
+      if (!hollow) return;
+      const near = nearestMeaningful(x, y, { skip });
+      if (near) ann.nearest = { ...describe(near.el, { style: true }), distance: near.distance, within: near.within };
+      if (el === document.body || el === document.documentElement) return;
+      const ins = insertionAt(el, x, y, { skip });
+      if (ins) ann.insertion = ins;
+    }
+    // Elements fully inside the area; with fewer than two meaningful ones, what the box overlaps.
+    areaDetails(ann, container, r) {
+      const covered = this.coveredIn(container || document.body, r);
+      ann.targets = covered.map((el, i) => describe(el, { style: i < 3 }));
+      for (const k of ["overlaps", "common", "contained"]) delete ann[k];
+      const meaningful = covered.filter(isMeaningful);
+      if (meaningful.length >= 2) return;
+      const ov = overlapsIn(container || document.body, r, { skip: (n) => n === this.host || n.localName === "dial-notes" });
+      if (!ov) return;
+      const outside = ov.items.filter((_, i) => !ov.itemEls[i].every((el) => meaningful.some((c) => c === el || c.contains(el))));
+      if (!outside.length) return;
+      const extra = ov.els.filter((el) => !covered.some((c) => c === el || c.contains(el) || el.contains(c)));
+      ann.overlaps = outside;
+      ann.common = describe(ov.common);
+      ann.contained = meaningful.length;
+      ann.targets = [...meaningful, ...extra].slice(0, 12).map((el, i) => describe(el, { style: i < 3 }));
+    }
+    // The smallest element containing the rectangle (null = body).
+    areaContainer(r) {
       let container = this.elementAt(r.left + r.w / 2, r.top + r.h / 2);
       while (container && container !== document.body) {
         const b = container.getBoundingClientRect();
         if (b.left <= r.left && b.top <= r.top && b.right >= r.left + r.w && b.bottom >= r.top + r.h) break;
         container = container.parentElement;
       }
-      container ||= document.body;
+      return container && container !== document.body ? container : null;
+    }
+    // The top-most elements fully inside the rectangle.
+    coveredIn(container, r) {
+      const inside2 = (b) => b.left >= r.left - 1 && b.top >= r.top - 1 && b.right <= r.left + r.w + 1 && b.bottom <= r.top + r.h + 1;
       const kept = /* @__PURE__ */ new Set();
       const all = container.querySelectorAll("*");
       for (let i = 0; i < all.length && i < 4e3; i++) {
@@ -2638,7 +2807,7 @@ kbd {
         if (!nested) kept.add(el);
         if (kept.size >= 8) break;
       }
-      return { container: container === document.body ? null : container, covered: [...kept] };
+      return [...kept];
     }
     elementsOf(ann) {
       if (!ON_ELEMENT(ann)) return ann.targets.length ? [this.anchorOf(ann)].filter(Boolean) : [];
@@ -3244,16 +3413,52 @@ kbd {
     }
     // ================================================================ Attachments
     async addFiles(ann, files, source) {
+      let added = 0;
+      const problems = [];
       for (const f of files) {
-        const att = { id: uid(), type: f.type || "application/octet-stream", size: f.size, name: f.name || "", source, role: "reference" };
-        await this.measure(att, f);
-        await putBlob(att.id, f);
+        const name = f.name || "file";
+        if (f.size > MAX_FILE) {
+          problems.push(`${name} is over 50 MB (${fmtSize(f.size)}) \xB7 not attached`);
+          continue;
+        }
+        const att = { id: uid(), type: f.type || TYPE_BY_EXT[extOf(name)] || "application/octet-stream", size: f.size, name, source, role: "reference" };
+        try {
+          await f.slice(0, 1).arrayBuffer();
+          await this.readDocument(att, f);
+          await this.measure(att, f);
+          await putBlob(att.id, f);
+        } catch (e) {
+          problems.push(`Could not read ${name} \xB7 not attached${e?.message ? ` (${e.message})` : ""}`);
+          continue;
+        }
         this.urls.set(att.id, URL.createObjectURL(f));
         ann.attachments.push(att);
+        added++;
       }
-      this.changed(ann);
-      if (this.active?.ann === ann) this.renderThumbs(ann);
-      this.announce(`${plural(files.length, "attachment")} added`);
+      if (added) {
+        this.changed(ann);
+        if (this.active?.ann === ann) this.renderThumbs(ann);
+        this.announce(`${plural(added, "attachment")} added`);
+      }
+      if (problems.length) this.showToast({ msg: problems[0], detail: problems.slice(1).join(" \xB7 ") || null, error: true });
+    }
+    // Text files: the first TEXT_INLINE bytes go inline in the copy. PDFs: page count when it is cheap.
+    async readDocument(att, file) {
+      const ext = extOf(att.name);
+      if (TEXT_EXT.test(ext) || /^text\//.test(att.type) || att.type === "application/json") {
+        let text = await file.slice(0, TEXT_INLINE).text();
+        if (file.size > TEXT_INLINE) {
+          const cut = text.lastIndexOf("\n");
+          if (cut > TEXT_INLINE / 2) text = text.slice(0, cut);
+          att.textTruncated = true;
+          att.textBytes = new Blob([text]).size;
+        }
+        att.text = text.replace(/\uFFFD$/, "");
+      } else if ((ext === "pdf" || att.type === "application/pdf") && file.size <= 20 * 1024 * 1024) {
+        const raw = new TextDecoder("latin1").decode(await file.arrayBuffer());
+        const pages = (raw.match(/\/Type\s*\/Page(?![a-zA-Z])/g) || []).length;
+        if (pages) att.pages = pages;
+      }
     }
     async measure(att, blob) {
       try {
@@ -3293,10 +3498,12 @@ kbd {
     }
     thumb(att, { onRemove, onCopy, onRole, small } = {}) {
       const isVideo = att.type.startsWith("video/");
-      const media = isVideo ? h("video", { muted: true, preload: "metadata", playsinline: true }) : h("img", { alt: "" });
-      this.urlFor(att).then((u) => u && (media.src = u));
+      const isImage = att.type.startsWith("image/");
+      const doc = !isMedia(att);
+      const media = doc ? null : isVideo ? h("video", { muted: true, preload: "metadata", playsinline: true }) : h("img", { alt: "" });
+      if (media) this.urlFor(att).then((u) => u && (media.src = u));
       const tools = h("span", { class: "tools" });
-      if (onCopy && !isVideo) {
+      if (onCopy && isImage) {
         const b = h("button", { type: "button", "aria-label": "Copy image", title: "Copy image" }, icon("copy", 12));
         b.addEventListener("click", onCopy);
         tools.append(b);
@@ -3310,8 +3517,20 @@ kbd {
       let role = null;
       if (onRole) {
         const r = roleOf(att);
-        role = h("button", { class: "role", type: "button", "data-role": r, "aria-label": ROLE_LABEL[r], title: ROLE_LABEL[r] }, r === "reference" ? "Example" : "Capture");
+        role = h("button", { class: "role", type: "button", "data-role": r, "aria-label": ROLE_LABEL[r], title: ROLE_LABEL[r] }, r === "reference" ? doc ? "Reference" : "Example" : "Capture");
         role.addEventListener("click", onRole);
+      }
+      if (doc) {
+        const ext = (extOf(att.name) || extFor(att.type, att.name)).toUpperCase();
+        const sub = `${ext} \xB7 ${fmtSize(att.size)}`;
+        return h(
+          "span",
+          { class: "thumb", "data-file": "", title: `${att.name || "file"} \xB7 ${att.type} \xB7 ${fmtSize(att.size)}${att.pages ? ` \xB7 ${plural(att.pages, "page")}` : ""}` },
+          icon("file"),
+          h("span", { class: "fmeta" }, h("span", { class: "fname" }, att.name || "file"), small ? null : h("span", { class: "fsub" }, sub)),
+          role,
+          tools
+        );
       }
       return h("span", { class: "thumb", title: `${att.type} ${att.width ? `${att.width}\xD7${att.height}` : ""}`.trim() }, media, small || role ? null : h("span", { class: "kind" }, label), role, tools);
     }
@@ -3364,9 +3583,10 @@ kbd {
       try {
         const region = this.regionFor(ann);
         const res = await grabFrame({ region, hide: () => this.captureAttrs(true), show: () => this.captureAttrs(false) });
-        this.captureRefused = null;
+        this.captureOn();
         await this.addBlob(ann, res.blob, { source: "capture", width: res.width, height: res.height });
       } catch (e) {
+        this.captureFailed(e);
         this.showToast({ msg: captureError(e), error: true });
       }
     }
@@ -3379,20 +3599,27 @@ kbd {
       if (this.active?.ann === ann) this.renderThumbs(ann);
       return att;
     }
-    // Every saved Area note gets a cropped capture of the spot (pin + outline in frame). Runs inside
-    // the save gesture so the browser may ask to share the tab; when capture is impossible or refused,
-    // that is recorded on the note (and said in the copy) instead of interrupting with an error.
+    // Every saved Area note gets a cropped capture of the spot (pin + outline in frame). The first one
+    // asks the browser to share this tab, inside the save gesture (the area popover explains it
+    // beforehand). That is the only automatic ask in the page session: once allowed, the share is
+    // kept; once declined or dismissed, capture is off until Enable (list / toolbar menu).
     async autoCapture(ann) {
       if (this.recorder) return;
       if (ann.attachments.some((a) => a.source === "capture")) return void (ann.autoCapture = { status: "ok" });
-      if (this.captureRefused) {
-        ann.autoCapture = { ...this.captureRefused };
+      if (this.capAsk) await this.capAsk;
+      if (this.cap.state === "on" && !streamLive()) this.captureOff();
+      if (this.cap.state === "off" || this.cap.state === "unsupported") {
+        ann.autoCapture = this.cap.state === "off" ? { status: "off" } : { status: "unsupported", reason: this.cap.reason };
         return this.persist();
       }
       ann.autoCapture = { status: "pending" };
       const region = this.regionFor(ann);
+      const asking = this.cap.state !== "on";
+      let done;
+      if (asking) this.capAsk = new Promise((r) => done = r);
       try {
         const res = await grabFrame({ region, hide: () => this.captureAttrs(true), show: () => this.captureAttrs(false) });
+        this.captureOn();
         if (!this.batch.annotations.includes(ann)) return;
         const att = await this.addBlob(ann, res.blob, { source: "capture", auto: true, width: res.width, height: res.height });
         ann.autoCapture = { status: "ok", id: att.id };
@@ -3400,9 +3627,67 @@ kbd {
         const name = e && e.name;
         const status = name === "NotAllowedError" ? "denied" : name === "NotSupportedError" || name === "TypeError" ? "unsupported" : "failed";
         ann.autoCapture = { status, reason: captureError(e) };
-        if (status !== "failed") this.captureRefused = { status, reason: ann.autoCapture.reason };
+        this.captureFailed(e);
+      } finally {
+        if (asking) this.capAsk = null, done();
       }
       this.persist();
+    }
+    captureOn() {
+      if (this.cap.state === "on") return;
+      this.cap = { state: "on" };
+      holdStream(true);
+      setCaptureOffThisSession(false);
+      this.renderCaptureState();
+    }
+    captureOff() {
+      this.cap = { state: "off" };
+      holdStream(false);
+      setCaptureOffThisSession(true);
+      this.renderCaptureState();
+    }
+    // After a failed ask: unsupported stays unsupported; anything else without a live share is off.
+    captureFailed(e) {
+      const name = e && e.name;
+      if (name === "NotSupportedError" || name === "TypeError") this.cap = { state: "unsupported", reason: captureError(e) };
+      else if (streamLive()) this.captureOn();
+      else this.captureOff();
+    }
+    renderCaptureState() {
+      if (this.panel === "list") this.renderList();
+      if (this.panel === "menu") this.renderMenu(true);
+    }
+    // 'Capture off · Enable': one small affordance where the round is managed (list, toolbar menu).
+    capOffNode() {
+      if (this.cap.state !== "off") return null;
+      const b = h("button", { type: "button", title: "Share this tab so area notes include a screenshot" }, "Enable");
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.enableCapture();
+      });
+      return h("span", { class: "capoff" }, icon("camera"), h("span", null, "Capture off"), h("span", { class: "dot-sep", "aria-hidden": "true" }, "\xB7"), b);
+    }
+    // Explicit opt-in (a click): ask for the share, then fill in the visible areas that have no capture.
+    async enableCapture() {
+      try {
+        await requestStream();
+      } catch (e) {
+        this.captureFailed(e);
+        this.renderCaptureState();
+        return this.showToast({ msg: captureError(e), error: true });
+      }
+      this.captureOn();
+      const todo = this.batch.annotations.filter((a) => {
+        if (a.kind !== "area" || a.resolved || a.detached || a.autoCapture?.status === "ok") return false;
+        const g = this.geom(a);
+        return g && g.x >= 0 && g.y >= 0 && g.x + g.w <= innerWidth && g.y + g.h <= innerHeight;
+      });
+      for (const a of todo) {
+        delete a.autoCapture;
+        await this.autoCapture(a);
+      }
+      this.renderCaptureState();
+      this.showToast({ msg: "Tab capture on", detail: todo.length ? `${plural(todo.length, "area")} captured` : "New areas include a screenshot", ok: true });
     }
     async captureScreenshot() {
       this.togglePanel(null);
@@ -3413,10 +3698,12 @@ kbd {
         await putBlob(att.id, res.blob);
         this.urls.set(att.id, URL.createObjectURL(res.blob));
         this.batch.screenshot = att;
+        this.captureOn();
         if (old) deleteBlobs([old.id]);
         this.persist();
         this.showToast({ msg: "Annotated screenshot added to the batch", ok: true });
       } catch (e) {
+        this.captureFailed(e);
         this.showToast({ msg: captureError(e), error: true });
       }
     }
@@ -3448,6 +3735,7 @@ kbd {
           onTick: (s) => this.recTime.textContent = `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`
         });
         this.recorder = { rec, ann };
+        this.captureOn();
         this.announce("Recording. Press Stop in the toolbar to finish.");
       } catch (e) {
         this.root.removeAttribute("data-recording");
@@ -3698,6 +3986,7 @@ kbd {
         const segBefore = field ? before : ed.core.trim();
         ann = {
           id: uid(),
+          v: NOTE_VERSION,
           kind: "text",
           note: "",
           created: Date.now(),
@@ -3920,13 +4209,14 @@ kbd {
       this.popResolve.style.display = ann.draft || ann.resolved ? "none" : "";
       this.renderDiff(ann);
       this.renderReview(ann);
-      this.popNote.placeholder = isText ? "Optional note: why this wording? Paste or drop images here." : "What should change? Paste or drop images and videos here.";
+      this.popNote.placeholder = isText ? "Optional note: why this wording? Paste or drop images or files here." : "What should change? Paste or drop images, videos or files here.";
       if (ann.changed) {
         delete ann.changed;
         ann.fp = this.fingerprint(ann);
         this.popSub.textContent = ann.edit?.landed ? `Page already shows the new text: likely fixed \xB7 ${sub}` : `Target changed, check it \xB7 ${sub}`;
         this.persist();
       }
+      this.capHint.hidden = !(ann.kind === "area" && !ann.autoCapture && this.cap.state === null && captureSupported());
       this.renderThumbs(ann);
       this.autosize();
       this.pop.setAttribute("data-open", "");
@@ -4038,6 +4328,8 @@ kbd {
       this.lComplete.disabled = !b.annotations.length && !b.screenshot;
       if (this.tab === "history") return this.renderHistory();
       const nodes = [];
+      const capOff = this.capOffNode();
+      if (capOff) nodes.push(h("div", { class: "caprow" }, capOff));
       if (b.screenshot) {
         const s = b.screenshot;
         const copy = h("button", { class: "ib sm", type: "button", "aria-label": "Copy screenshot image", title: "Copy image" }, icon("copy"));
@@ -4213,7 +4505,8 @@ kbd {
         return b;
       });
       const focused = this.shadow.activeElement?.dataset?.target;
-      this.menuList.replaceChildren(...items);
+      const off = this.capOffNode();
+      this.menuList.replaceChildren(...items, ...off ? [h("div", { class: "msep", role: "separator" }), h("div", { class: "menu-cap" }, off)] : []);
       if (focused) this.menuList.querySelector(`[data-target="${focused}"]`)?.focus({ preventScroll: true });
     }
     renderGo() {
@@ -4223,6 +4516,62 @@ kbd {
       this.go.dataset.tip = t.description;
       this.goIcon.firstChild.replaceWith(icon(t.icon));
       this.placeToolbar();
+    }
+    // ================================================================ Notes from older builds
+    // Notes saved by an older version lack newer fields (HTML snippet, occurrences, overlaps, insertion
+    // context, area capture status). On Copy, fill them from the live DOM when the target is still
+    // there (text edits: only while the page shows the 'before' or the live edited text); otherwise
+    // the note is marked legacy and the copy says its details are unavailable.
+    backfill(anns) {
+      let dirty = false;
+      for (const a of anns) {
+        if (a.v >= NOTE_VERSION && !a.legacy) continue;
+        let ok = false;
+        try {
+          ok = this.backfillOne(a);
+        } catch (e) {
+          console.warn("[dial-notes] backfill failed", e);
+        }
+        a.v = NOTE_VERSION;
+        if (ok) delete a.legacy;
+        else a.legacy = true;
+        dirty = true;
+      }
+      if (dirty) this.persist();
+    }
+    backfillOne(a) {
+      if (a.kind === "text") {
+        const e = a.edit;
+        if (!e) return false;
+        const loc = this.locateEdit(a);
+        if (!loc || !loc.el) return false;
+        const shows = (v) => v === e.nodeBefore || v === e.nodeAfter || norm(v) === norm(e.nodeBefore) || norm(v) === norm(e.nodeAfter);
+        if (!shows(loc.value)) return false;
+        if (!e.html) {
+          e.html = e.attr ? snippet(loc.el) : snippet(loc.el, { textFor: (n) => n === loc.node ? e.nodeBefore : n.data });
+          const p = loc.el.parentElement;
+          e.parent = p ? { tag: p.localName, selector: robustSelector(p) } : null;
+        }
+        if (!e.attr && !e.occurrences && loc.node) e.occurrences = this.occurrencesOf(a, loc.node);
+        return true;
+      }
+      if (a.kind === "point") {
+        const el = this.anchorOf(a);
+        if (!el || !a.anchor) return false;
+        const r = el.getBoundingClientRect();
+        this.pointDetails(a, el, r.left + a.anchor.dx, r.top + a.anchor.dy);
+        return true;
+      }
+      if (a.kind === "area") {
+        if (!a.autoCapture && !a.attachments.some((x) => x.source === "capture")) a.autoCapture = { status: "legacy" };
+        const el = a.anchor ? this.anchorOf(a) : null;
+        if (a.anchor && !el) return false;
+        const g = this.geom(a);
+        if (!g) return false;
+        this.areaDetails(a, el, { left: g.x, top: g.y, w: g.w, h: g.h });
+        return true;
+      }
+      return this.elementsOf(a).length > 0;
     }
     // ================================================================ Targets
     makeContext(batch) {
@@ -4319,6 +4668,20 @@ kbd {
           return;
         }
         chosen = scope === "new" ? fresh : open;
+        const blank = target.finishes && !opts.allowBlank ? chosen.filter((a) => a.kind !== "text" && !(a.note || "").trim()) : [];
+        if (blank.length) {
+          const n = blank.length;
+          this.showToast({
+            msg: `${plural(n, "note")} ${n === 1 ? "has" : "have"} no description`,
+            detail: n === 1 ? `Note ${batch.annotations.indexOf(blank[0]) + 1}` : `Notes ${blank.map((a) => batch.annotations.indexOf(a) + 1).join(", ")}`,
+            actions: [
+              { label: "Add", fn: () => this.focusAnn(blank[0]) },
+              { label: "Copy anyway", fn: () => this.runTarget(target, batch, { ...opts, scope, allowBlank: true }) }
+            ]
+          });
+          return;
+        }
+        this.backfill(chosen);
         const number = new Map(batch.annotations.map((a, i) => [a, i + 1]));
         payload = { ...batch, scope, annotations: chosen.map((a) => ({ ...a, number: number.get(a) })) };
       }
@@ -4519,7 +4882,7 @@ kbd {
       }
     }
     // ================================================================ Toast
-    showToast({ msg, detail, ok, error, undo, undoLabel, action, onExpire }) {
+    showToast({ msg, detail, ok, error, undo, undoLabel, action, actions, onExpire }) {
       clearTimeout(this.toastT);
       this.hideTip();
       if (this.pendingExpire) this.pendingExpire();
@@ -4539,6 +4902,7 @@ kbd {
       };
       if (undo) addBtn(undoLabel || "Undo", "undo", undo);
       if (action) addBtn(action.label, null, action.fn);
+      for (const a of actions || []) addBtn(a.label, null, a.fn);
       this.toast.replaceChildren(...kids);
       this.toast.toggleAttribute("data-tone", false);
       if (error) this.toast.setAttribute("data-tone", "error");
@@ -4557,7 +4921,7 @@ kbd {
       }
       this.setXY(this.toast, clamp(tx, 8, innerWidth - tw - 8), y2);
       this.toast.style.setProperty("--origin", corner[0] === "b" ? "bottom center" : "top center");
-      this.toastT = setTimeout(() => this.hideToast(), undo || action ? 6e3 : error ? 6e3 : 2600);
+      this.toastT = setTimeout(() => this.hideToast(), undo || action || actions ? 6e3 : error ? 6e3 : 2600);
     }
     hideToast() {
       clearTimeout(this.toastT);

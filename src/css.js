@@ -477,9 +477,18 @@ kbd {
 .thumb .role:focus-visible { box-shadow: var(--ring); }
 .thumbs.sm .thumb { width: 36px; height: 26px; border-radius: 5px; }
 .thumbs.sm .thumb .kind, .thumbs.sm .thumb .tools { display: none; }
+/* Documents (PDF, Markdown, any file): a compact card instead of a preview. */
+.thumb[data-file] { width: auto; min-width: 120px; max-width: 248px; display: flex; align-items: center; gap: 8px; padding: 0 8px; }
+.thumb[data-file] > .ic { color: var(--fg2); flex: none; display: grid; }
+.thumb[data-file] .fmeta { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.thumb[data-file] .fname { font-size: 12px; line-height: 16px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thumb[data-file] .fsub { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.thumb[data-file] .role { position: static; flex: none; align-self: flex-end; margin-bottom: 4px; }
+.thumbs.sm .thumb[data-file] { width: auto; min-width: 0; max-width: 132px; padding: 0 6px; gap: 4px; }
+.thumbs.sm .thumb[data-file] .fname { font-size: 11px; line-height: 14px; }
 .drop { position: relative; }
 .drop[data-over]::after {
-  content: "Drop images or videos"; position: absolute; inset: 0; border-radius: 8px; display: grid; place-items: center;
+  content: "Drop files"; position: absolute; inset: 0; border-radius: 8px; display: grid; place-items: center;
   background: var(--row-on); color: var(--fg); font-size: 12px; font-weight: 500;
   box-shadow: inset 0 0 0 1.5px var(--ring-color); pointer-events: none;
 }
@@ -506,6 +515,19 @@ kbd {
 .item .meta .n.edit { font-family: var(--mono); font-size: 11px; line-height: 16px; -webkit-line-clamp: 2; }
 .pop-foot .grow { flex: 1; }
 .hint { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 0 2px; }
+.caphint { display: flex; align-items: center; gap: 6px; color: var(--fg2); padding: 0 4px; }
+.caphint[hidden] { display: none; }
+.caphint > .ic { color: var(--fg3); flex: none; display: grid; }
+.caphint .sub { color: var(--fg3); }
+/* Tab capture declined: a quiet status with one action. */
+.capoff { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--fg2); white-space: nowrap; }
+.capoff > .ic { color: var(--fg3); display: grid; }
+.capoff .dot-sep { color: var(--fg3); }
+.capoff button { height: 24px; padding: 0 8px; margin-left: -2px; border-radius: 6px; color: var(--fg); font-size: 12px; font-weight: 500; }
+@media (hover: hover) and (pointer: fine) { .capoff button:hover { background: var(--row-hover); } }
+.capoff button:focus-visible { box-shadow: var(--ring); }
+.menu-cap { padding: 4px 8px 4px 10px; }
+.caprow { display: flex; align-items: center; min-height: 32px; padding: 0 4px 0 8px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); }
 
 /* ---------- List / history ---------- */
 .tabs { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--row); margin: 0 0 4px; }

@@ -1,10 +1,10 @@
 import { css } from './css.js';
 import { icon } from './icons.js';
 import { h, clamp, modKey, isEditableEvent, prefersReducedMotion } from './dom.js';
-import { describe, resolve, shortLabel, isContainer, nearestMeaningful, visibleText, isMeaningful, overlapsIn, robustSelector } from './inspect.js';
-import { assignNames, toMarkdown, toHTML, toJSON, slugFor, roleOf } from './format.js';
-import { putBatch, getBatch, deleteBatch, listHistory, putBlob, getBlob, deleteBlobs, loadUI, saveUI, pageKey, draftId } from './store.js';
-import { grabFrame, startRecording, stopStream } from './capture.js';
+import { describe, resolve, shortLabel, isContainer, nearestMeaningful, visibleText, isMeaningful, overlapsIn, robustSelector, isHollowHit, insertionAt } from './inspect.js';
+import { assignNames, toMarkdown, toHTML, toJSON, slugFor, roleOf, extFor, fmtSize, isMedia } from './format.js';
+import { putBatch, getBatch, deleteBatch, listHistory, putBlob, getBlob, deleteBlobs, loadUI, saveUI, pageKey, draftId, captureOffThisSession, setCaptureOffThisSession } from './store.js';
+import { grabFrame, startRecording, stopStream, streamLive, requestStream, holdStream, captureSupported } from './capture.js';
 import { getTargets, getTarget } from './targets/index.js';
 import { norm, fieldAttr, directTexts, ownText, textNodeAt, offsetAt, wordAt, changedSegment, multiline, elementText, snippet, countVisible } from './textedit.js';
 
@@ -13,6 +13,13 @@ const MARGIN = 16;
 const DOT_INSET = 4;
 const DOT_SIZE = 36;
 const uid = () => Math.random().toString(36).slice(2, 10);
+const NOTE_VERSION = 2;
+const MAX_FILE = 50 * 1024 * 1024;
+// Small text files travel inline in the copy (first TEXT_INLINE bytes).
+const TEXT_INLINE = 16 * 1024;
+const TEXT_EXT = /^(md|markdown|txt|json|css|html?|csv)$/;
+const TYPE_BY_EXT = { md: 'text/markdown', markdown: 'text/markdown', txt: 'text/plain', csv: 'text/csv', json: 'application/json', css: 'text/css', html: 'text/html', htm: 'text/html', pdf: 'application/pdf' };
+const extOf = (name) => (/\.([a-z0-9]+)$/i.exec(name || '') || [])[1]?.toLowerCase() || '';
 const MODES = { point: 'Point', element: 'Element', text: 'Edit text' };
 const KIND_LABEL = { point: 'Point', area: 'Area', element: 'Element', text: 'Text edit' };
 // Kinds anchored to one element (pin at its top-right, resolved by selector).
@@ -63,6 +70,9 @@ export class DialNotes {
     this.urls = new Map();
     this.raf = 0;
     this.lastTipAt = 0;
+    // Tab capture for area notes: null = not asked yet, 'on', 'off' (declined; kept for the tab's
+    // session), 'unsupported'. The browser is asked at most once per page session.
+    this.cap = { state: captureOffThisSession() ? 'off' : null };
     this.build();
     this.bind();
     this.placeToolbar();
@@ -103,18 +113,19 @@ export class DialNotes {
     this.ering = h('div', { class: 'ering' });
     this.chip = h('div', { class: 'chip' }, h('span', { class: 'sel' }), h('span', { class: 'dim' }));
     this.pins = h('div', { class: 'pins', role: 'list', 'aria-label': 'Annotation pins' });
-    this.fileInput = h('input', { type: 'file', accept: 'image/*,video/*', multiple: true, hidden: true, tabindex: '-1' });
+    this.fileInput = h('input', { type: 'file', multiple: true, hidden: true, tabindex: '-1' });
 
     // ---- Note popover
     this.popNum = h('span', { class: 'num' });
     this.popTitle = h('b');
     this.popSub = h('span');
-    this.popNote = h('textarea', { class: 'note', rows: '3', placeholder: 'What should change? Paste or drop images and videos here.', spellcheck: 'true', 'aria-label': 'Note' });
+    this.popNote = h('textarea', { class: 'note', rows: '3', placeholder: 'What should change? Paste or drop images, videos or files here.', spellcheck: 'true', 'aria-label': 'Note' });
     this.popDrop = h('div', { class: 'drop' }, this.popNote);
     this.popThumbs = h('div', { class: 'thumbs', 'aria-label': 'Attachments' });
+    this.capHint = h('div', { class: 'hint caphint' }, icon('camera'), h('span', null, 'Allow tab capture so areas include a screenshot', h('span', { class: 'sub' }, ' · Chrome asks once, when you save')));
     this.actCapture = h('button', { class: 'act', type: 'button', title: 'Grab a PNG of this spot from the tab' }, icon('camera'), 'Capture');
     this.actRecord = h('button', { class: 'act', type: 'button', title: 'Record a short clip (max 30s)' }, icon('video'), h('span', null, 'Record'));
-    this.actAttach = h('button', { class: 'act', type: 'button', title: 'Attach images or videos' }, icon('clip'), 'Attach');
+    this.actAttach = h('button', { class: 'act', type: 'button', title: 'Attach images, videos or files (max 50 MB each)' }, icon('clip'), 'Attach');
     this.popDelete = h('button', { class: 'btn danger', type: 'button' }, icon('trash'), 'Delete');
     this.popRevert = h('button', { class: 'btn', type: 'button', title: 'Put the original text back and drop this edit (undo available)' }, icon('undo'), 'Revert');
     this.popDiff = h('div', { class: 'pdiff', 'aria-label': 'Text change' });
@@ -137,6 +148,7 @@ export class DialNotes {
       this.popDiff,
       this.popDrop,
       this.popThumbs,
+      this.capHint,
       h('div', { class: 'actions' }, this.actCapture, this.actRecord, this.actAttach),
       h('div', { class: 'pop-foot' }, this.popDelete, this.popRevert, this.popResolve, h('span', { class: 'grow' }), this.popSave),
     );
@@ -337,7 +349,7 @@ export class DialNotes {
       }
     });
     this.pop.addEventListener('paste', (e) => {
-      const files = [...(e.clipboardData?.files || [])].filter((f) => /^(image|video)\//.test(f.type));
+      const files = [...(e.clipboardData?.files || [])];
       if (!files.length || !this.active) return;
       e.preventDefault();
       this.addFiles(this.active.ann, files, 'paste');
@@ -352,7 +364,7 @@ export class DialNotes {
     });
     this.pop.addEventListener('drop', (e) => {
       this.popDrop.removeAttribute('data-over');
-      const files = [...(e.dataTransfer?.files || [])].filter((f) => /^(image|video)\//.test(f.type));
+      const files = [...(e.dataTransfer?.files || [])];
       if (!files.length || !this.active) return;
       e.preventDefault();
       this.addFiles(this.active.ann, files, 'drop');
@@ -390,7 +402,7 @@ export class DialNotes {
 
     // ---- Menu
     this.menu.addEventListener('keydown', (e) => {
-      const items = [...this.menuList.querySelectorAll('.mi:not([disabled])')];
+      const items = [...this.menuList.querySelectorAll('.mi:not([disabled]), .capoff button')];
       const i = items.indexOf(this.shadow.activeElement);
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -675,17 +687,13 @@ export class DialNotes {
 
   // Build a draft annotation. Coordinates are viewport (clientX/Y) on input.
   draft(kind, o) {
-    const ann = { id: uid(), kind, draft: true, note: '', created: Date.now(), attachments: [], targets: [] };
+    // v: shape version. Notes without it were made by an older build (see backfill()).
+    const ann = { id: uid(), v: NOTE_VERSION, kind, draft: true, note: '', created: Date.now(), attachments: [], targets: [] };
     if (kind === 'point') {
       const el = this.elementAt(o.x, o.y);
       ann.point = { x: Math.round(o.x + scrollX), y: Math.round(o.y + scrollY), vx: Math.round(o.x), vy: Math.round(o.y) };
       if (el) {
-        ann.targets = [describe(el, { style: true })];
-        // Background / big container hit: also report what the pointer was most likely aimed at.
-        if (isContainer(el)) {
-          const near = nearestMeaningful(o.x, o.y, { skip: (n) => n === this.host || n.localName === 'dial-notes' });
-          if (near) ann.nearest = { ...describe(near.el, { style: true }), distance: near.distance, within: near.within };
-        }
+        this.pointDetails(ann, el, o.x, o.y);
         const r = el.getBoundingClientRect();
         ann.anchor = { selector: ann.targets[0].selector, dx: Math.round(o.x - r.left), dy: Math.round(o.y - r.top) };
         ann._anchor = el;
@@ -693,26 +701,14 @@ export class DialNotes {
     } else if (kind === 'area') {
       const r = o.rect;
       ann.area = { x: Math.round(r.left + scrollX), y: Math.round(r.top + scrollY), w: Math.round(r.w), h: Math.round(r.h), vx: Math.round(r.left), vy: Math.round(r.top) };
-      const { container, covered } = this.coveredBy(r);
+      const container = this.areaContainer(r);
       if (container) {
         ann.container = describe(container);
         const cr = container.getBoundingClientRect();
         ann.anchor = { selector: ann.container.selector, dx: Math.round(r.left - cr.left), dy: Math.round(r.top - cr.top) };
         ann._anchor = container;
       }
-      ann.targets = covered.map((el, i) => describe(el, { style: i < 3 }));
-      // Few or no meaningful elements fully inside: describe what the box overlaps instead.
-      const meaningful = covered.filter(isMeaningful);
-      if (meaningful.length < 2) {
-        const ov = overlapsIn(container || document.body, r, { skip: (n) => n === this.host || n.localName === 'dial-notes' });
-        if (ov) {
-          const extra = ov.els.filter((el) => !covered.some((c) => c === el || c.contains(el) || el.contains(c)));
-          ann.overlaps = ov.items;
-          ann.common = describe(ov.common);
-          ann.contained = meaningful.length;
-          ann.targets = [...covered.filter(isMeaningful), ...extra].slice(0, 12).map((el, i) => describe(el, { style: i < 3 }));
-        }
-      }
+      this.areaDetails(ann, container, r);
     } else {
       ann.targets = o.elements.map((el) => describe(el, { style: true }));
       ann._els = o.elements;
@@ -720,16 +716,55 @@ export class DialNotes {
     return ann;
   }
 
-  // The smallest element containing the rectangle, plus the top-most elements fully inside it.
-  coveredBy(r) {
-    const inside = (b) => b.left >= r.left - 1 && b.top >= r.top - 1 && b.right <= r.left + r.w + 1 && b.bottom <= r.top + r.h + 1;
+  // Target of a point (viewport x, y). On a background, a big container or a container's padding /
+  // gap: the container (short text), the nearest element, and the siblings the point sits between.
+  pointDetails(ann, el, x, y) {
+    const skip = (n) => n === this.host || n.localName === 'dial-notes';
+    const hollow = isContainer(el) || isHollowHit(el, x, y, { skip });
+    ann.targets = [describe(el, { style: true, container: hollow })];
+    delete ann.nearest;
+    delete ann.insertion;
+    if (!hollow) return;
+    const near = nearestMeaningful(x, y, { skip });
+    if (near) ann.nearest = { ...describe(near.el, { style: true }), distance: near.distance, within: near.within };
+    if (el === document.body || el === document.documentElement) return; // page background: the nearest element says enough
+    const ins = insertionAt(el, x, y, { skip });
+    if (ins) ann.insertion = ins;
+  }
+
+  // Elements fully inside the area; with fewer than two meaningful ones, what the box overlaps.
+  areaDetails(ann, container, r) {
+    const covered = this.coveredIn(container || document.body, r);
+    ann.targets = covered.map((el, i) => describe(el, { style: i < 3 }));
+    for (const k of ['overlaps', 'common', 'contained']) delete ann[k];
+    const meaningful = covered.filter(isMeaningful);
+    if (meaningful.length >= 2) return;
+    const ov = overlapsIn(container || document.body, r, { skip: (n) => n === this.host || n.localName === 'dial-notes' });
+    if (!ov) return;
+    // Parts of an element that is itself fully inside the box are not partial overlaps.
+    const outside = ov.items.filter((_, i) => !ov.itemEls[i].every((el) => meaningful.some((c) => c === el || c.contains(el))));
+    if (!outside.length) return;
+    const extra = ov.els.filter((el) => !covered.some((c) => c === el || c.contains(el) || el.contains(c)));
+    ann.overlaps = outside;
+    ann.common = describe(ov.common);
+    ann.contained = meaningful.length;
+    ann.targets = [...meaningful, ...extra].slice(0, 12).map((el, i) => describe(el, { style: i < 3 }));
+  }
+
+  // The smallest element containing the rectangle (null = body).
+  areaContainer(r) {
     let container = this.elementAt(r.left + r.w / 2, r.top + r.h / 2);
     while (container && container !== document.body) {
       const b = container.getBoundingClientRect();
       if (b.left <= r.left && b.top <= r.top && b.right >= r.left + r.w && b.bottom >= r.top + r.h) break;
       container = container.parentElement;
     }
-    container ||= document.body;
+    return container && container !== document.body ? container : null;
+  }
+
+  // The top-most elements fully inside the rectangle.
+  coveredIn(container, r) {
+    const inside = (b) => b.left >= r.left - 1 && b.top >= r.top - 1 && b.right <= r.left + r.w + 1 && b.bottom <= r.top + r.h + 1;
     const kept = new Set();
     const all = container.querySelectorAll('*');
     for (let i = 0; i < all.length && i < 4000; i++) {
@@ -749,7 +784,7 @@ export class DialNotes {
       if (!nested) kept.add(el);
       if (kept.size >= 8) break;
     }
-    return { container: container === document.body ? null : container, covered: [...kept] };
+    return [...kept];
   }
 
   elementsOf(ann) {
@@ -1404,16 +1439,53 @@ export class DialNotes {
 
   // ================================================================ Attachments
   async addFiles(ann, files, source) {
+    let added = 0;
+    const problems = [];
     for (const f of files) {
-      const att = { id: uid(), type: f.type || 'application/octet-stream', size: f.size, name: f.name || '', source, role: 'reference' };
-      await this.measure(att, f);
-      await putBlob(att.id, f);
+      const name = f.name || 'file';
+      if (f.size > MAX_FILE) {
+        problems.push(`${name} is over 50 MB (${fmtSize(f.size)}) · not attached`);
+        continue;
+      }
+      const att = { id: uid(), type: f.type || TYPE_BY_EXT[extOf(name)] || 'application/octet-stream', size: f.size, name, source, role: 'reference' };
+      try {
+        await f.slice(0, 1).arrayBuffer(); // folders and unreadable files fail here, not later in a copy
+        await this.readDocument(att, f);
+        await this.measure(att, f);
+        await putBlob(att.id, f);
+      } catch (e) {
+        problems.push(`Could not read ${name} · not attached${e?.message ? ` (${e.message})` : ''}`);
+        continue;
+      }
       this.urls.set(att.id, URL.createObjectURL(f));
       ann.attachments.push(att);
+      added++;
     }
-    this.changed(ann);
-    if (this.active?.ann === ann) this.renderThumbs(ann);
-    this.announce(`${plural(files.length, 'attachment')} added`);
+    if (added) {
+      this.changed(ann);
+      if (this.active?.ann === ann) this.renderThumbs(ann);
+      this.announce(`${plural(added, 'attachment')} added`);
+    }
+    if (problems.length) this.showToast({ msg: problems[0], detail: problems.slice(1).join(' · ') || null, error: true });
+  }
+
+  // Text files: the first TEXT_INLINE bytes go inline in the copy. PDFs: page count when it is cheap.
+  async readDocument(att, file) {
+    const ext = extOf(att.name);
+    if (TEXT_EXT.test(ext) || /^text\//.test(att.type) || att.type === 'application/json') {
+      let text = await file.slice(0, TEXT_INLINE).text();
+      if (file.size > TEXT_INLINE) {
+        const cut = text.lastIndexOf('\n');
+        if (cut > TEXT_INLINE / 2) text = text.slice(0, cut);
+        att.textTruncated = true;
+        att.textBytes = new Blob([text]).size;
+      }
+      att.text = text.replace(/\uFFFD$/, '');
+    } else if ((ext === 'pdf' || att.type === 'application/pdf') && file.size <= 20 * 1024 * 1024) {
+      const raw = new TextDecoder('latin1').decode(await file.arrayBuffer());
+      const pages = (raw.match(/\/Type\s*\/Page(?![a-zA-Z])/g) || []).length;
+      if (pages) att.pages = pages;
+    }
   }
 
   async measure(att, blob) {
@@ -1457,10 +1529,12 @@ export class DialNotes {
 
   thumb(att, { onRemove, onCopy, onRole, small } = {}) {
     const isVideo = att.type.startsWith('video/');
-    const media = isVideo ? h('video', { muted: true, preload: 'metadata', playsinline: true }) : h('img', { alt: '' });
-    this.urlFor(att).then((u) => u && (media.src = u));
+    const isImage = att.type.startsWith('image/');
+    const doc = !isMedia(att);
+    const media = doc ? null : isVideo ? h('video', { muted: true, preload: 'metadata', playsinline: true }) : h('img', { alt: '' });
+    if (media) this.urlFor(att).then((u) => u && (media.src = u));
     const tools = h('span', { class: 'tools' });
-    if (onCopy && !isVideo) {
+    if (onCopy && isImage) {
       const b = h('button', { type: 'button', 'aria-label': 'Copy image', title: 'Copy image' }, icon('copy', 12));
       b.addEventListener('click', onCopy);
       tools.append(b);
@@ -1475,8 +1549,21 @@ export class DialNotes {
     let role = null;
     if (onRole) {
       const r = roleOf(att);
-      role = h('button', { class: 'role', type: 'button', 'data-role': r, 'aria-label': ROLE_LABEL[r], title: ROLE_LABEL[r] }, r === 'reference' ? 'Example' : 'Capture');
+      role = h('button', { class: 'role', type: 'button', 'data-role': r, 'aria-label': ROLE_LABEL[r], title: ROLE_LABEL[r] }, r === 'reference' ? (doc ? 'Reference' : 'Example') : 'Capture');
       role.addEventListener('click', onRole);
+    }
+    if (doc) {
+      // Documents: a compact card (icon, name, extension · size) instead of a preview.
+      const ext = (extOf(att.name) || extFor(att.type, att.name)).toUpperCase();
+      const sub = `${ext} · ${fmtSize(att.size)}`;
+      return h(
+        'span',
+        { class: 'thumb', 'data-file': '', title: `${att.name || 'file'} · ${att.type} · ${fmtSize(att.size)}${att.pages ? ` · ${plural(att.pages, 'page')}` : ''}` },
+        icon('file'),
+        h('span', { class: 'fmeta' }, h('span', { class: 'fname' }, att.name || 'file'), small ? null : h('span', { class: 'fsub' }, sub)),
+        role,
+        tools,
+      );
     }
     return h('span', { class: 'thumb', title: `${att.type} ${att.width ? `${att.width}×${att.height}` : ''}`.trim() }, media, small || role ? null : h('span', { class: 'kind' }, label), role, tools);
   }
@@ -1534,9 +1621,10 @@ export class DialNotes {
     try {
       const region = this.regionFor(ann);
       const res = await grabFrame({ region, hide: () => this.captureAttrs(true), show: () => this.captureAttrs(false) });
-      this.captureRefused = null;
+      this.captureOn();
       await this.addBlob(ann, res.blob, { source: 'capture', width: res.width, height: res.height });
     } catch (e) {
+      this.captureFailed(e);
       this.showToast({ msg: captureError(e), error: true });
     }
   }
@@ -1551,20 +1639,27 @@ export class DialNotes {
     return att;
   }
 
-  // Every saved Area note gets a cropped capture of the spot (pin + outline in frame). Runs inside
-  // the save gesture so the browser may ask to share the tab; when capture is impossible or refused,
-  // that is recorded on the note (and said in the copy) instead of interrupting with an error.
+  // Every saved Area note gets a cropped capture of the spot (pin + outline in frame). The first one
+  // asks the browser to share this tab, inside the save gesture (the area popover explains it
+  // beforehand). That is the only automatic ask in the page session: once allowed, the share is
+  // kept; once declined or dismissed, capture is off until Enable (list / toolbar menu).
   async autoCapture(ann) {
     if (this.recorder) return;
     if (ann.attachments.some((a) => a.source === 'capture')) return void (ann.autoCapture = { status: 'ok' });
-    if (this.captureRefused) {
-      ann.autoCapture = { ...this.captureRefused };
+    if (this.capAsk) await this.capAsk;
+    if (this.cap.state === 'on' && !streamLive()) this.captureOff(); // they pressed Stop sharing
+    if (this.cap.state === 'off' || this.cap.state === 'unsupported') {
+      ann.autoCapture = this.cap.state === 'off' ? { status: 'off' } : { status: 'unsupported', reason: this.cap.reason };
       return this.persist();
     }
     ann.autoCapture = { status: 'pending' };
     const region = this.regionFor(ann);
+    const asking = this.cap.state !== 'on';
+    let done;
+    if (asking) this.capAsk = new Promise((r) => (done = r));
     try {
       const res = await grabFrame({ region, hide: () => this.captureAttrs(true), show: () => this.captureAttrs(false) });
+      this.captureOn();
       if (!this.batch.annotations.includes(ann)) return;
       const att = await this.addBlob(ann, res.blob, { source: 'capture', auto: true, width: res.width, height: res.height });
       ann.autoCapture = { status: 'ok', id: att.id };
@@ -1572,9 +1667,73 @@ export class DialNotes {
       const name = e && e.name;
       const status = name === 'NotAllowedError' ? 'denied' : name === 'NotSupportedError' || name === 'TypeError' ? 'unsupported' : 'failed';
       ann.autoCapture = { status, reason: captureError(e) };
-      if (status !== 'failed') this.captureRefused = { status, reason: ann.autoCapture.reason };
+      this.captureFailed(e);
+    } finally {
+      if (asking) (this.capAsk = null), done();
     }
     this.persist();
+  }
+
+  captureOn() {
+    if (this.cap.state === 'on') return;
+    this.cap = { state: 'on' };
+    holdStream(true);
+    setCaptureOffThisSession(false);
+    this.renderCaptureState();
+  }
+
+  captureOff() {
+    this.cap = { state: 'off' };
+    holdStream(false);
+    setCaptureOffThisSession(true);
+    this.renderCaptureState();
+  }
+
+  // After a failed ask: unsupported stays unsupported; anything else without a live share is off.
+  captureFailed(e) {
+    const name = e && e.name;
+    if (name === 'NotSupportedError' || name === 'TypeError') this.cap = { state: 'unsupported', reason: captureError(e) };
+    else if (streamLive()) this.captureOn();
+    else this.captureOff();
+  }
+
+  renderCaptureState() {
+    if (this.panel === 'list') this.renderList();
+    if (this.panel === 'menu') this.renderMenu(true);
+  }
+
+  // 'Capture off · Enable': one small affordance where the round is managed (list, toolbar menu).
+  capOffNode() {
+    if (this.cap.state !== 'off') return null;
+    const b = h('button', { type: 'button', title: 'Share this tab so area notes include a screenshot' }, 'Enable');
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.enableCapture();
+    });
+    return h('span', { class: 'capoff' }, icon('camera'), h('span', null, 'Capture off'), h('span', { class: 'dot-sep', 'aria-hidden': 'true' }, '·'), b);
+  }
+
+  // Explicit opt-in (a click): ask for the share, then fill in the visible areas that have no capture.
+  async enableCapture() {
+    try {
+      await requestStream();
+    } catch (e) {
+      this.captureFailed(e);
+      this.renderCaptureState();
+      return this.showToast({ msg: captureError(e), error: true });
+    }
+    this.captureOn();
+    const todo = this.batch.annotations.filter((a) => {
+      if (a.kind !== 'area' || a.resolved || a.detached || a.autoCapture?.status === 'ok') return false;
+      const g = this.geom(a);
+      return g && g.x >= 0 && g.y >= 0 && g.x + g.w <= innerWidth && g.y + g.h <= innerHeight;
+    });
+    for (const a of todo) {
+      delete a.autoCapture;
+      await this.autoCapture(a);
+    }
+    this.renderCaptureState();
+    this.showToast({ msg: 'Tab capture on', detail: todo.length ? `${plural(todo.length, 'area')} captured` : 'New areas include a screenshot', ok: true });
   }
 
   async captureScreenshot() {
@@ -1586,10 +1745,12 @@ export class DialNotes {
       await putBlob(att.id, res.blob);
       this.urls.set(att.id, URL.createObjectURL(res.blob));
       this.batch.screenshot = att;
+      this.captureOn();
       if (old) deleteBlobs([old.id]);
       this.persist();
       this.showToast({ msg: 'Annotated screenshot added to the batch', ok: true });
     } catch (e) {
+      this.captureFailed(e);
       this.showToast({ msg: captureError(e), error: true });
     }
   }
@@ -1622,6 +1783,7 @@ export class DialNotes {
         onTick: (s) => (this.recTime.textContent = `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`),
       });
       this.recorder = { rec, ann };
+      this.captureOn();
       this.announce('Recording. Press Stop in the toolbar to finish.');
     } catch (e) {
       this.root.removeAttribute('data-recording');
@@ -1890,6 +2052,7 @@ export class DialNotes {
       const segBefore = field ? before : ed.core.trim();
       ann = {
         id: uid(),
+        v: NOTE_VERSION,
         kind: 'text',
         note: '',
         created: Date.now(),
@@ -2126,7 +2289,7 @@ export class DialNotes {
     this.popResolve.style.display = ann.draft || ann.resolved ? 'none' : '';
     this.renderDiff(ann);
     this.renderReview(ann);
-    this.popNote.placeholder = isText ? 'Optional note: why this wording? Paste or drop images here.' : 'What should change? Paste or drop images and videos here.';
+    this.popNote.placeholder = isText ? 'Optional note: why this wording? Paste or drop images or files here.' : 'What should change? Paste or drop images, videos or files here.';
     // Opening a flagged note counts as "checked it": clear the flag and re-fingerprint.
     if (ann.changed) {
       delete ann.changed;
@@ -2134,6 +2297,7 @@ export class DialNotes {
       this.popSub.textContent = ann.edit?.landed ? `Page already shows the new text: likely fixed · ${sub}` : `Target changed, check it · ${sub}`;
       this.persist();
     }
+    this.capHint.hidden = !(ann.kind === 'area' && !ann.autoCapture && this.cap.state === null && captureSupported());
     this.renderThumbs(ann);
     this.autosize();
     this.pop.setAttribute('data-open', '');
@@ -2254,6 +2418,8 @@ export class DialNotes {
     this.lComplete.disabled = !b.annotations.length && !b.screenshot;
     if (this.tab === 'history') return this.renderHistory();
     const nodes = [];
+    const capOff = this.capOffNode();
+    if (capOff) nodes.push(h('div', { class: 'caprow' }, capOff));
     if (b.screenshot) {
       const s = b.screenshot;
       const copy = h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Copy screenshot image', title: 'Copy image' }, icon('copy'));
@@ -2447,7 +2613,8 @@ export class DialNotes {
       return b;
     });
     const focused = this.shadow.activeElement?.dataset?.target;
-    this.menuList.replaceChildren(...items);
+    const off = this.capOffNode();
+    this.menuList.replaceChildren(...items, ...(off ? [h('div', { class: 'msep', role: 'separator' }), h('div', { class: 'menu-cap' }, off)] : []));
     if (focused) this.menuList.querySelector(`[data-target="${focused}"]`)?.focus({ preventScroll: true });
   }
 
@@ -2458,6 +2625,64 @@ export class DialNotes {
     this.go.dataset.tip = t.description;
     this.goIcon.firstChild.replaceWith(icon(t.icon));
     this.placeToolbar();
+  }
+
+  // ================================================================ Notes from older builds
+  // Notes saved by an older version lack newer fields (HTML snippet, occurrences, overlaps, insertion
+  // context, area capture status). On Copy, fill them from the live DOM when the target is still
+  // there (text edits: only while the page shows the 'before' or the live edited text); otherwise
+  // the note is marked legacy and the copy says its details are unavailable.
+  backfill(anns) {
+    let dirty = false;
+    for (const a of anns) {
+      if (a.v >= NOTE_VERSION && !a.legacy) continue;
+      let ok = false;
+      try {
+        ok = this.backfillOne(a);
+      } catch (e) {
+        console.warn('[dial-notes] backfill failed', e);
+      }
+      a.v = NOTE_VERSION;
+      if (ok) delete a.legacy;
+      else a.legacy = true;
+      dirty = true;
+    }
+    if (dirty) this.persist();
+  }
+
+  backfillOne(a) {
+    if (a.kind === 'text') {
+      const e = a.edit;
+      if (!e) return false;
+      const loc = this.locateEdit(a);
+      if (!loc || !loc.el) return false;
+      const shows = (v) => v === e.nodeBefore || v === e.nodeAfter || norm(v) === norm(e.nodeBefore) || norm(v) === norm(e.nodeAfter);
+      if (!shows(loc.value)) return false;
+      if (!e.html) {
+        e.html = e.attr ? snippet(loc.el) : snippet(loc.el, { textFor: (n) => (n === loc.node ? e.nodeBefore : n.data) });
+        const p = loc.el.parentElement;
+        e.parent = p ? { tag: p.localName, selector: robustSelector(p) } : null;
+      }
+      if (!e.attr && !e.occurrences && loc.node) e.occurrences = this.occurrencesOf(a, loc.node);
+      return true;
+    }
+    if (a.kind === 'point') {
+      const el = this.anchorOf(a);
+      if (!el || !a.anchor) return false;
+      const r = el.getBoundingClientRect();
+      this.pointDetails(a, el, r.left + a.anchor.dx, r.top + a.anchor.dy);
+      return true;
+    }
+    if (a.kind === 'area') {
+      if (!a.autoCapture && !a.attachments.some((x) => x.source === 'capture')) a.autoCapture = { status: 'legacy' };
+      const el = a.anchor ? this.anchorOf(a) : null;
+      if (a.anchor && !el) return false;
+      const g = this.geom(a);
+      if (!g) return false;
+      this.areaDetails(a, el, { left: g.x, top: g.y, w: g.w, h: g.h });
+      return true;
+    }
+    return this.elementsOf(a).length > 0;
   }
 
   // ================================================================ Targets
@@ -2560,6 +2785,21 @@ export class DialNotes {
         return;
       }
       chosen = scope === 'new' ? fresh : open;
+      // A note with no words leaves the LLM guessing: say so before copying (text edits carry a diff).
+      const blank = target.finishes && !opts.allowBlank ? chosen.filter((a) => a.kind !== 'text' && !(a.note || '').trim()) : [];
+      if (blank.length) {
+        const n = blank.length;
+        this.showToast({
+          msg: `${plural(n, 'note')} ${n === 1 ? 'has' : 'have'} no description`,
+          detail: n === 1 ? `Note ${batch.annotations.indexOf(blank[0]) + 1}` : `Notes ${blank.map((a) => batch.annotations.indexOf(a) + 1).join(', ')}`,
+          actions: [
+            { label: 'Add', fn: () => this.focusAnn(blank[0]) },
+            { label: 'Copy anyway', fn: () => this.runTarget(target, batch, { ...opts, scope, allowBlank: true }) },
+          ],
+        });
+        return;
+      }
+      this.backfill(chosen);
       const number = new Map(batch.annotations.map((a, i) => [a, i + 1]));
       payload = { ...batch, scope, annotations: chosen.map((a) => ({ ...a, number: number.get(a) })) };
     }
@@ -2776,7 +3016,7 @@ export class DialNotes {
   }
 
   // ================================================================ Toast
-  showToast({ msg, detail, ok, error, undo, undoLabel, action, onExpire }) {
+  showToast({ msg, detail, ok, error, undo, undoLabel, action, actions, onExpire }) {
     clearTimeout(this.toastT);
     this.hideTip();
     if (this.pendingExpire) this.pendingExpire();
@@ -2796,6 +3036,7 @@ export class DialNotes {
     };
     if (undo) addBtn(undoLabel || 'Undo', 'undo', undo);
     if (action) addBtn(action.label, null, action.fn);
+    for (const a of actions || []) addBtn(a.label, null, a.fn);
     this.toast.replaceChildren(...kids);
     this.toast.toggleAttribute('data-tone', false);
     if (error) this.toast.setAttribute('data-tone', 'error');
@@ -2815,7 +3056,7 @@ export class DialNotes {
     }
     this.setXY(this.toast, clamp(tx, 8, innerWidth - tw - 8), y2);
     this.toast.style.setProperty('--origin', corner[0] === 'b' ? 'bottom center' : 'top center');
-    this.toastT = setTimeout(() => this.hideToast(), undo || action ? 6000 : error ? 6000 : 2600);
+    this.toastT = setTimeout(() => this.hideToast(), undo || action || actions ? 6000 : error ? 6000 : 2600);
   }
   hideToast() {
     clearTimeout(this.toastT);

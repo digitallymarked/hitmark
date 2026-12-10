@@ -190,6 +190,56 @@ export function nearestMeaningful(x, y, { near = 24, far = 160, skip = () => fal
   return best;
 }
 
+const within = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+const blockish = (el) => !/^inline/.test(getComputedStyle(el).display);
+const layoutKids = (el, skip) =>
+  [...el.children].filter((c) => !skip(c) && !/^(script|style|template|noscript|link|meta|br|wbr)$/.test(c.localName));
+
+// The hit element is a layout container and the point sits in its padding or the gap between its
+// children: not over any child box and not over a text run of its own.
+export function isHollowHit(el, x, y, { skip = () => false } = {}) {
+  if (!el || el.nodeType !== 1 || LEAF.test(el.localName)) return false;
+  const kids = layoutKids(el, skip);
+  if (!kids.length || !kids.some(blockish)) return false;
+  if (kids.some((c) => within(c.getBoundingClientRect(), x, y))) return false;
+  const range = document.createRange();
+  for (const n of el.childNodes) {
+    if (n.nodeType !== 3 || !n.data.trim()) continue;
+    range.selectNodeContents(n);
+    for (const r of range.getClientRects()) if (within(r, x, y)) return false;
+  }
+  return true;
+}
+
+// Where something would be inserted at this point: the sibling blocks before and after it inside
+// `el`. Stacked children use the vertical axis; children side by side at the point's height use x.
+export function insertionAt(el, x, y, { skip = () => false } = {}) {
+  const kids = layoutKids(el, skip)
+    .map((c) => ({ el: c, r: c.getBoundingClientRect() }))
+    .filter((k) => k.r.width || k.r.height);
+  if (!kids.length) return null;
+  const row = kids.filter((k) => k.r.top < y && k.r.bottom > y);
+  let axis = 'y';
+  let prev;
+  let next;
+  if (row.length) {
+    axis = 'x';
+    prev = row.filter((k) => k.r.right <= x).sort((a, b) => b.r.right - a.r.right)[0];
+    next = row.filter((k) => k.r.left >= x).sort((a, b) => a.r.left - b.r.left)[0];
+  } else {
+    prev = kids.filter((k) => k.r.bottom <= y).sort((a, b) => b.r.bottom - a.r.bottom)[0];
+    next = kids.filter((k) => k.r.top >= y).sort((a, b) => a.r.top - b.r.top)[0];
+  }
+  if (!prev && !next) return null;
+  const side = (k, gap) => k && { selector: robustSelector(k.el), tag: k.el.localName, text: visibleText(k.el, 40), gap: Math.round(gap) };
+  return {
+    container: robustSelector(el),
+    axis,
+    prev: side(prev, prev && (axis === 'x' ? x - prev.r.right : y - prev.r.bottom)),
+    next: side(next, next && (axis === 'x' ? next.r.left - x : next.r.top - y)),
+  };
+}
+
 export function visibleText(el, max = 80) {
   let t = '';
   if (el.localName === 'input' || el.localName === 'textarea') t = el.value || el.placeholder || '';
@@ -278,13 +328,13 @@ export function boxOf(el) {
   return { x: Math.round(r.x), y: Math.round(r.y + window.scrollY), w: Math.round(r.width), h: Math.round(r.height) };
 }
 
-export function describe(el, { style = false } = {}) {
+export function describe(el, { style = false, container: hollow = false } = {}) {
   const attrs = {};
   for (const a of ['data-testid', 'data-test', 'data-cy', 'role', 'aria-label', 'href', 'type', 'name']) {
     const v = el.getAttribute(a);
     if (v) attrs[a] = v.length > 80 ? v.slice(0, 79) + '…' : v;
   }
-  const container = isContainer(el);
+  const container = hollow || isContainer(el);
   const out = {
     selector: robustSelector(el),
     tag: el.localName,
@@ -426,7 +476,7 @@ export function overlapsIn(container, rect, { skip = () => false, limit = 3000 }
   const pos = (it) => it.members[0].el.getBoundingClientRect();
   const order = kept.map((it, i) => [i, pos(it)]).sort((a, b) => a[1].top - b[1].top || a[1].left - b[1].left).map(([i]) => i);
   const flat = order.flatMap((i) => els(kept[i]));
-  return { items: order.map((i) => out[i]), els: flat, common: commonAncestor(flat) || container };
+  return { items: order.map((i) => out[i]), itemEls: order.map((i) => els(kept[i])), els: flat, common: commonAncestor(flat) || container };
 }
 
 // Identity key for grouping (not a selector users see).

@@ -8,6 +8,9 @@ const EXT = {
 };
 export const extFor = (type, name) => EXT[(type || '').split(';')[0]] || (name && name.includes('.') ? name.split('.').pop().toLowerCase() : 'bin');
 export const SCREENSHOT_NAME = 'annotated-screenshot.png';
+export const isMedia = (att) => /^(image|video)\//.test((att && att.type) || '');
+export const fmtSize = (n) => (n == null ? '? B' : n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+const FENCE = { md: 'md', markdown: 'md', txt: 'text', json: 'json', css: 'css', html: 'html', htm: 'html', csv: 'csv' };
 
 // Deterministic file names: 01-a.png, 01-b.webm, 02-a.png ... plus the page-level screenshot.
 export function assignNames(batch) {
@@ -27,7 +30,9 @@ const nrm = (s) => String(s ?? '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').
 const exact = (s) => `"${s}"`;
 const SOURCE = { capture: 'area capture', clip: 'screen recording', paste: 'pasted', drop: 'dropped', file: 'file', screenshot: 'annotated screenshot' };
 const CAPTURE_MISSING = {
-  denied: 'screen capture permission was denied',
+  denied: 'tab capture was declined: the share prompt was dismissed or blocked',
+  off: 'tab capture is off for this session',
+  legacy: 'note made with an older version',
   unsupported: 'screen capture is not available in this browser or context',
   failed: 'the capture failed',
 };
@@ -36,9 +41,30 @@ const CAPTURE_MISSING = {
 // reference: pasted, dropped or picked files (an example of what is wanted).
 export const roleOf = (att) => att.role || (/^(paste|drop|file)$/.test(att.source || '') ? 'reference' : 'capture');
 const ROLE_TEXT = { capture: 'capture: shows the annotated spot', reference: 'reference: example of the desired result' };
-const attRuns = (pathFor, names) => (att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)}) — ${ROLE_TEXT[roleOf(att)]}`];
+const DOC_ROLE_TEXT = { capture: 'capture: shows the annotated spot', reference: 'reference: supporting file for this note (brief, spec or example), not the current page' };
+const attRuns = (pathFor, names) => (att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)}) — ${(isMedia(att) ? ROLE_TEXT : DOC_ROLE_TEXT)[roleOf(att)]}`];
+
+// Text files carry their content (first 16 KB) so the copy works without opening them.
+function fileContentBlocks(B, atts, pathFor, names) {
+  for (const att of atts) {
+    if (att.text == null) continue;
+    const path = pathFor(names.get(att.id));
+    const cut = att.textTruncated ? `, truncated: first ${fmtSize(att.textBytes)} of ${fmtSize(att.size)}; open the file for the rest` : '';
+    B.push({ p: ['Contents of ', { code: path }, ` (${att.name || 'file'}${cut}):`] });
+    const ext = (/\.([a-z0-9]+)$/i.exec(att.name || '') || [])[1];
+    B.push({ pre: String(att.text).replace(/\s+$/, ''), lang: FENCE[(ext || '').toLowerCase()] || 'text' });
+  }
+}
 
 function attLabel(att) {
+  if (!isMedia(att)) {
+    const parts = [];
+    if (att.name) parts.push(att.name);
+    parts.push(att.type || 'file', fmtSize(att.size));
+    if (att.pages) parts.push(`${att.pages} page${att.pages === 1 ? '' : 's'}`);
+    if (att.source && SOURCE[att.source]) parts.push(SOURCE[att.source]);
+    return parts.join(', ');
+  }
   const parts = [att.type || 'file'];
   if (att.width && att.height) parts.push(`${att.width}×${att.height}`);
   if (att.duration) parts.push(`${att.duration.toFixed(1)}s`);
@@ -163,7 +189,7 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
     B.push({ h: 2, text: `${a.number || i + 1}. ${title(a)}` });
     const note = (a.note || '').trim();
     if (a.kind === 'text') return textEditBlocks(B, a, note, { pathFor, names, inlineImages, n: a.number || i + 1 });
-    B.push({ note: note || null });
+    B.push({ note: note || null, atts: (a.attachments || []).length });
     const L = [];
     L.push([`Type: ${KIND[a.kind] || a.kind}`]);
     if (a.kind === 'point' && a.point) {
@@ -174,14 +200,20 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
       }
       const n = a.nearest;
       if (n) L.push([`Nearest element (${n.distance}px away${n.within ? '' : ', nothing within 24px'}):`, { sub: targetBullets(n) }]);
+      if (a.insertion) L.push(insertionRuns(a.insertion));
     } else if (a.kind === 'area' && a.area) {
       const r = a.area;
       L.push([`Where: page x=${r.x} y=${r.y} w=${r.w} h=${r.h} · viewport x=${r.vx} y=${r.vy}`]);
       if (a.container) L.push(['Inside: ', { code: a.container.selector }, a.container.component?.name ? ` (${a.container.component.name})` : '']);
       if (a.overlaps && a.overlaps.length) {
         const nc = a.contained || 0;
-        L.push([nc ? `Fully contains only ${nc} meaningful element${nc === 1 ? '' : 's'}; the box mostly overlaps parts of the elements below.` : 'Fully contains no meaningful element; the box only overlaps parts of the elements below.']);
-        L.push(['Overlaps (most specific elements under the box; repeated ones collapsed into one selector):', { sub: a.overlaps.map(overlapRuns) }]);
+        if (nc) {
+          L.push(['Contains (fully inside the box):', { sub: a.targets.slice(0, nc).map((t) => [{ code: t.selector }, t.text ? ` ${quote(t.text, 48)}` : '', t.component?.name ? ` · ${t.component.name}` : '']) }]);
+          L.push(['Also overlaps parts of (most specific elements under the box; repeated ones collapsed into one selector):', { sub: a.overlaps.map(overlapRuns) }]);
+        } else {
+          L.push(['Fully contains no meaningful element; the box only overlaps parts of the elements below.']);
+          L.push(['Overlaps (most specific elements under the box; repeated ones collapsed into one selector):', { sub: a.overlaps.map(overlapRuns) }]);
+        }
         if (a.common) L.push(['Nearest common container: ', { code: a.common.selector }, a.common.text ? ` ${quote(a.common.text, 48)}` : '']);
       } else if (a.targets.length) {
         L.push([
@@ -211,7 +243,9 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
     }
     const cap = a.kind === 'area' && a.autoCapture && CAPTURE_MISSING[a.autoCapture.status];
     if (cap) L.push([`Area capture: not attached (${cap}).`]);
+    if (a.legacy) L.push([LEGACY]);
     B.push({ ul: L });
+    fileContentBlocks(B, atts, pathFor, names);
     if (inlineImages) for (const att of atts) if ((att.type || '').startsWith('image/')) B.push({ img: names.get(att.id), alt: `Annotation ${a.number || i + 1} attachment` });
   });
   return { blocks: B, names };
@@ -226,10 +260,12 @@ function textEditBlocks(B, a, note, { pathFor, names, inlineImages, n }) {
   if (e.html) L.push(['HTML before the edit: ', { code: e.html }]);
   if (e.parent) L.push(['Parent: ', { code: e.parent.selector }, ` (<${e.parent.tag}>)`]);
   if (e.attr) L.push([`Attribute: ${e.attr} (the change is to the element's ${e.attr}, not its text content)`]);
+  if (a.legacy) L.push([LEGACY]);
   if (e.landed) L.push(['Status: the page now shows the "after" text, so this is likely already fixed in source. Verify, then resolve.']);
   const atts = a.attachments || [];
   if (atts.length) L.push(['Attachments:', { sub: atts.map(attRuns(pathFor, names)) }]);
   B.push({ ul: L });
+  fileContentBlocks(B, atts, pathFor, names);
   if (note) B.push({ note });
   // Whole element text when it is short enough to read; otherwise just the changed segment.
   const seg = e.segment || { before: e.before, after: e.after };
@@ -243,6 +279,22 @@ function textEditBlocks(B, a, note, { pathFor, names, inlineImages, n }) {
   if (occ && occ.visible > 1) B.push({ p: [`Note: ${exact(nrm(seg.before))} appears ${occ.visible} times on this page; change only the one matching the selector/snippet above.${occ.title ? ' It is also in the document <title>.' : ''}`] });
   else if (occ && occ.title) B.push({ p: [`Note: ${exact(nrm(seg.before))} is also in the document <title>; change only the one matching the selector/snippet above.`] });
   if (inlineImages) for (const att of atts) if ((att.type || '').startsWith('image/')) B.push({ img: names.get(att.id), alt: `Annotation ${n} attachment` });
+}
+
+const LEGACY = 'Details unavailable (note made with an older version): its target is no longer on the page, so the HTML snippet, occurrence count and layout details could not be filled in.';
+
+// 'between `a` (ends 8px above) and `b` (starts 16px below)', inside the hit container.
+function insertionRuns(ins) {
+  const x = ins.axis === 'x';
+  const [before, after] = x ? ['to the left', 'to the right'] : ['above', 'below'];
+  const p = ins.prev;
+  const n = ins.next;
+  const runs = ['Insertion point: inside ', { code: ins.container }, ', '];
+  if (p && n) runs.push('between ', { code: p.selector }, ` (ends ${p.gap}px ${before}) and `, { code: n.selector }, ` (starts ${n.gap}px ${after})`);
+  else if (p) runs.push('after ', { code: p.selector }, ` (ends ${p.gap}px ${before}; nothing follows it ${x ? 'to the right of' : 'below'} the point)`);
+  else runs.push('before ', { code: n.selector }, ` (starts ${n.gap}px ${after}; nothing comes before it ${x ? 'to the left of' : 'above'} the point)`);
+  runs.push('. New content for this note goes there.');
+  return runs;
 }
 
 // Note: strings have String.prototype.sub, so check for objects explicitly.
@@ -274,7 +326,7 @@ export function toMarkdown(batch, opts) {
     else if (b.ul) L.push(...mdList(b.ul), '');
     else if (b.pre != null) L.push('```' + (b.lang || ''), b.pre.replace(/```/g, 'ˋˋˋ'), '```', '');
     else if ('note' in b) {
-      if (!b.note) L.push('**Note:** _(none)_', '');
+      if (!b.note) L.push(b.atts ? '**Note:** (none, see attachments)' : '**Note:** _(none)_', '');
       else if (!b.note.includes('\n')) L.push(`**Note:** ${b.note}`, '');
       else L.push('**Note:**', ...b.note.split('\n').map((l) => `> ${l}`), '');
     } else if (b.img) L.push(`![${b.alt}](${(opts && opts.pathFor ? opts.pathFor : (n) => `attachments/${n}`)(b.img)})`, '');
@@ -309,7 +361,7 @@ export function toHTML(batch, { srcFor = () => null, pathFor } = {}) {
     else if (b.p) out.push(`<p>${htmlInline(b.p)}</p>`);
     else if (b.ul) out.push(htmlList(b.ul));
     else if (b.pre != null) out.push(`<pre><code${b.lang ? ` class="language-${b.lang}"` : ''}>${esc(b.pre)}</code></pre>`);
-    else if ('note' in b) out.push(`<p><strong>Note:</strong> ${b.note ? esc(b.note).replace(/\n/g, '<br>') : '<em>(none)</em>'}</p>`);
+    else if ('note' in b) out.push(`<p><strong>Note:</strong> ${b.note ? esc(b.note).replace(/\n/g, '<br>') : b.atts ? '(none, see attachments)' : '<em>(none)</em>'}</p>`);
     else if (b.img) {
       const src = srcFor(b.img);
       if (src) out.push(`<p><img src="${src}" alt="${esc(b.alt)} (${esc(b.img)})" style="max-width:100%"></p>`);
@@ -320,7 +372,7 @@ export function toHTML(batch, { srcFor = () => null, pathFor } = {}) {
 
 export function toJSON(batch, { pathFor = (n) => `attachments/${n}` } = {}) {
   const names = assignNames(batch);
-  const att = (a) => ({ file: pathFor(names.get(a.id)), type: a.type, size: a.size, width: a.width, height: a.height, duration: a.duration, source: a.source, role: roleOf(a) });
+  const att = (a) => ({ file: pathFor(names.get(a.id)), name: a.name, type: a.type, size: a.size, pages: a.pages, text: a.text, textTruncated: a.textTruncated, width: a.width, height: a.height, duration: a.duration, source: a.source, role: roleOf(a) });
   return JSON.stringify(
     {
       tool: 'dial-notes',
@@ -342,7 +394,9 @@ export function toJSON(batch, { pathFor = (n) => `attachments/${n}` } = {}) {
         autoCapture: a.autoCapture,
         targets: a.targets,
         nearest: a.nearest,
+        insertion: a.insertion,
         edit: a.edit,
+        legacy: a.legacy || undefined,
         attachments: (a.attachments || []).map(att),
         createdAt: a.created && new Date(a.created).toISOString(),
       })),

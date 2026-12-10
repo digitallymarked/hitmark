@@ -1,15 +1,20 @@
 // Reproduce Mark's real round on the demo at 1920×963 and print the Copy for chat text/plain.
 //
-//   node scripts/repro-mark-round.mjs [url]     (default http://127.0.0.1:4999/demo/, companion running)
+//   node scripts/repro-mark-round.mjs [url] [out]   (default http://127.0.0.1:4999/demo/, companion running)
+//
+// Round 6: two text edits (h1, lede), a point in #plan's gap, two areas (one with no note and a
+// dropped video), and a note with a PDF brief and a Markdown spec attached.
 //
 // Headless Chromium has no tab capture, so the area captures are fed by a stand-in stream: each
 // frame is a Playwright page.screenshot() of the same page, taken while the overlay hides its chrome
 // (the same seam the tests use, setStreamProvider). The pixels are the real page, pins and outline.
 import { chromium } from '@playwright/test';
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const URL_ = process.argv[2] || 'http://127.0.0.1:4999/demo/';
 const OUT = process.argv[3] || null;
+const FILES = process.env.DIAL_NOTES_TESTFILES || '/Users/markmarkov/.hermes/cache/scratch/dial-notes-testfiles';
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1920, height: 963 } });
 await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(URL_).origin });
@@ -64,55 +69,68 @@ const drag = async (r) => {
   await page.mouse.up();
 };
 const pop = (s) => page.locator(`dial-notes .pop ${s}`);
+const saveNote = async () => {
+  await pop('textarea').press('ControlOrMeta+Enter');
+  await page.waitForFunction(() => !document.querySelector('dial-notes').shadowRoot.querySelector('.pop').hasAttribute('data-open'), null, { timeout: 5000 }).catch(async (e) => {
+    console.error(await page.evaluate(() => { const i = window.__dialNotes.instance; return JSON.stringify({ active: i.active && i.active.ann.kind, note: i.popNote.value, n: i.batch.annotations.length, focus: i.shadow.activeElement && i.shadow.activeElement.className, toast: i.toast.innerText }); }));
+    throw e;
+  });
+};
+// Let an area's automatic capture finish first: while it grabs a frame the overlay hides its chrome.
+const captured = () => page.waitForFunction(() => window.__dialNotes.batch().annotations.every((a) => a.kind !== 'area' || (a.autoCapture && a.autoCapture.status !== 'pending')), null, { timeout: 15_000 });
+const dropFiles = async (specs) => {
+  const files = specs.map(([name, type]) => ({ name, type, b64: readFileSync(join(FILES, name)).toString('base64') }));
+  await page.evaluate(async (files) => {
+    const dt = new DataTransfer();
+    for (const f of files) dt.items.add(new File([Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0))], f.name, { type: f.type }));
+    const el = document.querySelector('dial-notes').shadowRoot.querySelector('.pop');
+    el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true, composed: true }));
+    el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, composed: true }));
+  }, files);
+  await page.waitForFunction((n) => document.querySelector('dial-notes').shadowRoot.querySelectorAll('.pop .thumbs .thumb').length >= n, files.length);
+};
 
-// The four text edits from Mark's paste.
+// Text edits: h1 Billing → "Billing page", and the lede.
 await page.keyboard.press('t');
-await word('main > h1', 0.3, async () => (await page.keyboard.press('ArrowLeft'), await page.keyboard.type('My ')));
-await word('.stat:nth-child(3) span', 0.8, () => page.keyboard.type('taken'));
-await word('.stat:nth-child(2) b', 0.9, () => page.keyboard.type('gB'));
-await word('.lede', 0.2, async () => (await page.keyboard.press('End'), await page.keyboard.type(' asdasd')));
+await word('main > h1', 0.3, async () => (await page.keyboard.press('End'), await page.keyboard.type(' page')));
+await word('.lede', 0.2, async () => (await page.keyboard.press('ControlOrMeta+a'), await page.keyboard.type('Your plan, seats and invoices in one place.')));
 await page.keyboard.press('Escape');
 
-// The two areas, at his exact page coordinates.
 await page.keyboard.press('c');
-await drag({ x: 1286, y: 318, w: 78, h: 165 });
-await pop('textarea').fill('Make it so it shows amounts and show all the usage with an all');
-await pop('textarea').press('ControlOrMeta+Enter');
-await drag({ x: 489, y: 368, w: 31, h: 127 });
-await pop('textarea').fill('Add icon inside');
-// A dropped reference image: a small icon, the way he dropped an example.
-await page.evaluate(async () => {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d');
-  g.fillStyle = '#16a34a';
-  g.beginPath();
-  g.arc(32, 32, 30, 0, Math.PI * 2);
-  g.fill();
-  g.strokeStyle = '#fff';
-  g.lineWidth = 7;
-  g.lineCap = g.lineJoin = 'round';
-  g.beginPath();
-  g.moveTo(19, 33);
-  g.lineTo(28, 42);
-  g.lineTo(46, 23);
-  g.stroke();
-  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
-  const dt = new DataTransfer();
-  dt.items.add(new File([blob], 'check-icon.png', { type: 'image/png' }));
-  const el = document.querySelector('dial-notes').shadowRoot.querySelector('.pop');
-  el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true, composed: true }));
-  el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, composed: true }));
-});
-await page.locator('dial-notes .pop .thumbs .thumb').first().waitFor();
-await pop('textarea').press('ControlOrMeta+Enter');
+// A point in #plan's gap, between the feature list and the actions.
+await page.mouse.click(510, 493);
+await pop('textarea').fill('Add payment methods here');
+await saveNote();
+// Area over the Amount column.
+await drag({ x: 1274, y: 317, w: 87, h: 164 });
+await pop('textarea').fill('Needs a breakdown of the amount becuse this is the total');
+await saveNote();
+await captured();
+// Area with no note, only a dropped reference video.
+await drag({ x: 823, y: 561, w: 176, h: 113 });
+await dropFiles([['test-clip.mp4', 'video/mp4']]);
+await saveNote();
+await captured();
+// A note with a PDF brief and a Markdown spec.
+await page.mouse.click(1500, 760);
+await pop('textarea').fill('Follow the brief and the copy spec for the billing page');
+await dropFiles([['billing-brief.pdf', 'application/pdf'], ['billing-copy-spec.md', 'text/markdown']]);
+await saveNote();
 await page.keyboard.press('Escape');
 await page.waitForFunction(() => window.__dialNotes.batch().annotations.filter((a) => a.kind === 'area').every((a) => a.autoCapture && a.autoCapture.status !== 'pending'), null, { timeout: 15_000 });
 
-await page.mouse.click(...(await (async () => {
+const goBtn = async () => {
   const b = await page.locator('dial-notes .send .go').boundingBox();
   return [b.x + b.width / 2, b.y + b.height / 2];
-})()));
+};
+await page.mouse.click(...(await goBtn()));
+// One note has no description: the copy flow warns first (Add / Copy anyway).
+const warn = page.locator('dial-notes .toast').filter({ hasText: 'no description' });
+await warn.waitFor({ timeout: 5_000 });
+console.error('copy warning:', (await warn.innerText()).replace(/\s+/g, ' '));
+const anyway = page.locator('dial-notes .toast .btn').filter({ hasText: 'Copy anyway' });
+const ab = await anyway.boundingBox();
+await page.mouse.click(ab.x + ab.width / 2, ab.y + ab.height / 2);
 await page.locator('dial-notes .toast').filter({ hasText: 'Copied · Round' }).waitFor({ timeout: 15_000 });
 const text = await page.evaluate(async () => {
   for (const it of await navigator.clipboard.read()) if (it.types.includes('text/plain')) return (await it.getType('text/plain')).text();

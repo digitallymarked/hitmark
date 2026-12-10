@@ -22,6 +22,7 @@ export function captureSupported() {
 
 let cached = null;
 let idleT = 0;
+let held = false;
 async function getStream() {
   if (cached && cached.getVideoTracks().some((t) => t.readyState === 'live')) return cached;
   cached = await provider();
@@ -29,10 +30,22 @@ async function getStream() {
   if (track) track.addEventListener('ended', () => (cached = null));
   return cached;
 }
-// Keep the share alive briefly so consecutive captures don't re-prompt.
+// Keep the share alive briefly so consecutive captures don't re-prompt. A held share (the user
+// allowed tab capture for this page session) stays until the page goes or they stop sharing.
 function keepAlive() {
   clearTimeout(idleT);
-  idleT = setTimeout(stopStream, 90_000);
+  if (!held) idleT = setTimeout(stopStream, 90_000);
+}
+export function holdStream(on) {
+  held = !!on;
+  keepAlive();
+}
+export const streamLive = () => !!(cached && cached.getVideoTracks().some((t) => t.readyState === 'live'));
+// Ask for the share now (inside a click), without grabbing a frame.
+export async function requestStream() {
+  const s = await getStream();
+  keepAlive();
+  return s;
 }
 export function stopStream() {
   if (cached) cached.getTracks().forEach((t) => t.stop());
