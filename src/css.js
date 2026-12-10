@@ -614,7 +614,7 @@ kbd {
 .item .status.err i { background: var(--danger); }
 
 /* Menu (send targets) */
-.menu { width: 320px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 4px; }
+.menu, .omenu { width: 320px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 4px; }
 .menu-label { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 6px 8px 4px; }
 .mi { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 9px; color: var(--fg); text-align: left; }
 .mi > .ic { color: var(--fg2); align-self: flex-start; margin-top: 1px; }

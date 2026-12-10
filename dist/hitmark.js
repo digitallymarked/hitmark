@@ -337,6 +337,27 @@ kbd {
 .send > button:active { transform: scale(0.97); }
 .send[data-busy] .go { opacity: 0.6; pointer-events: none; }
 
+/* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Element, Text, Copy (icon), More, collapse.
+   List, eye, clear, the copy-target chevron and the theme row live in the '\u22EF More' menu. The spacing comes from
+   --hm-gap (JS shrinks it only if the bar would still overflow). Desktop (no data-compact) is untouched. */
+.tb-more { display: none; }
+.toolbar[data-compact] .tb-more { display: grid; }
+.toolbar[data-compact] :is(.sep, .tb[data-action="list"], .tb[data-action="eye"], .tb[data-action="clear"], .send .more, .send .go .tname) { display: none; }
+.toolbar[data-compact] .send { margin-left: 0; }
+.toolbar[data-compact] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
+.toolbar[data-compact] .tbar-clip, .toolbar[data-compact] .tbar-tools { gap: var(--hm-gap, 2px); }
+/* Coarse pointers: 44px hit areas. Visuals stay 32px; the gap makes room and an invisible ::before fills it
+   (6px above/below reaches the 44px bar edges; half the gap each side). The grip goes: the logo drags. */
+.toolbar[data-compact][data-coarse] .tbar-clip, .toolbar[data-compact][data-coarse] .tbar-tools { gap: var(--hm-gap, 12px); }
+.toolbar[data-compact][data-coarse] .grip { display: none; }
+.toolbar[data-compact][data-coarse] .send > .go { position: relative; }
+.toolbar[data-compact][data-coarse] :is(.tb, .send > .go)::before,
+.toolbar[data-compact][data-coarse] .dot::after { content: ""; position: absolute; top: -6px; bottom: -6px; left: calc(var(--hm-gap, 12px) / -2); right: calc(var(--hm-gap, 12px) / -2); border-radius: 0; }
+.hm-safe {
+  position: fixed; left: 0; top: 0; width: 0; height: 0; visibility: hidden; pointer-events: none;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+
 /* Tooltip */
 .tip {
   position: fixed; left: 0; top: 0; display: flex; align-items: center; gap: 6px;
@@ -445,7 +466,7 @@ kbd {
 @keyframes pin-in { from { opacity: 0; scale: 0.6; } to { opacity: 1; scale: 1; } }
 
 /* ---------- Panels ---------- */
-.panel { width: 328px; border-radius: 14px; display: flex; flex-direction: column; max-height: min(640px, calc(100vh - 88px)); }
+.panel { width: 328px; max-width: calc(100vw - 16px); border-radius: 14px; display: flex; flex-direction: column; max-height: min(640px, calc(100vh - 88px)); }
 .panel-head { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 6px 0 12px; flex: none; }
 .panel-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .panel-title b { font-weight: 600; font-size: 13px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -538,7 +559,7 @@ kbd {
 }
 
 /* ---------- Popover ---------- */
-.pop { width: 340px; border-radius: 14px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.pop { width: 340px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 .pop-head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-left: 2px; }
 .num {
   min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--primary); color: var(--primary-fg);
@@ -588,7 +609,7 @@ kbd {
 .item .status.err i { background: var(--danger); }
 
 /* Menu (send targets) */
-.menu { width: 320px; border-radius: 14px; padding: 4px; }
+.menu, .omenu { width: 320px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 4px; }
 .menu-label { font-size: 11px; line-height: 14px; color: var(--fg3); padding: 6px 8px 4px; }
 .mi { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 9px; color: var(--fg); text-align: left; }
 .mi > .ic { color: var(--fg2); align-self: flex-start; margin-top: 1px; }
@@ -627,7 +648,7 @@ kbd {
 .irow[data-resolved] .item { opacity: 1; } /* was .7: failed 4.5:1; the state shows in the --fg2 number and --fg3 badge */
 .irow[data-resolved] .item .meta .n { color: var(--fg2); }
 .irow[data-resolved] .num { background: var(--fg3); }
-.confirm { width: 320px; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+.confirm { width: 320px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
 .confirm b { font-size: 13px; line-height: 18px; font-weight: 600; }
 .confirm p { margin: 0; font-size: 12px; line-height: 17px; color: var(--fg2); }
 .confirm .opts { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
@@ -728,6 +749,8 @@ kbd {
     // Annotation visibility: an eye (almond + pupil) and the same eye struck through.
     eye: '<path d="M1.75 8S4 3.75 8 3.75 14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8Z"/><circle cx="8" cy="8" r="2"/>',
     eyeOff: '<path d="M6.5 3.95A6.4 6.4 0 0 1 8 3.75C12 3.75 14.25 8 14.25 8a11.3 11.3 0 0 1-1.55 2.1M10.75 11.6A5.7 5.7 0 0 1 8 12.25C4 12.25 1.75 8 1.75 8a11.4 11.4 0 0 1 2.6-3.05"/><path d="M6.6 6.6a2 2 0 0 0 2.8 2.8"/><path d="m2.75 2.75 10.5 10.5"/>',
+    // More (overflow menu on narrow screens): three dots, filled.
+    dots: '<circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/>',
     plus: '<path d="M8 3.25v9.5M3.25 8h9.5"/>',
     folder: '<path d="M2.75 4.5a1.25 1.25 0 0 1 1.25-1.25h2.5l1.5 1.5H12a1.25 1.25 0 0 1 1.25 1.25v5.5A1.25 1.25 0 0 1 12 12.75H4a1.25 1.25 0 0 1-1.25-1.25Z"/>',
     file: '<path d="M9.25 2.75H5a1.25 1.25 0 0 0-1.25 1.25v8A1.25 1.25 0 0 0 5 13.25h6A1.25 1.25 0 0 0 12.25 12V5.75Z"/><path d="M9.25 2.75v3h3M6.25 8.75h3.5M6.25 10.75h2"/>',
@@ -737,7 +760,7 @@ kbd {
     const span = document.createElement("span");
     span.className = "ic";
     span.setAttribute("aria-hidden", "true");
-    const filled = name === "grip";
+    const filled = name === "grip" || name === "dots";
     span.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="${filled ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${P[name] || ""}</svg>`;
     return span;
   }
@@ -2373,6 +2396,7 @@ kbd {
 
   // src/app.js
   var MARGIN = 16;
+  var EDGE2 = 8;
   var DOT_INSET = 4;
   var DOT_SIZE = 36;
   var uid = () => Math.random().toString(36).slice(2, 10);
@@ -2656,6 +2680,10 @@ kbd {
       this.more = h("button", { class: "more", type: "button", "aria-label": "Choose copy target", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("chevron"));
       this.send = h("div", { class: "send" }, this.go, this.more);
       this.grip = h("button", { class: "grip", type: "button", "aria-label": "Move toolbar (drag, or arrow keys)", "data-tip": "Drag to move" }, icon("grip"));
+      this.moreBadge = h("span", { class: "badge" });
+      this.btn.overflow = h("button", { class: "tb tb-more", type: "button", "aria-label": "More", "aria-haspopup": "menu", "aria-expanded": "false", "data-tip": "More", "data-action": "overflow" }, icon("dots"), this.moreBadge);
+      this.omenuList = h("div", { class: "menu-list", role: "menu", "aria-label": "More" });
+      this.omenu = h("div", { class: "surface float omenu" }, this.omenuList);
       this.dot = h("button", { class: "dot", type: "button", "aria-label": "Open hitmark", "aria-expanded": "true", "data-tip": "hitmark", "data-keys": "\u2325 D" }, icon("logo"), icon("logoOpen"));
       this.tools = h(
         "div",
@@ -2669,6 +2697,7 @@ kbd {
         this.btn.eye,
         this.btn.clear,
         this.send,
+        this.btn.overflow,
         this.btn.collapse
       );
       this.shell = h("div", { class: "surface tbar-shell" });
@@ -2697,6 +2726,7 @@ kbd {
         this.pop,
         this.list,
         this.menu,
+        this.omenu,
         this.toolbar,
         this.fixp,
         this.toast,
@@ -2705,6 +2735,8 @@ kbd {
         this.live,
         this.fileInput
       );
+      this.safeEl = h("div", { class: "hm-safe", "aria-hidden": "true" });
+      this.root.append(this.safeEl);
       shadow.append(this.root);
       this.setSide((this.ui.corner || "br")[1]);
       this.applyCollapsed(!!this.ui.collapsed, true);
@@ -2776,7 +2808,14 @@ kbd {
       };
       on(window, "keydown", (e) => this.onKey(e), true);
       on(window, "scroll", () => this.schedule(), { capture: true, passive: true });
-      on(window, "resize", () => (this.placeToolbar(), this.schedule()));
+      const refit = () => {
+        if (!this.fitRaf) this.fitRaf = requestAnimationFrame(() => (this.fitRaf = 0, this.placeToolbar(), this.schedule()));
+        clearTimeout(this.fitT);
+        this.fitT = setTimeout(() => (this.placeToolbar(), this.schedule()), 150);
+      };
+      on(window, "resize", refit);
+      on(window, "orientationchange", refit);
+      if (typeof matchMedia === "function") on(matchMedia("(pointer: coarse)"), "change", refit);
       for (const ev of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "auxclick", "dblclick"]) on(window, ev, (e) => this.fenceEdit(e), true);
       for (const ev of ["keyup", "keypress", "beforeinput", "input"]) on(window, ev, (e) => this.editing && e.composedPath().includes(this.editing.target) && e.stopPropagation(), true);
       on(window, "pointerdown", (e) => this.onOutside(e), true);
@@ -2801,6 +2840,7 @@ kbd {
         else if (a === "eye") this.setMarksHidden(!this.ui.marksHidden);
         else if (a === "clear") this.clearBatch();
         else if (a === "collapse") this.setCollapsed(true, b);
+        else if (a === "overflow") this.togglePanel("overflow");
       });
       this.go.addEventListener("click", () => this.runTarget(getTarget(this.ui.target)));
       this.more.addEventListener("click", () => this.togglePanel("menu"));
@@ -2914,6 +2954,20 @@ kbd {
           if (next) next.focus();
         }
       });
+      this.omenu.addEventListener("keydown", (e) => {
+        const items = [...this.omenuList.querySelectorAll(".mi:not([disabled])")];
+        const i = items.indexOf(this.shadow.activeElement);
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+        } else if (e.key === "Tab" && !e.shiftKey && i >= 0 && this.omenu.contains(this.themeSwitch)) {
+          e.preventDefault();
+          this.themeBtns.find((b) => b.tabIndex === 0)?.focus({ preventScroll: true });
+        } else if (e.key === "Tab" && e.shiftKey && this.themeSwitch.contains(this.shadow.activeElement)) {
+          e.preventDefault();
+          items[0]?.focus({ preventScroll: true });
+        } else if (e.key === "Tab") this.togglePanel(null);
+      });
       this.themeSwitch.addEventListener("click", (e) => {
         const b = e.target.closest("[data-theme]");
         if (b) this.setThemePref(b.dataset.theme);
@@ -2929,7 +2983,7 @@ kbd {
         next.focus({ preventScroll: true });
       });
       this.menu.addEventListener("keydown", (e) => {
-        if (e.key === "Tab" && !e.shiftKey && this.menuList.contains(this.shadow.activeElement)) {
+        if (e.key === "Tab" && !e.shiftKey && this.menuList.contains(this.shadow.activeElement) && this.menu.contains(this.themeSwitch)) {
           e.preventDefault();
           return this.themeBtns.find((b) => b.tabIndex === 0)?.focus({ preventScroll: true });
         }
@@ -3034,17 +3088,58 @@ kbd {
       const o = this.visOffset();
       return { x: r.left + o.x, y: r.top + o.y, w: o.w, h: o.h };
     }
+    // Safe-area insets (env()) in px, read from a probe inside the shadow root.
+    safeArea() {
+      const cs = getComputedStyle(this.safeEl);
+      const n = (v) => parseFloat(v) || 0;
+      return { t: n(cs.paddingTop), r: n(cs.paddingRight), b: n(cs.paddingBottom), l: n(cs.paddingLeft) };
+    }
+    // Full toolbar when it fits with the normal 16px margins; otherwise compact: secondary controls move into
+    // '⋯ More', Copy becomes an icon. On coarse pointers compact controls get 44px hit areas; if even those
+    // don't fit, the spacing between them shrinks (CSS var --hm-pitch) so the toolbar never overflows.
+    // No transitions: the toggled properties (display, gap, padding) aren't transitioned and the shell/clip insets
+    // are relative (calc(100% - 40px)), so a running collapse keeps going and nothing travels.
+    fitToolbar(sa) {
+      const tb = this.toolbar;
+      const avail = innerWidth - sa.l - sa.r;
+      const wasCompact = !!this.compact;
+      tb.removeAttribute("data-compact");
+      tb.style.removeProperty("--hm-pitch");
+      const full = tb.offsetWidth;
+      const compact = full + 2 * MARGIN > avail;
+      if (compact) {
+        tb.setAttribute("data-compact", "");
+        const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+        tb.toggleAttribute("data-coarse", coarse);
+        const room = avail - 2 * EDGE2;
+        if (tb.offsetWidth > room) {
+          const n = [...this.clipEl.querySelectorAll(".dot, .tbar-tools > *")].filter((el) => el.offsetWidth > 0).length;
+          const over = tb.offsetWidth - room;
+          const gap = parseFloat(getComputedStyle(this.tools).columnGap) || 0;
+          tb.style.setProperty("--hm-gap", `${Math.max(0, gap - over / Math.max(1, n - 1))}px`);
+        } else tb.style.removeProperty("--hm-gap");
+      } else tb.style.removeProperty("--hm-gap");
+      this.compact = compact;
+      if (compact !== wasCompact) {
+        (compact ? this.omenu : this.menu).append(this.themeSwitch);
+        if (!compact && this.panel === "overflow") this.togglePanel(null);
+      }
+      return compact ? EDGE2 : MARGIN;
+    }
     placeToolbar() {
+      const sa = this.safeArea();
+      const m = this.fitToolbar(sa);
       const w = this.toolbar.offsetWidth;
       const th = this.toolbar.offsetHeight;
       const c = this.ui.corner || "br";
-      const x = c[1] === "l" ? MARGIN : innerWidth - w - MARGIN;
-      const y = c[0] === "t" ? MARGIN : innerHeight - th - MARGIN;
+      const x = c[1] === "l" ? sa.l + m : innerWidth - sa.r - w - m;
+      const y = c[0] === "t" ? sa.t + m : innerHeight - sa.b - th - m;
       this.setXY(this.toolbar, x, y);
       const o = this.visOffset();
       this.tb = { x: x + o.x, y: y + o.y, w: o.w, h: o.h, corner: c };
       if (this.panel === "list") this.placeNear(this.list);
       if (this.panel === "menu") this.placeNear(this.menu, this.send);
+      if (this.panel === "overflow") this.placeNear(this.omenu, this.btn.overflow);
       if (this.fixp?.hasAttribute("data-open")) this.placeFixPrompt();
     }
     // Panels open from the toolbar edge that faces the viewport centre.
@@ -3473,6 +3568,7 @@ kbd {
       const path = e.composedPath();
       if (path.includes(this.host)) {
         if (this.panel === "menu" && !path.includes(this.menu) && !path.includes(this.more)) this.togglePanel(null);
+        if (this.panel === "overflow" && !path.includes(this.omenu) && !path.includes(this.btn.overflow)) this.togglePanel(null);
         return;
       }
       if (this.panel) this.togglePanel(null);
@@ -3602,6 +3698,7 @@ kbd {
       const n = this.batch.annotations.filter(isOpen).length;
       this.setCount(this.listBadge, n);
       this.setCount(this.dotBadge, n);
+      this.setCount(this.moreBadge, n);
       this.toolbar.toggleAttribute("data-has-open", n > 0);
       this.flagFixed();
       this.updateFixPrompt();
@@ -4786,12 +4883,16 @@ kbd {
       const next = name && this.panel === name ? null : name;
       if (this.panel === next) return;
       const focus = this.shadow.activeElement;
-      if (focus && this.panel === "menu" && this.menu.contains(focus)) this.more.focus({ preventScroll: true });
-      if (focus && this.panel === "list" && this.list.contains(focus)) this.btn.list.focus({ preventScroll: true });
+      const back = (el) => (this.compact ? this.btn.overflow : el).focus({ preventScroll: true });
+      if (focus && this.panel === "menu" && this.menu.contains(focus)) back(this.more);
+      if (focus && this.panel === "list" && this.list.contains(focus)) back(this.btn.list);
+      if (focus && this.panel === "overflow" && this.omenu.contains(focus)) this.btn.overflow.focus({ preventScroll: true });
       this.list.removeAttribute("data-open");
       this.menu.removeAttribute("data-open");
+      this.omenu.removeAttribute("data-open");
       this.btn.list.setAttribute("aria-pressed", "false");
       this.more.setAttribute("aria-expanded", "false");
+      this.btn.overflow.setAttribute("aria-expanded", "false");
       this.panel = next;
       if (next === "list") {
         this.closeActive(true, true);
@@ -4808,6 +4909,12 @@ kbd {
         this.placeNear(this.menu, this.send);
         this.menuList.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
         this.checkCompanion().then(() => this.panel === "menu" && this.renderMenu(true));
+      } else if (next === "overflow") {
+        this.renderOverflow();
+        this.btn.overflow.setAttribute("aria-expanded", "true");
+        this.omenu.setAttribute("data-open", "");
+        this.placeNear(this.omenu, this.btn.overflow);
+        this.omenuList.querySelector(".mi:not([disabled])")?.focus({ preventScroll: true });
       }
       this.updateFixPrompt();
     }
@@ -5024,6 +5131,21 @@ kbd {
       const focused = this.shadow.activeElement?.dataset?.target;
       this.menuList.replaceChildren(...items);
       if (focused) this.menuList.querySelector(`[data-target="${focused}"]`)?.focus({ preventScroll: true });
+    }
+    // '⋯ More' (compact toolbar): the secondary toolbar actions as menu items, plus the theme row.
+    renderOverflow() {
+      const n = Number(this.listBadge.dataset.n || 0);
+      const hidden = !!this.ui.marksHidden;
+      const item = (attrs, ic, t, d, ck) => h("button", { class: "mi", type: "button", role: "menuitem", ...attrs }, icon(ic), h("span", { class: "tx" }, h("span", { class: "t" }, t), h("span", { class: "d" }, d)), h("span", { class: "ck" }, ck ? icon("check") : null));
+      const go = getTarget(this.ui.target) || getTarget("chat");
+      const items = [
+        [item({ "data-more": "list" }, "list", "Notes & history", n ? `${n} open in ${this.toolbar.dataset.round || "this round"} \xB7 L` : `${this.toolbar.dataset.round || "Round 1"} \xB7 L`), () => this.togglePanel("list")],
+        [item({ "data-more": "eye", role: "menuitemcheckbox", "aria-checked": String(hidden) }, hidden ? "eyeOff" : "eye", "Hide annotations", hidden ? "Pins and areas are hidden \xB7 H" : "Pins and areas stay on the page \xB7 H", hidden), () => (this.setMarksHidden(!hidden), this.togglePanel(null))],
+        [item({ "data-more": "clear", disabled: !this.batch.annotations.length }, "trash", "Clear batch", this.batch.annotations.length ? "Remove every note in this round" : "No notes in this round"), () => (this.togglePanel(null), this.clearBatch())],
+        [item({ "data-more": "targets" }, "chevron", "Copy with\u2026", `Now: ${go.label} \xB7 targets and Export .zip`), () => this.togglePanel("menu")]
+      ];
+      for (const [b, fn] of items) b.addEventListener("click", fn);
+      this.omenuList.replaceChildren(...items.slice(0, 3).map((x) => x[0]), h("div", { class: "menu-sep", role: "separator" }), items[3][0]);
     }
     renderGo() {
       const t = getTarget(this.ui.target) || getTarget("chat");

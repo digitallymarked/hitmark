@@ -329,7 +329,7 @@ export class Hitmark {
     this.moreBadge = h('span', { class: 'badge' });
     this.btn.overflow = h('button', { class: 'tb tb-more', type: 'button', 'aria-label': 'More', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'data-tip': 'More', 'data-action': 'overflow' }, icon('dots'), this.moreBadge);
     this.omenuList = h('div', { class: 'menu-list', role: 'menu', 'aria-label': 'More' });
-    this.omenu = h('div', { class: 'surface float menu omenu' }, this.omenuList);
+    this.omenu = h('div', { class: 'surface float omenu' }, this.omenuList);
     // Collapse/expand (after the Next.js dev-tools badge): the glyph circle stays put at the snapped
     // corner; .shell (the surface) and .clip (clip-path over the controls) animate the same inset from
     // the circle to the full pill, so controls are revealed by the moving edge, never scaled or faded.
@@ -768,12 +768,12 @@ export class Hitmark {
   // Full toolbar when it fits with the normal 16px margins; otherwise compact: secondary controls move into
   // '⋯ More', Copy becomes an icon. On coarse pointers compact controls get 44px hit areas; if even those
   // don't fit, the spacing between them shrinks (CSS var --hm-pitch) so the toolbar never overflows.
-  // Toggled with transitions off: nothing animates, the box is simply re-measured and re-anchored.
+  // No transitions: the toggled properties (display, gap, padding) aren't transitioned and the shell/clip insets
+  // are relative (calc(100% - 40px)), so a running collapse keeps going and nothing travels.
   fitToolbar(sa) {
     const tb = this.toolbar;
     const avail = innerWidth - sa.l - sa.r;
     const wasCompact = !!this.compact;
-    tb.setAttribute('data-instant', '');
     tb.removeAttribute('data-compact');
     tb.style.removeProperty('--hm-pitch');
     const full = tb.offsetWidth;
@@ -797,7 +797,6 @@ export class Hitmark {
       (compact ? this.omenu : this.menu).append(this.themeSwitch);
       if (!compact && this.panel === 'overflow') this.togglePanel(null);
     }
-    this.instant();
     return compact ? EDGE : MARGIN;
   }
 
