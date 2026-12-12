@@ -89,6 +89,32 @@ test('guest drafts survive reload and only export a previewed, pathname-only pac
   await expect(page.locator('hitmark-overlay')).toHaveCount(0);
 });
 
+test('guest text suggestions stay dormant until Add feedback and restore on destroy', async ({ page }) => {
+  await openPage(page);
+  const guest = () => mount(page, 'mountGuestReview');
+  const launch = page.getByRole('button', { name: 'Add feedback' });
+  const heading = page.locator('h1');
+  await guest();
+  await launch.click();
+  await page.keyboard.press('t');
+  await page.mouse.click(26, 39);
+  await page.keyboard.insertText('Account');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(heading).toHaveText('Account page heading');
+  await page.reload();
+  await guest();
+  await expect(launch).toBeEnabled();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await heading.textContent()).toBe('Billing page heading');
+  await launch.click();
+  await expect(heading).toHaveText('Account page heading');
+  await page.getByRole('button', { name: 'Share feedback' }).click();
+  expect((await downloadPacket(page)).notes[0].edit).toEqual({ before: 'Billing page heading', after: 'Account page heading' });
+  await page.evaluate(() => window.handle.destroy());
+  await expect(heading).toHaveText('Billing page heading');
+});
+
 test('owner imports read-only feedback, reports conflicts, and remembers resolution', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await openPage(page, '/billing');
@@ -363,6 +389,23 @@ test('narrow guest can share an area, element and text suggestion without export
   await share.click();
   await expect(preview.getByRole('status')).toContainText('Remove the link text suggestion');
   await expect(page.getByRole('button', { name: 'Download feedback' })).toHaveCount(0);
+});
+
+test('guest element notes on matching selectors keep their own routes', async ({ page }) => {
+  await openPage(page, '/billing');
+  for (const [route, text] of [['/billing', 'Billing note'], ['/billing/history', 'History note']]) {
+    if (route !== '/billing') await page.goto(route);
+    await mount(page, 'mountGuestReview');
+    await page.getByRole('button', { name: 'Add feedback' }).click();
+    await page.keyboard.press('s');
+    await page.mouse.click(26, 39);
+    await writeNote(page, text);
+    await save(page);
+    await page.keyboard.press('Escape');
+  }
+  await page.getByRole('button', { name: 'Share feedback' }).click();
+  const { notes } = await downloadPacket(page);
+  expect(notes.map(({ route, note }) => [route, note])).toEqual([['/billing', 'Billing note'], ['/billing/history', 'History note']]);
 });
 
 test('guest retains a note on an unsupported encoded pathname without sharing it', async ({ page }) => {

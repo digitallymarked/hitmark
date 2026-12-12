@@ -115,7 +115,7 @@ export function mountGuestReview(options) {
   const launch = button('Add feedback', start, { class: 'launch', disabled: true });
   let preview, previousBody, previousId;
   const instance = new Hitmark({ projectKey: scope.projectKey, guest: {
-    scope, selector: selectorFor, share: openShare, isDialogOpen: () => !launch.hidden || !!preview?.open,
+    scope, selector: selectorFor, share: openShare, isIdle: () => !launch.hidden, isDialogOpen: () => !!preview?.open,
   } });
   instance.host.setAttribute('data-review-idle', '');
   ui.shell.append(launch);
@@ -138,6 +138,7 @@ export function mountGuestReview(options) {
     instance.host.removeAttribute('data-review-idle');
     instance.setHiddenAll(false);
     instance.setCollapsed(false);
+    instance.applyEdits();
     instance.btn.point.focus({ preventScroll: true });
   }
 

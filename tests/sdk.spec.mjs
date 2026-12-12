@@ -80,6 +80,49 @@ test('destroying before ready does not erase the saved round during a remount', 
   })).toEqual(['Keep this round']);
 });
 
+test('deleting a saved pin survives immediate reload', async ({ page }) => {
+  const entryURL = await openSDKPage(page);
+  const mount = () => page.evaluate(async (url) => {
+    window.handle = (await import(url)).mountHitmark({ projectKey: 'deletion' });
+    await window.handle.ready;
+    return window.handle.batch().annotations.map((a) => a.note);
+  }, entryURL);
+  await mount();
+  const { x, y } = await center(page, 'h1');
+  await page.keyboard.press('c');
+  await page.mouse.click(x, y);
+  await writeNote(page, 'Remove me');
+  await save(page);
+  await page.reload();
+  expect(await mount()).toEqual(['Remove me']);
+  await page.locator('hitmark-overlay .pin').click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.reload();
+  expect(await mount()).toEqual([]);
+});
+
+test('picking an element again after resolution starts a new note', async ({ page }) => {
+  const entryURL = await openSDKPage(page);
+  await page.evaluate(async (url) => {
+    window.handle = (await import(url)).mountHitmark();
+    await window.handle.ready;
+  }, entryURL);
+  const { x, y } = await center(page, 'h1');
+  for (const note of ['Original', 'Follow-up']) {
+    await page.keyboard.press('s');
+    await page.mouse.click(x, y);
+    await writeNote(page, note);
+    await save(page);
+    await page.keyboard.press('Escape');
+    if (note === 'Original') {
+      await page.evaluate(() => window.handle.resolve(1));
+      await expect(page.locator('hitmark-overlay .pin')).toHaveCount(0);
+    }
+  }
+  expect(await page.evaluate(() => window.handle.batch().annotations.map((a) => [a.note, !!a.resolved])))
+    .toEqual([['Original', true], ['Follow-up', false]]);
+});
+
 test('a resolved note survives destroy during its exit animation', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const entryURL = await openSDKPage(page);

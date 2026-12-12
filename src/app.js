@@ -1062,7 +1062,8 @@ export class Hitmark {
     }
     const elements = this.selection.includes(el) ? this.selection.slice() : [...this.selection, el];
     this.selection = [];
-    const existing = elements.length === 1 && this.batch.annotations.find((a) => a.kind === 'element' && a.targets.length === 1 && this.elementsOf(a)[0] === el);
+    const existing = elements.length === 1 && this.batch.annotations.find((a) =>
+      a.kind === 'element' && isOpen(a) && this.isHere(a) && a.targets.length === 1 && this.elementsOf(a)[0] === el);
     this.openPop(existing || this.draft('element', { elements }));
   }
 
@@ -1213,7 +1214,7 @@ export class Hitmark {
 
   // ================================================================ Keyboard
   onKey(e) {
-    if (!this.loaded || this.archiving || this.guest?.isDialogOpen()) return;
+    if (!this.loaded || this.archiving || this.guest?.isIdle() || this.guest?.isDialogOpen()) return;
     if (e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') {
       e.preventDefault();
       e.stopPropagation();
@@ -1478,6 +1479,7 @@ export class Hitmark {
     const entry = this.record(`Delete note ${i + 1}`, [this.stateOf(ann)]);
     this.batch.annotations = this.batch.annotations.filter((a) => a !== ann);
     this.persist();
+    this.flush();
     this.schedule();
     this.unapplyEdit(ann);
     this.releaseBlobs(ids);
@@ -2532,7 +2534,7 @@ export class Hitmark {
   // Returns true when a flag changed. A live edit whose node was replaced or reset (framework
   // re-render, HMR) is flagged, never re-applied over the framework and never dropped.
   syncEdit(a) {
-    if (a.kind !== 'text' || a.resolved || this.editing) return false;
+    if (a.kind !== 'text' || a.resolved || this.editing || this.guest?.isIdle()) return false;
     const e = a.edit;
     if (a._applied) {
       const n = a._node;
