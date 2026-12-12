@@ -1,16 +1,18 @@
 // Bundles src/ into one self-contained IIFE: dist/hitmark.js (no runtime deps).
 import { build } from 'esbuild';
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
+
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 const watch = process.argv.includes('--watch');
 const opts = {
-  entryPoints: ['src/index.js'],
+  entryPoints: ['src/legacy.js'],
   bundle: true,
   format: 'iife',
   target: ['chrome111', 'safari16.4', 'firefox115'],
   outfile: 'dist/hitmark.js',
   legalComments: 'none',
-  banner: { js: '/*! hitmark v0.2.0 | MIT | https://github.com/ (local) */' },
+  banner: { js: `/*! hitmark v${version} | MIT */` },
   logLevel: 'info',
 };
 if (watch) {

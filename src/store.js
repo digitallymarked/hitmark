@@ -90,18 +90,18 @@ function migrated() {
   }
 }
 
-let dbp = null;
-function db() {
-  if (!dbp) {
-    dbp = (async () => {
+const connections = new Map();
+function openDatabase(name) {
+  if (!connections.has(name)) {
+    const opening = (async () => {
       let fresh = false;
-      const d = await openReq(indexedDB.open(DB_NAME, DB_VERSION), (req, e) => {
+      const d = await openReq(indexedDB.open(name, DB_VERSION), (req, e) => {
         fresh = e.oldVersion === 0;
         const d = req.result;
         if (!d.objectStoreNames.contains('batches')) d.createObjectStore('batches', { keyPath: 'id' }).createIndex('pageKey', 'pageKey');
         if (!d.objectStoreNames.contains('blobs')) d.createObjectStore('blobs');
       });
-      if (fresh || migrated() === false) {
+      if (name === DB_NAME && (fresh || migrated() === false)) {
         try {
           await migrateIDB(d);
           localStorage.setItem(MIGRATED_KEY, '1');
@@ -109,10 +109,16 @@ function db() {
           console.warn('[hitmark] could not copy data from dial-notes', e);
         }
       }
+      d.onversionchange = () => {
+        d.close();
+        connections.delete(name);
+      };
       return d;
     })();
+    connections.set(name, opening);
+    opening.catch(() => connections.delete(name));
   }
-  return dbp;
+  return connections.get(name);
 }
 
 // localStorage / sessionStorage: copy a legacy key once if the hitmark key is missing.
@@ -128,8 +134,8 @@ function legacyGet(storage, suffix) {
   }
 }
 
-async function run(store, mode, fn) {
-  const d = await db();
+async function run(name, store, mode, fn) {
+  const d = await openDatabase(name);
   return new Promise((resolve, reject) => {
     const tx = d.transaction(store, mode);
     const s = tx.objectStore(store);
@@ -147,9 +153,27 @@ const strip = (batch) =>
     JSON.stringify(batch, (k, v) => (k.startsWith('_') ? undefined : v)),
   );
 
-export const putBatch = (batch) => run('batches', 'readwrite', (s) => s.put(strip(batch)));
-export const getBatch = (id) => run('batches', 'readonly', (s) => s.get(id));
-export const deleteBatch = (id) => run('batches', 'readwrite', (s) => s.delete(id));
+function pendingDraft(key, id) {
+  try {
+    const pending = JSON.parse(localStorage.getItem(key));
+    if (pending?.batch?.id === id && Array.isArray(pending.batch.annotations)) return pending.batch;
+  } catch {}
+}
+
+async function saveDraft(key, batch, dbRun) {
+  const snapshot = strip(batch);
+  const pending = JSON.stringify({ token: Math.random(), batch: snapshot });
+  try {
+    localStorage.setItem(key, pending);
+  } catch {
+    // A previous recovery snapshot must not override this save if only the new one exceeds quota.
+    try { localStorage.removeItem(key); } catch {}
+  }
+  await dbRun('batches', 'readwrite', (s) => snapshot.annotations.length ? s.put(snapshot) : s.delete(snapshot.id));
+  try {
+    if (localStorage.getItem(key) === pending) localStorage.removeItem(key);
+  } catch {}
+}
 // Earlier builds kept one round per route (id draft:<origin><path><query>) and History per route.
 // Merge those drafts into the site round once: notes in creation order (the site round's own notes
 // first), numbering recorded per old draft ({old: new}); History is re-keyed to the origin with each
@@ -179,8 +203,8 @@ export function mergeRouteDrafts(site, drafts, origin = location.origin) {
   return merged;
 }
 
-export async function migrateRoutes(origin = location.origin) {
-  const all = (await run('batches', 'readonly', (s) => s.getAll())) || [];
+async function migrateRoutes(origin = location.origin) {
+  const all = (await run(DB_NAME, 'batches', 'readonly', (s) => s.getAll())) || [];
   const mine = (b) => typeof b.pageKey === 'string' && b.pageKey.startsWith(origin + '/');
   const drafts = all.filter((b) => b.status === 'draft' && mine(b) && b.id !== `draft:${origin}`);
   const hist = all.filter((b) => b.status !== 'draft' && mine(b));
@@ -193,7 +217,7 @@ export async function migrateRoutes(origin = location.origin) {
     b.route = route;
     b.pageKey = origin;
   }
-  const d = await db();
+  const d = await openDatabase(DB_NAME);
   await new Promise((resolve, reject) => {
     const tx = d.transaction('batches', 'readwrite');
     const s = tx.objectStore('batches');
@@ -207,29 +231,72 @@ export async function migrateRoutes(origin = location.origin) {
   return true;
 }
 
-export async function listHistory() {
-  const all = (await run('batches', 'readonly', (s) => s.index('pageKey').getAll(pageKey()))) || [];
-  return all.filter((b) => b.status !== 'draft').sort((a, b) => (b.completedAt || b.copiedAt || 0) - (a.completedAt || a.copiedAt || 0));
-}
-
-export const putBlob = (id, blob) => run('blobs', 'readwrite', (s) => s.put(blob, id));
-export const getBlob = (id) => run('blobs', 'readonly', (s) => s.get(id));
-export const deleteBlobs = (ids) =>
-  run('blobs', 'readwrite', (s) => {
-    for (const id of ids) s.delete(id);
-  });
-
-export function loadUI() {
+function loadUI(ns) {
   const base = { corner: 'br', collapsed: false, target: 'chat', theme: 'auto', hidden: false, marksHidden: false, routeOnly: false };
   try {
-    const { capturePins, ...saved } = JSON.parse(legacyGet(localStorage, 'ui') || '{}'); // drop the retired setting
+    const json = ns === NS ? legacyGet(localStorage, 'ui') : localStorage.getItem(`${ns}:ui`);
+    const { capturePins, ...saved } = JSON.parse(json || '{}');
     return { ...base, ...saved };
   } catch {
     return base;
   }
 }
-export function saveUI(ui) {
+function saveUI(ns, ui) {
   try {
-    localStorage.setItem(`${NS}:ui`, JSON.stringify(ui));
+    localStorage.setItem(`${ns}:ui`, JSON.stringify(ui));
   } catch {}
+}
+
+let routeMigration;
+const archiving = new Map();
+export function createStore(projectKey, guestScope) {
+  const scoped = projectKey !== undefined;
+  if (scoped && (typeof projectKey !== 'string' || !projectKey.trim())) throw new TypeError('Hitmark projectKey must be a non-empty string.');
+  const suffix = guestScope ? `:guest-review:${JSON.stringify(guestScope)}` : scoped ? `:project:${JSON.stringify(projectKey)}` : '';
+  const ns = NS + suffix;
+  const dbRun = (store, mode, fn) => run(DB_NAME + suffix, store, mode, fn);
+  const pending = (id) => `${ns}:pending:${id}`;
+  return {
+    openKey: `${ns}:open`,
+    loadUI: () => loadUI(ns),
+    saveUI: (ui) => saveUI(ns, ui),
+    migrateRoutes: () => suffix ? Promise.resolve() : (routeMigration ||= migrateRoutes().finally(() => { routeMigration = undefined; })),
+    getBatch: (id) => dbRun('batches', 'readonly', (s) => s.get(id)),
+    putBatch: (batch) => dbRun('batches', 'readwrite', (s) => s.put(strip(batch))),
+    waitForArchive: (id) => archiving.get(pending(id))?.catch(() => {}),
+    archiveRound(archived, next) {
+      const key = pending(next.id);
+      let previous;
+      try { previous = localStorage.getItem(key); } catch {}
+      const write = dbRun('batches', 'readwrite', (s) => {
+        try {
+          s.put(strip(archived));
+          s.put(strip(next));
+        } catch (error) {
+          try { s.transaction.abort(); } catch {}
+          throw error;
+        }
+      }).then(() => {
+        try {
+          if (localStorage.getItem(key) === previous) localStorage.removeItem(key);
+        } catch {}
+      }).finally(() => {
+        if (archiving.get(key) === write) archiving.delete(key);
+      });
+      archiving.set(key, write);
+      return write;
+    },
+    deleteBatch: (id) => dbRun('batches', 'readwrite', (s) => s.delete(id)),
+    pendingDraft: (id) => pendingDraft(pending(id), id),
+    saveDraft: (batch) => saveDraft(pending(batch.id), batch, dbRun),
+    async listHistory() {
+      const all = (await dbRun('batches', 'readonly', (s) => s.index('pageKey').getAll(pageKey()))) || [];
+      return all.filter((b) => b.status !== 'draft').sort((a, b) => (b.completedAt || b.copiedAt || 0) - (a.completedAt || a.copiedAt || 0));
+    },
+    putBlob: (id, blob) => dbRun('blobs', 'readwrite', (s) => s.put(blob, id)),
+    getBlob: (id) => dbRun('blobs', 'readonly', (s) => s.get(id)),
+    deleteBlobs: (ids) => dbRun('blobs', 'readwrite', (s) => {
+      for (const id of ids) s.delete(id);
+    }),
+  };
 }

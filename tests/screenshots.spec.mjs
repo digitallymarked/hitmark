@@ -7,7 +7,7 @@ import { ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center }
 // unblurred, so glass surfaces would look wrong in the images (design spec, chrome-tokens-spec.md).
 test.use({ channel: 'chromium' });
 
-const SHOTS = new URL('../screenshots/', import.meta.url).pathname;
+const SHOTS = process.env.HITMARK_SCREENSHOTS_DIR ? `${process.env.HITMARK_SCREENSHOTS_DIR}/` : new URL('../screenshots/', import.meta.url).pathname;
 mkdirSync(SHOTS, { recursive: true });
 
 for (const scheme of ['light', 'dark']) {

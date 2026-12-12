@@ -7,9 +7,9 @@
 
 Point at UI, describe it, attach images, then copy the round for an LLM. Pins stay on the page until you resolve them.
 
-hitmark is a drop-in overlay for any localhost page or static HTML file. You drop numbered pins on exact points, drag rectangles over areas, or pick elements. Each note can carry pasted, dropped or picked files: images, videos, PDFs, Markdown, anything up to 50 MB. Nothing is sent anywhere. When you're done, **Copy** puts the round on your clipboard in the shape the target needs. Copying never clears the screen: pins stay put, get flagged when the code under them changes, and leave when you resolve them or complete the round. It is copy-first and has no automatic sending.
+hitmark is a drop-in overlay for any localhost page or static HTML file. You drop numbered pins on exact points, drag rectangles over areas, or pick elements. In the regular overlay, notes can carry pasted, dropped or picked files: images, videos, PDFs, Markdown, anything up to 50 MB. **Copy** puts the round on your clipboard in the shape the target needs. Copying never clears the screen: pins stay put, get flagged when the code under them changes, and leave when you resolve them or complete the round. There is no automatic sending.
 
-- One self-contained file, `dist/hitmark.js` (~264 KB unminified, ~182 KB min, ~57 KB min+gzip). Zero runtime dependencies.
+- A typed ESM package for app integration and a self-contained `dist/hitmark.js` for script tags and bookmarklets. Zero runtime dependencies.
 - All UI lives in an open Shadow DOM with a `!important` `:host` reset. Host CSS can't get in and our CSS can't get out. The tests check both directions.
 - The look borrows DialKit's dense row panels and follows a Geist-like palette: hairlines, blur, 12–13px type and tabular numbers. The tool chrome is neutral grayscale (near-black primary in light, near-white in dark, gray focus rings with a 2px offset); red (`--hm-annotation*` tokens in `src/css.js`) is reserved for annotations: pins, area rectangles, page highlights. The chrome takes the **inverse of the page's theme** (dark on light pages, light on dark pages; see [Theme](#theme)). Springs run 150–300ms and are dropped under `prefers-reduced-motion`.
 - The optional companion (`npm run serve`) is a zero-dependency Node server on port **4999**. It serves the script for the bookmarklet and handles the two targets that need the filesystem or the macOS pasteboard.
@@ -24,7 +24,7 @@ npm run serve          # companion on http://127.0.0.1:4999 (script, demo, /api)
 open http://127.0.0.1:4999/demo/
 ```
 
-The CLI is `hitmark` (`bin/hitmark.mjs`): `hitmark serve` starts the companion. Once the package is published that is `npx hitmark serve`; it isn't published yet, so run it from this repo (`npm run serve` or `node bin/hitmark.mjs serve`).
+The CLI is `hitmark` (`bin/hitmark.mjs`): `hitmark serve` starts the companion. Run `npm run serve` from this clone, or `npm exec -- hitmark serve` from an app where you installed the package locally. It is not published.
 
 Companion options: `node bin/hitmark.mjs serve --port 4999 --host 127.0.0.1`. Its home is `~/.hitmark/` (override with `HITMARK_HOME`; the old `DIAL_NOTES_HOME` is still read as a fallback), and it creates `~/.hitmark/config.json` on first run:
 
@@ -32,7 +32,133 @@ Companion options: `node bin/hitmark.mjs serve --port 4999 --host 127.0.0.1`. It
 { "port": 4999, "host": "127.0.0.1", "inboxDir": "~/.hitmark/inbox", "allowOrigins": [], "allowFileOrigin": true, "maxUploadMB": 500 }
 ```
 
-## Three ways to load it
+## Try guest review locally
+
+```bash
+npm ci
+npm run review
+```
+
+1. Open the **Reviewer** link (`http://127.0.0.1:4998/`) in one browser window and the **Owner** link (`http://127.0.0.1:4996/`) in another. No account, companion, or pasted token is needed for this demo.
+2. In Reviewer, choose **Add feedback**. Press **C** to click a point or drag an area, **S** to pick an element, or **T** to suggest visible copy. Save a note, then choose **Share feedback**. Inspect the preview; your name and any attached PNG/JPEG references are optional.
+3. Choose **Download feedback** to save a portable `.hitmark` JSON file. In Owner, choose **Open feedback file** and pick it. Or choose **Send feedback** in Reviewer, then **Check inbox** in Owner to load the same packet via the temporary receiver. Importing both paths does not duplicate it.
+4. Choose **View on page** to inspect a mark, **Copy for agent** to copy just that note and its context, or **Resolve** / **Reopen** to change its state locally. Imported text suggestions are never applied to the app.
+
+Stop the demo with **Ctrl+C**. The temporary receiver is loopback-only, and expiry stops uploads; accepted files stay in the private session directory printed by the CLI until you remove them. See [Guest review](docs/guest-review.md) for receiver, retention, and revocation details.
+
+### Add guest review to a preview build
+
+Use the opt-in `hitmark/review` subpath on the appropriate client page, after `document.body` exists. Use the same `projectKey`, `reviewId`, and `buildId` on both pages. Mount guest instead of the regular annotation overlay on the guest page. Call `destroy()` when tearing down the mount.
+
+```js
+const scope = { projectKey: 'acme', reviewId: 'billing', buildId: 'preview-42' };
+
+// Guest client entry: file-only unless an explicit receiver is configured.
+const { mountGuestReview } = await import('hitmark/review');
+const guest = mountGuestReview(scope);
+await guest.ready;
+```
+
+```js
+// Owner client entry: file import works with no receiver.
+const { mountReviewInbox } = await import('hitmark/review');
+const owner = mountReviewInbox(scope);
+await owner.ready;
+```
+
+For temporary delivery, pass `receiver: { url, token }` to the guest and an owner-controlled `loadPackets: async () => rawPackets` callback to the inbox. The callback runs only on **Check inbox**. Keep the bearer out of URLs, logs, and committed code; don't expose the owner packet source to guests. Only explicitly opted-in PNG/JPEG files travel, each at most 5 MiB, with up to 100 notes and 20 MiB per packet. Do not include sensitive information in feedback or references you choose to share. Review does not capture screenshots.
+
+Drafts and inbox resolution use browser-local storage; moving browsers/origins does not move that state. Preview and replay use pathnames; query and fragment state do not travel, and hash-router and encoded paths aren't supported. Coordinate marks require the recorded viewport size; element and text marks require a unique selector on the same route/build. Different builds are kept apart without replay. Guest text suggestions do not edit form fields or export link text containing URLs.
+
+## Install in another app
+
+**Tarball (recommended):** from the Hitmark clone, build and pack. Then install the archive from your app:
+
+```bash
+cd /Users/mark/Projects/hitmark
+npm ci
+npm run build
+mkdir -p artifacts
+npm pack --pack-destination artifacts
+
+# From your app's root:
+npm install -D /Users/mark/Projects/hitmark/artifacts/hitmark-0.4.0.tgz
+```
+
+**Local folder (linked, useful while developing Hitmark):** from your app's root, run `npm install -D --no-install-links /Users/mark/Projects/hitmark`. Build the clone with `npm ci && npm run build` first if you need its CLI or classic bundles. The archive is a snapshot; rebuilding the clone doesn't update an app that installed the archive. Neither method publishes anything. Absolute `file:` dependencies aren't portable to other machines or CI; keep the install local or use a private artifact path available to every intended installer.
+
+### Vite, including vanilla apps
+
+Put this in your browser entry, after the app has a document body. Select a stable key per project, not per route or per run.
+
+```js
+if (import.meta.env.DEV || import.meta.env.VITE_HITMARK_PREVIEW === '1') {
+  let disposed = false;
+  let hitmark;
+
+  void import('hitmark').then(({ mountHitmark }) => {
+    if (!disposed) hitmark = mountHitmark({ projectKey: 'billing-app' });
+  }).catch(console.error);
+
+  import.meta.hot?.dispose(() => {
+    disposed = true;
+    hitmark?.destroy();
+  });
+}
+```
+
+- **Dev:** `npm run dev`. Hitmark mounts automatically.
+- **Opt-in preview build:** `VITE_HITMARK_PREVIEW=1 npm run build`, then `npm run preview`. The flag must be set at **build** time; do not deploy this artifact as production.
+- **Normal production build:** unset the preview flag and run `npm run build`. With the guard around the dynamic import and no other Hitmark imports, Vite eliminates it from the build. A runtime check alone can suppress mounting but still ship the SDK chunk. Check the final output (e.g. `rg -l 'hitmark-overlay' dist`; expect no matches in the normal build).
+
+### React StrictMode and Next.js App Router
+
+Mount one owner near the app root. For Next.js, render this client component once from the root layout; for Vite React, use the Vite flag expression above in the `if`. The cancellation flag handles cleanup before the import resolves; `destroy()` also handles cleanup after mount but before storage loads.
+
+```tsx
+'use client';
+
+import { useEffect } from 'react';
+import type { HitmarkHandle } from 'hitmark';
+
+export function DevHitmark() {
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'development' || process.env.NEXT_PUBLIC_HITMARK_PREVIEW === '1') {
+      let disposed = false;
+      let hitmark: HitmarkHandle | undefined;
+      void import('hitmark').then(({ mountHitmark }) => {
+        if (!disposed) hitmark = mountHitmark({ projectKey: 'billing-app' });
+      }).catch(console.error);
+
+      return () => {
+        disposed = true;
+        hitmark?.destroy();
+      };
+    }
+  }, []);
+  return null;
+}
+```
+
+In `next.config.mjs`, supply a build-time default so an unset flag is a literal `'0'`, not a runtime check. Merge this into your existing config:
+
+```js
+export default {
+  env: {
+    NEXT_PUBLIC_HITMARK_PREVIEW: process.env.NEXT_PUBLIC_HITMARK_PREVIEW === '1' ? '1' : '0',
+  },
+};
+```
+
+For a Next.js preview, set `NEXT_PUBLIC_HITMARK_PREVIEW=1` for `next build`, then run `next start`. Leave it unset for normal production. The inline guard and config above exclude Hitmark from `.next/static` in a normal Turbopack build; check your own output if you use a different bundler or setup. If the deployment omits dev dependencies before building, install them in the build stage even when the branch will be eliminated. For plain HTML without a bundler, use the classic script below or map `hitmark` to the SDK entry via an import map on a local-only page; the import map also needs the relative `src/` modules to be served together. Don't deploy those files if you want production absence.
+
+### Storage and the companion
+
+- A `projectKey` isolates drafts, history, attachments, toolbar preferences and pending navigation state **within one browser origin**. Use different keys for different repos running at the same `localhost` port. Omitting it uses the original (including migrated) data; setting one starts a separate workspace rather than moving existing notes. Keys are not an access-control boundary. `localhost`, `127.0.0.1`, a different port, or another browser profile have separate storage. Simultaneous editors for the same key are not synchronized.
+- The SDK never contacts a companion by default, even with legacy window config set. Add `companion: true` to opt in to `http://127.0.0.1:4999`, or pass a base URL such as `companion: 'http://127.0.0.1:4997'`. Start it separately with `npm exec -- hitmark serve`; if it's already running, reuse it. With the companion off, Copy for chat and ZIP export still work. With it on, explicit copy actions can write to the companion's inbox; browser project isolation does not partition that inbox.
+- Saved note metadata is recoverable across a quick reload or HMR while IndexedDB commits, using a localStorage recovery snapshot that is removed on commit. Attachment bytes remain in IndexedDB. This is not a guarantee against browser/process crashes, quota or storage restrictions, or closing the page before an attachment finishes saving. Export a ZIP for a portable backup.
+
+## Classic script tag and bookmarklet
 
 **(a) Script tag**
 
@@ -46,15 +172,8 @@ Companion options: `node bin/hitmark.mjs serve --port 4999 --host 127.0.0.1`. It
 javascript:(()=>{if(window.__hitmark){window.__hitmark.toggle();return}const s=document.createElement('script');s.src='http://127.0.0.1:4999/hitmark.js?'+Date.now();s.onerror=()=>alert('hitmark: companion not running at http://127.0.0.1:4999 (npm run serve)');document.documentElement.appendChild(s)})()
 ```
 
-Clicking it again toggles the toolbar instead of mounting a second copy. Pages with a strict CSP `script-src` will block it; use (a) or (c) there.
+Clicking it again toggles the toolbar instead of mounting a second copy. Pages with a strict CSP `script-src` may block it; use a script tag allowed by that policy or the package integration.
 
-**(c) React / Next.js, dev only (one line).** In a client component or your root layout:
-
-```tsx
-{process.env.NODE_ENV === 'development' && <script src="http://127.0.0.1:4999/hitmark.js" defer />}
-```
-
-With the Next.js `<Script>` component: `{process.env.NODE_ENV === 'development' && <Script src="http://127.0.0.1:4999/hitmark.js" strategy="afterInteractive" />}`.
 If you self-host the file (e.g. `public/hitmark.js`), add `data-companion="http://127.0.0.1:4999"` so the companion targets still find the server.
 
 **Hosted pages with no companion.** On a deployed site that can never reach 127.0.0.1, load it with `data-companion="off"` (or set `window.HITMARK_COMPANION = 'off'` / `false` before the script runs). hitmark then sends no companion requests at all (no failed fetches in the console, and no request to 127.0.0.1 that a browser may block or ask local-network permission for on a public site), *Copy with file paths* and *Copy files* show *Needs the local companion · not on this page* and stay disabled, a stored companion target falls back to *Copy for chat*, and the image hint reads *use Export .zip*. Copy for chat and Export .zip work as usual. Without that flag the companion is only contacted when the Copy menu opens or a Copy runs (one health check, cached for 5 s); hitmark never polls it (`tests/companion-off.spec.mjs`).
@@ -78,7 +197,7 @@ hitmark was called Dial Notes. Nothing you set up for the old name breaks:
 | Describe | Type in the note popover. **⌘V** pastes images, videos or any file (PDF, Markdown, …, max 50 MB each), or drag-drop them, or use **Attach**. Files show as compact cards; small text files (.md, .txt, .json, .css, .html, .csv) travel inline in the copy (first 16 KB), PDFs with their page count. **Copy** warns first when a note has no description (*Add* / *Copy anyway*). |
 | Copy | The split button in the toolbar. The main part runs the chosen target, ▾ picks another one. **⌘⇧C** (or **⇧C**) runs it from the keyboard. |
 
-Pins re-anchor to the element under them, so they follow scroll, resize and layout changes. If that element is gone, the pin falls back to its recorded page coordinates. Notes, attachments and the draft batch persist in **IndexedDB** per URL (origin + path + query) across reloads. Toolbar position and the chosen target are kept in localStorage.
+Pins re-anchor to the element under them, so they follow scroll, resize and layout changes. If that element is gone, the pin falls back to its recorded page coordinates.
 
 **What the Markdown says about each element.** Every selector is anchored on a stable ancestor (id, `data-testid`-style attribute, or a landmark tag such as `footer`/`nav`/`main` when it is unique), siblings get parallel `:nth-of-type()` paths, and each one is checked with `querySelectorAll(...).length === 1`. Point and Element notes include a **Computed style** line (color, background resolved through transparent ancestors with the ancestor named, first font family, size/line-height, weight, letter-spacing); Area notes include it for the first 3 covered elements. An area that fully contains fewer than two meaningful elements (a narrow box over a table column, a strip over list bullets) is described by what it **overlaps**: the most specific elements it covers significantly (≥40% of the element, ≥50% of the box, or a run of same-shaped siblings/cousins covering ≥30% of the box), collapsed into one selector pattern (`#usage > table > tbody > tr > td:nth-child(3)` ×3 with sample texts), a hint when only an edge is covered (*leading edge only: the first 23px of each, where the ::before bullet / icon sits*), and the nearest common container. A point that lands in a container's padding or gap reports the container, the **nearest element** and an **insertion point** (*between `#plan > ul.features` (ends 8px above) and `#plan > div.actions` (starts 16px below)*). Notes made with an older version are backfilled from the live page on Copy, or marked *Details unavailable (note made with an older version)*.
 
@@ -160,10 +279,10 @@ If a companion target is chosen while the companion is down, the menu shows *"Co
 
 ### Writing a target
 
-Targets are small modules registered in `src/targets/`. The interface is in `src/targets/registry.js`:
+Pass targets as `mountHitmark({ targets: [...] })` if a saved target choice should be restored, or register them on the handle at runtime:
 
 ```js
-window.__hitmark.registerTarget({
+const unregister = hitmark.registerTarget({
   id: 'linear',
   label: 'Copy as Linear issue',
   description: 'Title + body',
@@ -178,7 +297,7 @@ window.__hitmark.registerTarget({
 });
 ```
 
-`ctx` gives you `batch` (the notes being copied; each has its pin `number`), `names` (attachment id → file name), `markdown(opts)`, `html(opts)`, `json(opts)`, `files()` (→ `[{ name, type, blob, att }]`), `getBlob(att)`, `clipboard.write(map)`, `companion.check()`, `companion.save({ pasteboard })`, `download(blob, name)`, `slug` and `stamp`. For a built-in target, add a file next to `chat.js` and list it in `src/targets/index.js`.
+`ctx` gives you `batch` (the notes being copied; each has its pin `number`), `names` (attachment id → file name), `markdown(opts)`, `html(opts)`, `json(opts)`, `files()` (→ `[{ name, type, blob, att }]`), `getBlob(att)`, `clipboard.write(map)`, `companion.check()`, `companion.save({ pasteboard })`, `download(blob, name)`, `slug`, `stamp` and `signal` (aborted on destroy). `unregister()` removes the registration from this mount only. The classic script exposes the same registration method via `window.__hitmark`. For a built-in target, add a file next to `chat.js` and list it in `src/targets/index.js`.
 
 ## Example: copied Markdown
 
@@ -329,7 +448,9 @@ Saved batch: `/var/folders/_9/p53fdv7176vc017q452xqw_m0000gn/T/hm-repro-home/inb
 
 ## Programmatic API
 
-`window.__hitmark` exposes `open()`, `close()`, `toggle()`, `destroy()`, `batch()`, `history()`, `getMarkdown()`, `getJSON()`, `copy(targetId, { scope: 'new' | 'all' })`, `round()`, `resolve(n)`, `completeRound()`, `checkTargets()`, `selectorFor(el)`, `targets()`, `registerTarget(t)`, `lastResult` and `ready` (a promise).
+`mountHitmark(options)` is safe to import during SSR but must be called in a browser after `document.body` exists. It returns a `HitmarkHandle` without adding a window alias. `ready` is a promise for the initial storage load; await it before reading rounds or copying. Repeated mounts return the same live handle, so the first mount's options win. To switch projects or companion settings, destroy the current handle, then mount with new options. Use one lifecycle owner: duplicate mounts are not separate leases. `destroy()` is synchronous, safe before `ready`, and safe to repeat on a stale handle. It removes the overlay and releases route hooks, restores text owned by the overlay and retains saved notes.
+
+The handle exposes `open()`, `close()`, `toggle()`, `show()`, `hide()`, `setAnnotationsHidden()`, `batch()`, `history()`, `getMarkdown()`, `getJSON()` (a JSON string), `copy(targetId, { scope: 'new' | 'all' })`, `round()`, `resolve(n)`, `completeRound()`, `checkTargets()`, `selectorFor(el)`, `getBlob(id)`, `targets()`, `registerTarget(t)` and `lastResult`. Call `copy()` directly from a click if the target writes to the clipboard. The classic script publishes the handle as `window.__hitmark` and keeps the `window.__dialNotes` alias.
 
 ## Tests
 
@@ -338,11 +459,15 @@ All tests are headless Chromium via Playwright, so no windows open. The companio
 The tests, `scripts/repro-mark-round.mjs`, `scripts/record-motion.mjs` and `scripts/record-clear-fixed.mjs` run against a frozen copy of the demo, `tests/fixtures/demo/` (served at `/demo/` via `HITMARK_DEMO_DIR`), so `demo/index.html` can change, e.g. by applying a feedback round, without moving their coordinates. Without a URL argument the two scripts start their own companion on the fixture (`scripts/fixture-companion.mjs`).
 
 ```bash
-npm test               # build + all specs
+npm test               # review protocol/receiver tests + build + all browser specs
+node --test tests/*.test.mjs              # protocol/receiver only (ephemeral ports)
+npx playwright test tests/review.spec.mjs # guest and inbox browser flows only
 npm run test:e2e       # flows + targets
 npm run test:leak      # style isolation (demo, hostile CSS, live tailwindcss.com)
 npm run screenshots    # light/dark screenshots -> screenshots/
 ```
+
+Set `HITMARK_SCREENSHOTS_DIR` to write fresh screenshots elsewhere without changing the tracked examples.
 
 - `tests/e2e.spec.mjs` covers the following:
   - script-tag mount and open shadow root;

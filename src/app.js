@@ -3,8 +3,8 @@ import { icon } from './icons.js';
 import { h, clamp, modKey, altKey, undoKeys, redoKeys, isUndoKey, isEditableEvent, prefersReducedMotion } from './dom.js';
 import { describe, resolve, shortLabel, isContainer, nearestMeaningful, visibleText, isMeaningful, overlapsIn, robustSelector, isHollowHit, insertionAt } from './inspect.js';
 import { assignNames, toMarkdown, toHTML, toJSON, slugFor, extFor, fmtSize, isMedia } from './format.js';
-import { putBatch, getBatch, deleteBatch, listHistory, putBlob, getBlob, deleteBlobs, loadUI, saveUI, pageKey, draftId, routeKey, migrateRoutes } from './store.js';
-import { getTargets, getTarget } from './targets/index.js';
+import { createStore, pageKey, draftId, routeKey } from './store.js';
+import { createTargets } from './targets/index.js';
 import { detectPageTheme } from './theme.js';
 import { measureObstacles, neighbourhood, choose, GAP } from './pinplace.js';
 import { norm, fieldAttr, directTexts, ownText, textNodeAt, offsetAt, wordAt, changedSegment, multiline, elementText, snippet, countVisible } from './textedit.js';
@@ -59,15 +59,17 @@ const cloneAnn = (a) => JSON.parse(JSON.stringify(a, (k, v) => (k.startsWith('_'
 const attIds = (a) => (a?.attachments || []).map((x) => x.id);
 // Round-level fields a Clear resets (and its undo puts back).
 const ROUND_META = ['copiedAt', 'copies', 'fixDismissed'];
-// sessionStorage: a note to open after a full-load navigation from the list.
-const OPEN_KEY = 'hitmark:v2:open';
+
 
 export class Hitmark {
-  constructor({ companion } = {}) {
+  constructor({ companion, projectKey, targets, guest } = {}) {
     this.companionUrl = companion;
-    this.ui = loadUI();
+    this.guest = guest;
+    this.store = createStore(projectKey, guest?.scope);
+    this.targets = createTargets(targets);
+    this.ui = this.store.loadUI();
     // No companion on this page (data-companion="off"): never start on a target that needs it.
-    if (!getTarget(this.ui.target) || (!companion && getTarget(this.ui.target).requires)) this.ui.target = 'chat';
+    if (!this.targets.get(this.ui.target) || (!companion && this.targets.get(this.ui.target).requires)) this.ui.target = 'chat';
     this.batch = newDraft();
     this.route = routeKey();
     this.history = [];
@@ -78,12 +80,16 @@ export class Hitmark {
     this.panel = null; // 'list' | 'menu' | null
     this.tab = 'batch';
     this.urls = new Map();
+    this.timers = new Set();
+    this.frames = new Set();
+    this.lifetime = new AbortController();
     this.raf = 0;
     this.lastTipAt = 0;
     this.undoStack = [];
     this.redoStack = [];
     this.orphans = new Set(); // blob ids no longer in the round; freed once no undo entry needs them
     this.build();
+    this.host.inert = true;
     this.bind();
     this.placeToolbar();
     this.ready = this.load();
@@ -91,28 +97,38 @@ export class Hitmark {
 
   async load() {
     try {
-      await migrateRoutes().catch((e) => console.warn('[hitmark] could not merge per-route rounds', e));
-      const saved = await getBatch(draftId());
-      this.history = await listHistory();
+      await this.store.migrateRoutes().catch((e) => console.warn('[hitmark] could not merge per-route rounds', e));
+      await this.store.waitForArchive(draftId());
+      const saved = await this.store.getBatch(draftId());
+      const history = await this.store.listHistory();
+      if (this.destroyed) return;
+      this.history = history;
       if (saved) this.batch = saved;
-      // Rounds survive reloads: the draft carries its number; with no draft, continue after History.
-      this.batch.round ||= 1 + this.history.reduce((m, b) => Math.max(m, b.round || 0), 0);
+      if (!saved || !this.batch.round) this.batch.round = 1 + history.reduce((m, b) => Math.max(m, b.round || 0), 0);
     } catch (e) {
       console.warn('[hitmark] IndexedDB unavailable; notes will not persist.', e);
+    }
+    if (this.destroyed) return;
+    this.loaded = true;
+    this.host.inert = false;
+    const recovered = this.store.pendingDraft(this.batch.id);
+    if (recovered && (recovered.round || 1) >= (this.batch.round || 1)) {
+      this.batch = recovered;
+      this.flush();
     }
     this.persist(false);
     this.applyEdits();
     this.schedule();
     // A reload is a likely "code changed" moment: compare every anchor with its fingerprint.
-    requestAnimationFrame(() => this.checkTargets());
+    this.frame(() => this.checkTargets());
     // A note picked from the list on another page of a multi-page site: open it after the load.
     let pending = null;
     try {
-      pending = sessionStorage.getItem(OPEN_KEY);
-      sessionStorage.removeItem(OPEN_KEY);
+      pending = sessionStorage.getItem(this.store.openKey);
+      sessionStorage.removeItem(this.store.openKey);
     } catch {}
     const ann = pending && this.batch.annotations.find((a) => a.id === pending);
-    if (ann && this.isHere(ann)) setTimeout(() => this.focusAnn(ann), 0);
+    if (ann && this.isHere(ann)) this.after(() => this.focusAnn(ann), 0);
   }
 
   // ================================================================ Routes
@@ -131,8 +147,10 @@ export class Hitmark {
       if (typeof orig !== 'function') continue;
       const wrapped = function (...args) {
         const r = orig.apply(this, args);
-        if (!self.navigating) self.historyUsed = true; // the app itself drives the History API
-        self.onRouteMaybe();
+        if (!self.destroyed) {
+          if (!self.navigating) self.historyUsed = true; // the app itself drives the History API
+          self.onRouteMaybe();
+        }
         return r;
       };
       history[m] = wrapped;
@@ -143,7 +161,7 @@ export class Hitmark {
   }
 
   onRouteMaybe() {
-    queueMicrotask(() => routeKey() !== this.route && this.routeChanged());
+    queueMicrotask(() => !this.destroyed && routeKey() !== this.route && this.routeChanged());
   }
 
   routeChanged() {
@@ -164,14 +182,11 @@ export class Hitmark {
     this.route = routeKey();
     this.settling = true;
     this.schedule();
-    const token = (this.routeToken = (this.routeToken || 0) + 1);
+    this.stopSettling?.();
     // Wait for the new view: DOM quiet for 120ms, or 1s at most.
     let quiet;
     const done = () => {
-      if (token !== this.routeToken) return;
-      mo.disconnect();
-      clearTimeout(quiet);
-      clearTimeout(cap);
+      this.stopSettling();
       this.settling = false;
       this.applyEdits();
       this.checkTargets();
@@ -182,10 +197,16 @@ export class Hitmark {
       const ann = id && this.batch.annotations.find((a) => a.id === id);
       if (ann && this.isHere(ann)) this.focusAnn(ann);
     };
-    const mo = new MutationObserver(() => (clearTimeout(quiet), (quiet = setTimeout(done, 120))));
+    const mo = new MutationObserver(() => (this.clearAfter(quiet), (quiet = this.after(done, 120))));
     mo.observe(document.body || document.documentElement, { subtree: true, childList: true, characterData: true });
-    quiet = setTimeout(done, 120);
-    const cap = setTimeout(done, 1000);
+    quiet = this.after(done, 120);
+    const cap = this.after(done, 1000);
+    this.stopSettling = () => {
+      mo.disconnect();
+      this.clearAfter(quiet);
+      this.clearAfter(cap);
+      this.stopSettling = null;
+    };
   }
 
   // Open a note from the list. Another route: History API apps get pushState + popstate (no reload);
@@ -206,7 +227,7 @@ export class Hitmark {
       return;
     }
     try {
-      sessionStorage.setItem(OPEN_KEY, ann.id);
+      sessionStorage.setItem(this.store.openKey, ann.id);
     } catch {}
     this.flush();
     location.assign(url);
@@ -237,16 +258,16 @@ export class Hitmark {
     this.ering = h('div', { class: 'ering' });
     this.chip = h('div', { class: 'chip' }, h('span', { class: 'sel' }), h('span', { class: 'dim' }));
     this.pins = h('div', { class: 'pins', role: 'list', 'aria-label': 'Annotation pins' });
-    this.fileInput = h('input', { type: 'file', multiple: true, hidden: true, tabindex: '-1' });
+    this.fileInput = h('input', { type: 'file', multiple: true, hidden: true, tabindex: '-1', accept: this.guest ? 'image/png,image/jpeg' : null });
 
     // ---- Note popover
     this.popNum = h('span', { class: 'num' });
     this.popTitle = h('b');
     this.popSub = h('span');
-    this.popNote = h('textarea', { class: 'note', rows: '3', placeholder: 'What should change? Paste or drop images, videos or files here.', spellcheck: 'true', 'aria-label': 'Note' });
+    this.popNote = h('textarea', { class: 'note', rows: '3', placeholder: this.guest ? 'What should change? You can attach a PNG or JPEG.' : 'What should change? Paste or drop images, videos or files here.', maxlength: this.guest ? 8000 : null, spellcheck: 'true', 'aria-label': 'Note' });
     this.popDrop = h('div', { class: 'drop' }, this.popNote);
     this.popThumbs = h('div', { class: 'thumbs', 'aria-label': 'Attachments' });
-    this.actAttach = h('button', { class: 'act', type: 'button', title: 'Attach images, videos or files (max 50 MB each)' }, icon('clip'), 'Attach');
+    this.actAttach = h('button', { class: 'act', type: 'button', title: this.guest ? 'Attach PNG or JPEG (up to 5 MiB)' : 'Attach images, videos or files (max 50 MB each)' }, icon('clip'), 'Attach');
     this.popDelete = h('button', { class: 'btn danger', type: 'button', title: `Delete note (undo: ${undoKeys})` }, icon('trash'), 'Delete');
     this.popRevert = h('button', { class: 'btn', type: 'button', title: `Put the original text back and drop this edit (undo: ${undoKeys})` }, icon('undo'), 'Revert');
     this.popDiff = h('div', { class: 'pdiff', 'aria-label': 'Text change' });
@@ -323,7 +344,7 @@ export class Hitmark {
     this.goLabel = h('span', { class: 'tname' });
     this.go = h('button', { class: 'go', type: 'button', 'data-tip': 'Copy', 'data-keys': `${modKey} ⇧ C` }, this.goIcon, this.goLabel);
     this.more = h('button', { class: 'more', type: 'button', 'aria-label': 'Choose copy target', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, icon('chevron'));
-    this.send = h('div', { class: 'send' }, this.go, this.more);
+    this.send = h('div', { class: 'send', 'data-guest': this.guest ? '' : null }, this.go, this.guest ? null : this.more);
     this.grip = h('button', { class: 'grip', type: 'button', 'aria-label': 'Move toolbar (drag, or arrow keys)', 'data-tip': 'Drag to move' }, icon('grip'));
     // Narrow screens (compact toolbar): the secondary controls move into this '⋯ More' menu.
     this.moreBadge = h('span', { class: 'badge' });
@@ -399,15 +420,15 @@ export class Hitmark {
 
   // Debounced: a quick check, then a confirming one after page background transitions (~300ms) settle.
   scheduleTheme() {
-    clearTimeout(this.themeT1);
-    clearTimeout(this.themeT2);
-    this.themeT1 = setTimeout(() => this.applyTheme(), 80);
-    this.themeT2 = setTimeout(() => this.applyTheme(), 420);
+    this.clearAfter(this.themeT1);
+    this.clearAfter(this.themeT2);
+    this.themeT1 = this.after(() => this.applyTheme(), 80);
+    this.themeT2 = this.after(() => this.applyTheme(), 420);
   }
 
   setThemePref(v) {
     this.ui.theme = v;
-    saveUI(this.ui);
+    this.store.saveUI(this.ui);
     this.applyTheme();
     this.renderThemeSwitch();
   }
@@ -449,9 +470,9 @@ export class Hitmark {
     on(window, 'scroll', () => this.schedule(), { capture: true, passive: true });
     // Resize / rotation: refit the toolbar (compact or full) at most once a frame, then once more after it settles.
     const refit = () => {
-      if (!this.fitRaf) this.fitRaf = requestAnimationFrame(() => ((this.fitRaf = 0), this.placeToolbar(), this.schedule()));
-      clearTimeout(this.fitT);
-      this.fitT = setTimeout(() => (this.placeToolbar(), this.schedule()), 150);
+      if (!this.fitRaf) this.fitRaf = this.frame(() => ((this.fitRaf = 0), this.placeToolbar(), this.schedule()));
+      this.clearAfter(this.fitT);
+      this.fitT = this.after(() => (this.placeToolbar(), this.schedule()), 150);
     };
     on(window, 'resize', refit);
     on(window, 'orientationchange', refit);
@@ -471,8 +492,8 @@ export class Hitmark {
       if (recs.some((m) => m.type !== 'attributes')) this.domVersion = (this.domVersion || 0) + 1;
       this.schedule();
       // DOM edits (HMR, re-render, live reload) may have changed an annotated target. Debounced.
-      clearTimeout(this.checkT);
-      this.checkT = setTimeout(() => this.checkTargets(), 250);
+      this.clearAfter(this.checkT);
+      this.checkT = this.after(() => this.checkTargets(), 250);
     });
     this.mo.observe(document.body || document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
     this.watchTheme(on);
@@ -488,7 +509,7 @@ export class Hitmark {
       else if (a === 'collapse') this.setCollapsed(true, b);
       else if (a === 'overflow') this.togglePanel('overflow');
     });
-    this.go.addEventListener('click', () => this.runTarget(getTarget(this.ui.target)));
+    this.go.addEventListener('click', () => this.primaryAction());
     this.more.addEventListener('click', () => this.togglePanel('menu'));
     this.dot.addEventListener('click', () => !this.dragMoved && this.setCollapsed(!this.ui.collapsed));
     this.toolbar.addEventListener('keydown', (e) => {
@@ -661,6 +682,7 @@ export class Hitmark {
   bindDrag(handle) {
     handle.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
+      this.endDrag?.();
       // Drag the visible shape (the circle when collapsed, the pill when open), not the layout box.
       const v = this.visRect();
       const start = { x: e.clientX, y: e.clientY, vx: v.x, vy: v.y };
@@ -689,17 +711,22 @@ export class Hitmark {
       };
       // Chrome can start a native drag of a page link/image under the toolbar, which cancels the pointer.
       const noDrag = (ev) => ev.preventDefault();
-      const up = (ev) => {
-        if (ev.pointerId !== e.pointerId) return;
+      this.endDrag = () => {
         removeEventListener('dragstart', noDrag, true);
         removeEventListener('pointermove', move, true);
         removeEventListener('pointerup', up, true);
         removeEventListener('pointercancel', up, true);
+        if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+        this.endDrag = null;
+      };
+      const up = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        this.endDrag();
         if (!this.dragMoved) return;
         this.toolbar.removeAttribute('data-dragging');
         const p = last || { x: start.vx, y: start.vy };
         this.setCorner((p.y + v.h / 2 < innerHeight / 2 ? 't' : 'b') + (p.x + v.w / 2 < innerWidth / 2 ? 'l' : 'r'));
-        setTimeout(() => (this.dragMoved = false), 0);
+        this.after(() => (this.dragMoved = false), 0);
       };
       // On window, not the handle: flipping sides re-parents the glyph, which drops pointer capture.
       addEventListener('dragstart', noDrag, true);
@@ -716,11 +743,11 @@ export class Hitmark {
 
   setCorner(corner) {
     this.ui.corner = corner;
-    saveUI(this.ui);
+    this.store.saveUI(this.ui);
     if (!prefersReducedMotion()) {
       this.toolbar.setAttribute('data-snapping', '');
-      clearTimeout(this.snapT);
-      this.snapT = setTimeout(() => this.toolbar.removeAttribute('data-snapping'), 320);
+      this.clearAfter(this.snapT);
+      this.snapT = this.after(() => this.toolbar.removeAttribute('data-snapping'), 320);
     }
     this.setSide(corner[1]);
     this.placeToolbar();
@@ -831,7 +858,7 @@ export class Hitmark {
   }
 
   showTip(b, immediate) {
-    clearTimeout(this.tipT);
+    this.clearAfter(this.tipT);
     const show = () => {
       this.tip.replaceChildren(b.dataset.tip, ...(b.dataset.keys ? [h('kbd', null, b.dataset.keys)] : []));
       const r = b.getBoundingClientRect();
@@ -843,10 +870,10 @@ export class Hitmark {
     };
     // After the first tooltip, neighbours open instantly.
     if (immediate || Date.now() - this.lastTipAt < 400) show();
-    else this.tipT = setTimeout(show, 450);
+    else this.tipT = this.after(show, 450);
   }
   hideTip() {
-    clearTimeout(this.tipT);
+    this.clearAfter(this.tipT);
     if (this.tip.hasAttribute('data-open')) this.lastTipAt = Date.now();
     this.tip.removeAttribute('data-open');
   }
@@ -1044,6 +1071,7 @@ export class Hitmark {
     if (this.ui.marksHidden) this.setMarksHidden(false); // a new note shows the annotations again
     // v: shape version. Notes without it were made by an older build (see backfill()).
     const ann = { id: uid(), v: NOTE_VERSION, kind, route: this.route, draft: true, note: '', created: Date.now(), attachments: [], targets: [] };
+    if (this.guest) ann.reviewViewport = { width: innerWidth, height: innerHeight };
     if (kind === 'point') {
       const el = this.elementAt(o.x, o.y);
       ann.point = { x: Math.round(o.x + scrollX), y: Math.round(o.y + scrollY), vx: Math.round(o.x), vy: Math.round(o.y) };
@@ -1067,6 +1095,7 @@ export class Hitmark {
     } else {
       ann.targets = o.elements.map((el) => describe(el, { style: true }));
       ann._els = o.elements;
+      if (this.guest) ann.reviewSelectors = o.elements.map(this.guest.selector);
     }
     return ann;
   }
@@ -1184,6 +1213,7 @@ export class Hitmark {
 
   // ================================================================ Keyboard
   onKey(e) {
+    if (!this.loaded || this.archiving || this.guest?.isDialogOpen()) return;
     if (e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') {
       e.preventDefault();
       e.stopPropagation();
@@ -1212,7 +1242,7 @@ export class Hitmark {
     }
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === 'KeyC') {
       stop();
-      this.runTarget(getTarget(this.ui.target));
+      this.primaryAction();
       return;
     }
     if (e.key === 'Escape') {
@@ -1220,20 +1250,21 @@ export class Hitmark {
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (this.guest && e.composedPath().includes(this.go) && ['Enter', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
     if (this.mode === 'text' && e.key === 'Enter' && this.editSelection()) return void stop();
     if ((this.mode === 'element' || this.mode === 'text') && this.navigatePick(e)) return;
     const path = e.composedPath();
     if (path.includes(this.menu) || path.includes(this.pop)) return;
     if (e.key === '.') return void (stop(), e.repeat || this.setPeek(true));
     const k = e.code;
-    if (k === 'KeyC' && e.shiftKey) (stop(), this.runTarget(getTarget(this.ui.target)));
+    if (k === 'KeyC' && e.shiftKey) (stop(), this.primaryAction());
     else if (e.shiftKey) return;
     else if (k === 'KeyC' || k === 'KeyP') (stop(), this.toggleMode('point'));
     else if (k === 'KeyS' || k === 'KeyV') (stop(), this.toggleMode('element'));
     else if (k === 'KeyT') (stop(), this.toggleMode('text'));
     else if (k === 'KeyL') (stop(), this.togglePanel('list'));
     else if (k === 'KeyH') (stop(), this.setMarksHidden(!this.ui.marksHidden));
-    else if (k === 'KeyE') (stop(), this.runTarget(getTarget('zip')));
+    else if (k === 'KeyE' && !this.guest) (stop(), this.runTarget(this.targets.get('zip')));
   }
 
   navigatePick(e) {
@@ -1287,7 +1318,7 @@ export class Hitmark {
   setCollapsed(c, from) {
     if (c === !!this.ui.collapsed) return;
     this.ui.collapsed = c;
-    saveUI(this.ui);
+    this.store.saveUI(this.ui);
     if (c) {
       this.closeActive(true, true);
       this.togglePanel(null);
@@ -1317,7 +1348,7 @@ export class Hitmark {
       if (this.shadow.activeElement) this.shadow.activeElement.blur();
     }
     this.ui.hidden = v;
-    saveUI(this.ui);
+    this.store.saveUI(this.ui);
     this.applyVisibility();
     this.placeToolbar();
     this.schedule();
@@ -1327,7 +1358,7 @@ export class Hitmark {
   setMarksHidden(v) {
     if (v === !!this.ui.marksHidden) return;
     this.ui.marksHidden = v;
-    saveUI(this.ui);
+    this.store.saveUI(this.ui);
     if (v && this.hoverArea) this.setHoverArea(null);
     this.applyVisibility();
     this.announce(v ? 'Annotations hidden' : 'Annotations shown');
@@ -1412,8 +1443,8 @@ export class Hitmark {
 
   persist(save = true) {
     if (save) {
-      clearTimeout(this.saveT);
-      this.saveT = setTimeout(() => this.flush(), 150);
+      this.clearAfter(this.saveT);
+      this.saveT = this.after(() => this.flush(), 150);
     }
     const n = this.batch.annotations.filter(isOpen).length;
     this.setCount(this.listBadge, n);
@@ -1430,10 +1461,10 @@ export class Hitmark {
   }
 
   flush() {
-    clearTimeout(this.saveT);
-    const b = this.batch;
-    const p = b.annotations.length ? putBatch(b) : deleteBatch(b.id);
-    this.lastSave = p.catch((e) => console.warn('[hitmark] save failed', e));
+    this.clearAfter(this.saveT);
+    this.saveT = 0;
+    if (!this.loaded || this.destroyed || this.archiving) return this.lastSave;
+    this.lastSave = this.store.saveDraft(this.batch).catch((e) => console.warn('[hitmark] save failed', e));
     return this.lastSave;
   }
 
@@ -1441,7 +1472,7 @@ export class Hitmark {
     if (this.active?.ann === ann) this.closeActive(false, true);
     const wasDraft = ann.draft;
     const ids = attIds(ann);
-    if (wasDraft) return void deleteBlobs(ids);
+    if (wasDraft) return void this.store.deleteBlobs(ids);
     const i = this.batch.annotations.indexOf(ann);
     if (i < 0) return;
     const entry = this.record(`Delete note ${i + 1}`, [this.stateOf(ann)]);
@@ -1573,7 +1604,7 @@ export class Hitmark {
     if (!final) for (const e of [...this.undoStack, ...this.redoStack]) for (const it of e.items) for (const id of attIds(it.state)) keep.add(id);
     const free = [...this.orphans].filter((id) => !keep.has(id));
     for (const id of free) this.orphans.delete(id);
-    if (free.length) deleteBlobs(free);
+    if (free.length) this.store.deleteBlobs(free);
   }
 
   // ================================================================ Rounds: fingerprints, resolve, complete
@@ -1606,7 +1637,7 @@ export class Hitmark {
   // Never clears anything: flags `changed` (sticky until the note is opened or resolved) and
   // `detached` (target gone; the note moves to the list's Detached section until it comes back).
   checkTargets() {
-    if (!this.batch || this.settling) return;
+    if (!this.batch || this.settling || this.archiving) return;
     let dirty = false;
     for (const a of this.batch.annotations) {
       if (a.resolved || !a.fp || a.fp.missing || !this.isHere(a)) continue;
@@ -1638,7 +1669,7 @@ export class Hitmark {
   }
 
   resolveAnn(ann, { silent, entry } = {}) {
-    if (!ann || ann.draft || ann.resolved) return;
+    if (this.archiving || !ann || ann.draft || ann.resolved) return;
     const i0 = this.batch.annotations.indexOf(ann);
     if (entry) entry.items.push(this.stateOf(ann));
     else entry = this.record(`Resolve note ${i0 + 1}`, [this.stateOf(ann)]);
@@ -1647,20 +1678,20 @@ export class Hitmark {
     const i = this.batch.annotations.indexOf(ann);
     const pin = this.pins.querySelector(`[data-id="${ann.id}"]`);
     const hadFocus = pin && this.shadow.activeElement === pin;
+    ann.resolved = Date.now();
+    delete ann.changed;
+    this.persist();
+    this.flush();
     this.schedule();
     const done = () => {
       delete ann._leaving;
-      if (!this.batch.annotations.includes(ann)) return; // undone mid-fade
-      ann.resolved = Date.now();
-      delete ann.changed;
-      this.persist();
-      this.flush();
+      if (!ann.resolved || !this.batch.annotations.includes(ann)) return;
       this.schedule();
       if (this.review?.current === ann.id) this.reviewNext();
-      if (hadFocus) requestAnimationFrame(() => (this.pins.querySelector('.pin:not([data-hidden])') || this.btn.list).focus({ preventScroll: true }));
+      if (hadFocus) this.frame(() => (this.pins.querySelector('.pin:not([data-hidden])') || this.btn.list).focus({ preventScroll: true }));
     };
     if (prefersReducedMotion()) done();
-    else setTimeout(done, 190);
+    else this.after(done, 190);
     this.announce(`Note ${i + 1} resolved`);
     if (!silent) this.showToast({ msg: `Resolved note ${i + 1}`, undo: () => this.undoEntry(entry) });
   }
@@ -1676,6 +1707,7 @@ export class Hitmark {
   }
 
   completeRound() {
+    if (this.archiving) return;
     const b = this.batch;
     if (!b.annotations.length) return this.showToast({ msg: 'Nothing in this round yet' });
     const open = b.annotations.filter(isOpen);
@@ -1693,27 +1725,39 @@ export class Hitmark {
 
   // Archive the round to History (re-copyable) and start the next one, with a short exit fade.
   async finishRound(carry) {
+    if (this.archiving) return;
     this.endReview();
-    this.fixSeen = this.fixHandled = false;
     this.closeActive(true, true);
     this.togglePanel(null);
+    this.setMode(null);
     this.flush();
     const b = this.snapshot();
     const n = b.round || 1;
     const at = Date.now();
     const open = b.annotations.filter(isOpen);
     const archived = { ...b, id: `r_${at}_${uid()}`, status: 'round', round: n, completedAt: at, copiedAt: b.copiedAt || null, copies: b.copies || [], carried: carry ? open.length : 0 };
-    this.root.setAttribute('data-leaving', '');
-    await new Promise((r) => setTimeout(r, prefersReducedMotion() ? 0 : 200));
-    await putBatch(archived);
-    this.history.unshift(archived);
     const next = newDraft(n + 1);
     if (carry)
       next.annotations = open.map((a) => {
         const c = { ...a };
         for (const k of ['copiedAt', 'changed', 'detached', 'resolved', 'fixed']) delete c[k];
+        c.fp = this.fingerprint(c);
         return c;
       });
+    this.archiving = true;
+    this.host.inert = true;
+    this.root.setAttribute('data-leaving', '');
+    const [saved] = await Promise.all([
+      this.store.archiveRound(archived, next).then(() => true, () => false),
+      this.wait(prefersReducedMotion() ? 0 : 200),
+    ]);
+    if (this.destroyed) return;
+    this.archiving = false;
+    this.host.inert = false;
+    this.root.removeAttribute('data-leaving');
+    if (!saved) return this.showToast({ msg: `Could not archive Round ${n}`, detail: 'Your draft is unchanged. Try again.', error: true });
+    this.history.unshift(archived);
+    this.fixSeen = this.fixHandled = false;
     // Carried text edits stay live on the page; archived ones put the original text back.
     const live = new Map(this.batch.annotations.map((a) => [a.id, a]));
     const carried = new Set(next.annotations.map((a) => a.id));
@@ -1724,10 +1768,7 @@ export class Hitmark {
     }
     this.batch = next;
     this.resetHistory(); // one undo history per round
-    for (const a of next.annotations) a.fp = this.fingerprint(a);
-    this.persist();
-    await this.flush();
-    this.root.removeAttribute('data-leaving');
+    this.persist(false);
     this.schedule();
     this.showToast({ msg: `Round ${n} archived · Round ${n + 1} started`, detail: carry && open.length ? `${plural(open.length, 'unresolved note')} carried over` : 'Find it under History', ok: true });
   }
@@ -1884,7 +1925,7 @@ export class Hitmark {
       this.openPop(next);
       this.reviewing = false;
     };
-    if (offscreen && smooth) setTimeout(openIt, 300);
+    if (offscreen && smooth) this.after(openIt, 300);
     else openIt();
   }
 
@@ -1969,7 +2010,12 @@ export class Hitmark {
     let added = 0;
     const problems = [];
     for (const f of files) {
+      if (this.destroyed) return;
       const name = f.name || 'file';
+      if (this.guest && (!['image/png', 'image/jpeg'].includes(f.type) || f.size > 5 * 1024 * 1024)) {
+        problems.push('Attach a PNG or JPEG up to 5 MiB.');
+        continue;
+      }
       if (f.size > MAX_FILE) {
         problems.push(`${name} is over 50 MB (${fmtSize(f.size)}) · not attached`);
         continue;
@@ -1979,7 +2025,12 @@ export class Hitmark {
         await f.slice(0, 1).arrayBuffer(); // folders and unreadable files fail here, not later in a copy
         await this.readDocument(att, f);
         await this.measure(att, f);
-        await putBlob(att.id, f);
+        if (this.destroyed) return;
+        await this.store.putBlob(att.id, f);
+        if (this.destroyed) {
+          await this.store.deleteBlobs([att.id]);
+          return;
+        }
       } catch (e) {
         problems.push(`Could not read ${name} · not attached${e?.message ? ` (${e.message})` : ''}`);
         continue;
@@ -2029,9 +2080,17 @@ export class Hitmark {
         const url = URL.createObjectURL(blob);
         v.src = url;
         await new Promise((r) => {
-          v.onloadedmetadata = r;
-          v.onerror = r;
-          setTimeout(r, 1500);
+          const signal = this.lifetime.signal;
+          const done = () => {
+            this.clearAfter(timeout);
+            signal.removeEventListener('abort', done);
+            v.onloadedmetadata = v.onerror = null;
+            r();
+          };
+          const timeout = this.after(done, 1500);
+          if (signal.aborted) return done();
+          v.onloadedmetadata = v.onerror = done;
+          signal.addEventListener('abort', done, { once: true });
         });
         if (v.videoWidth) {
           att.width = v.videoWidth;
@@ -2047,8 +2106,9 @@ export class Hitmark {
 
   async urlFor(att) {
     if (this.urls.has(att.id)) return this.urls.get(att.id);
-    const blob = await getBlob(att.id);
-    if (!blob) return null;
+    const blob = await this.store.getBlob(att.id);
+    if (!blob || this.destroyed) return null;
+    if (this.urls.has(att.id)) return this.urls.get(att.id);
     const u = URL.createObjectURL(blob);
     this.urls.set(att.id, u);
     return u;
@@ -2091,7 +2151,7 @@ export class Hitmark {
     this.popThumbs.replaceChildren(
       ...ann.attachments.map((att) =>
         this.thumb(att, {
-          onCopy: () => this.copyAttachment(att),
+          onCopy: this.guest ? null : () => this.copyAttachment(att),
           onRemove: () => {
             ann.attachments = ann.attachments.filter((a) => a !== att);
             this.releaseBlobs([att.id]);
@@ -2106,7 +2166,7 @@ export class Hitmark {
   }
 
   copyAttachment(att) {
-    const p = this.clipboardWrite({ 'image/png': toPNG(getBlob(att.id)) });
+    const p = this.clipboardWrite({ 'image/png': toPNG(this.store.getBlob(att.id)) });
     p.then(() => this.showToast({ msg: 'Copied image', ok: true })).catch((e) => this.showToast({ msg: `Could not copy image: ${e.message}`, error: true }));
   }
 
@@ -2114,6 +2174,7 @@ export class Hitmark {
   // The editable thing under a hovered element: an input/textarea, or the element's own text.
   editTarget(el) {
     if (!el || el === document.body || el.closest?.('hitmark-overlay')) return null;
+    if (this.guest && el.closest('input, textarea, select, [contenteditable], [role="textbox"]')) return null;
     if (fieldAttr(el)) return el;
     return ownText(el) ? el : null;
   }
@@ -2292,8 +2353,8 @@ export class Hitmark {
     e.preventDefault();
     e.stopImmediatePropagation();
     this.swallow = true;
-    clearTimeout(this.swallowT);
-    this.swallowT = setTimeout(() => (this.swallow = false), 800);
+    this.clearAfter(this.swallowT);
+    this.swallowT = this.after(() => (this.swallow = false), 800);
     this.commitEdit();
   }
 
@@ -2387,6 +2448,10 @@ export class Hitmark {
           ...ed.source,
         },
       };
+      if (this.guest) {
+        ann.reviewViewport = { width: innerWidth, height: innerHeight };
+        ann.reviewSelectors = [this.guest.selector(ed.el)];
+      }
       if (this.ui.marksHidden) this.setMarksHidden(false);
       this.batch.annotations.push(ann);
     }
@@ -2693,6 +2758,7 @@ export class Hitmark {
 
   // ================================================================ Panels: list + menu
   togglePanel(name) {
+    if (this.guest && name === 'menu') return;
     const next = name && this.panel === name ? null : name;
     if (this.panel === next) return;
     // Return focus to the trigger so a hidden panel never keeps (and swallows) keyboard focus.
@@ -2723,7 +2789,7 @@ export class Hitmark {
       this.menu.setAttribute('data-open', '');
       this.placeNear(this.menu, this.send);
       this.menuList.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
-      this.checkCompanion().then(() => this.panel === 'menu' && this.renderMenu(true));
+      this.checkCompanion().then(() => !this.destroyed && this.panel === 'menu' && this.renderMenu(true));
     } else if (next === 'overflow') {
       this.renderOverflow();
       this.btn.overflow.setAttribute('aria-expanded', 'true');
@@ -2760,14 +2826,14 @@ export class Hitmark {
         h(
           'div',
           { class: 'empty' },
-          h('b', null, 'Point, describe, copy'),
-          'Notes collect here. Copying keeps them on the page until you resolve them or complete the round.',
+          h('b', null, this.guest ? 'Point, describe, share' : 'Point, describe, copy'),
+          this.guest ? 'Notes stay here until you choose to share them.' : 'Notes collect here. Copying keeps them on the page until you resolve them or complete the round.',
           h(
             'div',
             { class: 'steps' },
             h('div', { class: 'row' }, h('span', { class: 'n' }, '1'), 'Point at a spot or drag an area', h('kbd', null, 'C')),
-            h('div', { class: 'row' }, h('span', { class: 'n' }, '2'), 'Describe it, paste or drop files', h('kbd', null, `${modKey}V`)),
-            h('div', { class: 'row' }, h('span', { class: 'n' }, '3'), 'Copy the round for chat', h('kbd', null, `${modKey}⇧C`)),
+            h('div', { class: 'row' }, h('span', { class: 'n' }, '2'), this.guest ? 'Describe it, optionally attach an image' : 'Describe it, paste or drop files', h('kbd', null, `${modKey}V`)),
+            h('div', { class: 'row' }, h('span', { class: 'n' }, '3'), this.guest ? 'Preview and share feedback' : 'Copy the round for chat', h('kbd', null, `${modKey}⇧C`)),
           ),
         ),
       );
@@ -2850,24 +2916,31 @@ export class Hitmark {
       this.lBody.replaceChildren(h('div', { class: 'empty' }, h('b', null, 'No completed rounds yet'), 'Complete round archives the round here so you can copy it again later.'));
       return;
     }
-    const target = getTarget(this.ui.target);
+    const target = this.targets.get(this.ui.target);
     this.lBody.replaceChildren(
       ...this.history.map((hb) => {
         const copies = hb.copies || [];
         const last = copies[copies.length - 1];
-        const again = h('button', { class: 'btn', type: 'button', title: `Run “${target.label}” on this batch` }, icon('resend'), 'Copy');
+        const again = h('button', { class: 'btn', type: 'button', title: this.guest ? 'Preview this round' : `Run “${target.label}” on this batch` }, icon('resend'), this.guest ? 'Share feedback' : 'Copy');
         again.addEventListener('click', (e) => {
           e.stopPropagation();
-          this.runTarget(getTarget(this.ui.target), hb);
+          this.primaryAction(hb);
         });
         const del = h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Delete from history' }, icon('trash'));
         del.addEventListener('click', async (e) => {
           e.stopPropagation();
-          this.history = this.history.filter((x) => x !== hb);
-          await deleteBatch(hb.id);
+          del.disabled = true;
+          try {
+            await this.store.deleteBatch(hb.id);
+          } catch (error) {
+            del.disabled = false;
+            if (!this.destroyed) this.showToast({ msg: 'Could not delete the round from History', detail: error?.message || 'Try again.', error: true });
+            return;
+          }
+          this.history = this.history.filter(({ id }) => id !== hb.id);
           // Carried-over notes share blobs with the round they came from.
           this.releaseBlobs(blobIds(hb));
-          this.renderList();
+          if (!this.destroyed) this.renderList();
         });
         return h(
           'div',
@@ -2901,7 +2974,7 @@ export class Hitmark {
     const smooth = !prefersReducedMotion();
     if (el) el.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
     else if (pageY != null && (!g || g.y < 0 || g.y > innerHeight)) scrollTo({ top: pageY - innerHeight / 3, behavior: smooth ? 'smooth' : 'auto' });
-    setTimeout(() => this.openPop(ann), smooth ? 300 : 0);
+    this.after(() => this.openPop(ann), smooth ? 300 : 0);
   }
 
   async checkCompanion() {
@@ -2909,21 +2982,27 @@ export class Hitmark {
     if (!this.companionUrl) return (this.companion = { ok: false, disabled: true, at: Date.now() });
     if (this.companion && Date.now() - this.companion.at < 5000) return this.companion;
     let info = { ok: false, at: Date.now() };
+    const lifetime = this.lifetime.signal;
+    if (lifetime.aborted) return info;
+    const ac = new AbortController();
+    const abort = () => ac.abort();
+    lifetime.addEventListener('abort', abort, { once: true });
+    const t = this.after(abort, 1500);
     try {
-      const ac = new AbortController();
-      const t = setTimeout(() => ac.abort(), 1500);
       const r = await fetch(`${this.companionUrl}/api/health`, { signal: ac.signal });
-      clearTimeout(t);
       info = { ...(await r.json()), ok: r.ok, at: Date.now() };
     } catch {
       /* offline */
+    } finally {
+      this.clearAfter(t);
+      lifetime.removeEventListener('abort', abort);
     }
     return (this.companion = info);
   }
 
   renderMenu(checked) {
     const comp = this.companion;
-    const items = getTargets().map((t) => {
+    const items = this.targets.list().map((t) => {
       let note = t.description;
       let disabled = false;
       if (checked && t.requires) {
@@ -2942,7 +3021,7 @@ export class Hitmark {
       b.addEventListener('click', () => {
         if (t.finishes) {
           this.ui.target = t.id;
-          saveUI(this.ui);
+          this.store.saveUI(this.ui);
           this.renderGo();
         }
         this.togglePanel(null);
@@ -2960,7 +3039,7 @@ export class Hitmark {
     );
     scope.addEventListener('click', () => {
       this.ui.routeOnly = !this.ui.routeOnly;
-      saveUI(this.ui);
+      this.store.saveUI(this.ui);
       this.renderMenu(checked);
       this.menuList.querySelector('[data-scope="route"]')?.focus({ preventScroll: true });
     });
@@ -2976,19 +3055,30 @@ export class Hitmark {
     const hidden = !!this.ui.marksHidden;
     const item = (attrs, ic, t, d, ck) =>
       h('button', { class: 'mi', type: 'button', role: 'menuitem', ...attrs }, icon(ic), h('span', { class: 'tx' }, h('span', { class: 't' }, t), h('span', { class: 'd' }, d)), h('span', { class: 'ck' }, ck ? icon('check') : null));
-    const go = getTarget(this.ui.target) || getTarget('chat');
+    const go = this.targets.get(this.ui.target) || this.targets.get('chat');
     const items = [
       [item({ 'data-more': 'list' }, 'list', 'Notes & history', n ? `${n} open in ${this.toolbar.dataset.round || 'this round'} · L` : `${this.toolbar.dataset.round || 'Round 1'} · L`), () => this.togglePanel('list')],
       [item({ 'data-more': 'eye', role: 'menuitemcheckbox', 'aria-checked': String(hidden) }, hidden ? 'eyeOff' : 'eye', 'Hide annotations', hidden ? 'Pins and areas are hidden · H' : 'Pins and areas stay on the page · H', hidden), () => (this.setMarksHidden(!hidden), this.togglePanel(null))],
       [item({ 'data-more': 'clear', disabled: !this.batch.annotations.length }, 'trash', 'Clear batch', this.batch.annotations.length ? 'Remove every note in this round' : 'No notes in this round'), () => (this.togglePanel(null), this.clearBatch())],
-      [item({ 'data-more': 'targets' }, 'chevron', 'Copy with…', `Now: ${go.label} · targets and Export .zip`), () => this.togglePanel('menu')],
+      this.guest
+        ? [item({ 'data-more': 'share' }, 'file', 'Share feedback', 'Preview before downloading or sending'), () => this.primaryAction()]
+        : [item({ 'data-more': 'targets' }, 'chevron', 'Copy with…', `Now: ${go.label} · targets and Export .zip`), () => this.togglePanel('menu')],
     ];
     for (const [b, fn] of items) b.addEventListener('click', fn);
     this.omenuList.replaceChildren(...items.slice(0, 3).map((x) => x[0]), h('div', { class: 'menu-sep', role: 'separator' }), items[3][0]);
   }
 
   renderGo() {
-    const t = getTarget(this.ui.target) || getTarget('chat');
+    if (this.guest) {
+      this.goLabel.textContent = 'Share feedback';
+      this.go.setAttribute('aria-label', 'Share feedback');
+      this.go.setAttribute('aria-haspopup', 'dialog');
+      this.go.dataset.tip = 'Share feedback';
+      this.goIcon.firstChild.replaceWith(icon('file'));
+      this.placeToolbar();
+      return;
+    }
+    const t = this.targets.get(this.ui.target) || this.targets.get('chat');
     this.goLabel.textContent = t.label;
     this.go.setAttribute('aria-label', `${t.label} (${modKey} Shift C)`);
     this.go.dataset.tip = t.description;
@@ -3061,17 +3151,18 @@ export class Hitmark {
     const ctx = {
       batch,
       names,
+      signal: this.lifetime.signal,
       slug: slugFor(batch),
       stamp: stamp(),
       markdown: (o) => toMarkdown(batch, o),
       html: (o) => toHTML(batch, o),
       json: (o) => toJSON(batch, o),
       files: () =>
-        (filesP ||= Promise.all(atts.map(async (att) => ({ name: names.get(att.id), type: att.type, att, blob: await getBlob(att.id) }))).then((fs) => fs.filter((f) => f.blob))),
-      getBlob: (att) => getBlob(att.id),
+        (filesP ||= Promise.all(atts.map(async (att) => ({ name: names.get(att.id), type: att.type, att, blob: await this.store.getBlob(att.id) }))).then((fs) => fs.filter((f) => f.blob))),
+      getBlob: (att) => this.store.getBlob(att.id),
       clipboard: { write: (map) => this.clipboardWrite(map) },
       companion: { url: this.companionUrl, check: () => this.checkCompanion(), save: (o) => this.companionSave(batch, ctx, o) },
-      download,
+      download: (blob, name) => { if (!this.destroyed) download(blob, name); },
     };
     return ctx;
   }
@@ -3114,7 +3205,7 @@ export class Hitmark {
     for (const f of files) fd.append('file', f.blob, f.name);
     let res;
     try {
-      res = await fetch(`${this.companionUrl}/api/save`, { method: 'POST', body: fd });
+      res = await fetch(`${this.companionUrl}/api/save`, { method: 'POST', body: fd, signal: this.lifetime.signal });
     } catch {
       throw new Error(`Companion not running at ${this.companionUrl}. Start it with: npm run serve`);
     }
@@ -3123,8 +3214,17 @@ export class Hitmark {
     return j;
   }
 
+  primaryAction(batch = this.batch) {
+    if (!this.guest) return this.runTarget(this.targets.get(this.ui.target), batch);
+    if (!this.loaded || this.destroyed) return;
+    this.closeActive(true, true);
+    this.togglePanel(null);
+    this.setMode(null);
+    this.guest.share(batch);
+  }
+
   async runTarget(target, batch = this.batch, opts = {}) {
-    if (!target || this.busy) return;
+    if (this.guest || !target || this.busy || !this.loaded || this.destroyed || this.archiving) return;
     if (target.requires && !this.companionUrl) {
       this.showToast({ msg: `${target.label} is unavailable here`, detail: 'It needs the local companion. Use Copy for chat or Export .zip.', error: true });
       return;
@@ -3184,12 +3284,13 @@ export class Hitmark {
     try {
       res = await target.run(this.makeContext(payload));
     } catch (e) {
-      this.showToast({ msg: `${target.label} failed`, detail: e.message || String(e), error: true });
+      if (!this.destroyed) this.showToast({ msg: `${target.label} failed`, detail: e.message || String(e), error: true });
       return;
     } finally {
       this.busy = false;
       this.send.removeAttribute('data-busy');
     }
+    if (this.destroyed) return;
     const entry = { target: target.id, label: target.label, at: Date.now(), detail: res?.detail || '', scope: payload.scope, n: payload.annotations.length };
     let msg = res?.message || 'Done';
     if (target.finishes) {
@@ -3209,14 +3310,15 @@ export class Hitmark {
         await this.flush();
         this.schedule();
       } else {
-        await putBatch(batch);
+        await this.store.putBatch(batch);
         msg = `Copied · Round ${batch.round || '?'} (History)`;
       }
       if (this.panel === 'list') this.renderList();
     }
+    if (this.destroyed) return;
     this.goIcon.setAttribute('data-done', '');
-    clearTimeout(this.goT);
-    this.goT = setTimeout(() => this.goIcon.removeAttribute('data-done'), 1600);
+    this.clearAfter(this.goT);
+    this.goT = this.after(() => this.goIcon.removeAttribute('data-done'), 1600);
     this.lastResult = { target: target.id, ...res };
     // Plain "Copied · Round N"; the target's own summary (files saved, image hint...) goes underneath.
     const detail = target.finishes ? [res?.message, res?.detail].filter(Boolean).join(' · ') : res?.detail;
@@ -3226,7 +3328,7 @@ export class Hitmark {
 
   // ================================================================ Layout loop
   schedule() {
-    if (!this.raf) this.raf = requestAnimationFrame(() => ((this.raf = 0), this.layout()));
+    if (!this.raf) this.raf = this.frame(() => ((this.raf = 0), this.layout()));
   }
 
   layout() {
@@ -3302,7 +3404,7 @@ export class Hitmark {
     // to another area somewhere else on the page.
     const want = new Map();
     for (const a of this.batch.annotations.concat(this.active?.ann.draft ? [this.active.ann] : [])) {
-      if (a.resolved || a.detached || a.kind !== 'area' || this.settling || !this.isHere(a)) continue;
+      if ((a.resolved && !a._leaving) || a.detached || a.kind !== 'area' || this.settling || !this.isHere(a)) continue;
       const g = this.geom(a);
       if (g) want.set(a.id, [a, g]);
     }
@@ -3436,7 +3538,7 @@ export class Hitmark {
 
   // ================================================================ Toast
   showToast({ msg, detail, ok, error, undo, undoLabel, action, actions, onExpire }) {
-    clearTimeout(this.toastT);
+    this.clearAfter(this.toastT);
     this.hideTip();
     if (this.pendingExpire) this.pendingExpire();
     this.pendingExpire = onExpire || null;
@@ -3475,10 +3577,10 @@ export class Hitmark {
     }
     this.setXY(this.toast, clamp(tx, 8, innerWidth - tw - 8), y2);
     this.toast.style.setProperty('--origin', corner[0] === 'b' ? 'bottom center' : 'top center');
-    this.toastT = setTimeout(() => this.hideToast(), undo || action || actions ? 6000 : error ? 6000 : 2600);
+    this.toastT = this.after(() => this.hideToast(), undo || action || actions ? 6000 : error ? 6000 : 2600);
   }
   hideToast() {
-    clearTimeout(this.toastT);
+    this.clearAfter(this.toastT);
     this.toast.removeAttribute('data-open');
     if (this.pendingExpire) {
       const f = this.pendingExpire;
@@ -3489,18 +3591,67 @@ export class Hitmark {
 
   announce(msg) {
     this.live.textContent = '';
-    setTimeout(() => (this.live.textContent = msg), 30);
+    this.after(() => (this.live.textContent = msg), 30);
+  }
+
+  after(fn, ms) {
+    if (this.destroyed) return 0;
+    const id = setTimeout(() => {
+      this.timers.delete(id);
+      fn();
+    }, ms);
+    this.timers.add(id);
+    return id;
+  }
+
+  clearAfter(id) {
+    clearTimeout(id);
+    this.timers.delete(id);
+  }
+
+  frame(fn) {
+    if (this.destroyed) return 0;
+    const id = requestAnimationFrame(() => {
+      this.frames.delete(id);
+      fn();
+    });
+    this.frames.add(id);
+    return id;
+  }
+
+  wait(ms) {
+    const { signal } = this.lifetime;
+    if (signal.aborted) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const abort = () => resolve(false);
+      this.after(() => {
+        signal.removeEventListener('abort', abort);
+        resolve(true);
+      }, ms);
+      signal.addEventListener('abort', abort, { once: true });
+    });
   }
 
   destroy() {
-    this.flush();
+    if (this.destroyed) return;
+    if (this.active) this.closeActive(true, true);
+    else if (this.saveT) this.flush();
+    this.destroyed = true;
+    this.lifetime.abort();
+    this.endDrag?.();
+    this.stopSettling?.();
+    if (this.editing) this.endEditDom(this.editing, false);
+    for (const ann of this.batch.annotations) this.unapplyEdit(ann);
+    this.gcBlobs(true);
     (this.offs || []).forEach((f) => f());
     this.mo.disconnect();
     this.themeMo?.disconnect();
-    clearTimeout(this.themeT1);
-    clearTimeout(this.themeT2);
-    cancelAnimationFrame(this.raf);
+    for (const id of this.timers) clearTimeout(id);
+    this.timers.clear();
+    for (const id of this.frames) cancelAnimationFrame(id);
+    this.frames.clear();
     for (const u of this.urls.values()) URL.revokeObjectURL(u);
+    this.urls.clear();
     this.host.remove();
   }
 }

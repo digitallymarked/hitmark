@@ -1,13 +1,29 @@
 {
   "name": "hitmark",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "Point at UI, describe it, attach images, copy one batch for an LLM. Drop-in overlay + optional local companion.",
   "type": "module",
   "private": true,
   "license": "MIT",
-  "main": "dist/hitmark.js",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./review": {
+      "types": "./src/review.d.ts",
+      "default": "./src/review.js"
+    },
+    "./dist/hitmark.js": "./dist/hitmark.js",
+    "./dist/hitmark.min.js": "./dist/hitmark.min.js"
+  },
+  "sideEffects": ["./dist/hitmark.js", "./dist/hitmark.min.js", "./src/legacy.js"],
+  "files": ["src/", "dist/hitmark.js", "dist/hitmark.min.js", "bin/", "demo/", "assets/brand/", "docs/guest-review.md"],
   "bin": {
-    "hitmark": "bin/hitmark.mjs"
+    "hitmark": "bin/hitmark.mjs",
+    "hitmark-review": "bin/review.mjs"
   },
   "engines": {
     "node": ">=18"
@@ -16,7 +32,8 @@
     "build": "node scripts/build.mjs",
     "dev": "node scripts/build.mjs --watch",
     "serve": "node bin/hitmark.mjs serve",
-    "test": "node scripts/build.mjs && playwright test",
+    "review": "node bin/review.mjs demo",
+    "test": "node --test tests/*.test.mjs && node scripts/build.mjs && playwright test",
     "test:e2e": "node scripts/build.mjs && playwright test tests/e2e.spec.mjs",
     "test:leak": "node scripts/build.mjs && playwright test tests/leak.spec.mjs",
     "screenshots": "node scripts/build.mjs && playwright test tests/screenshots.spec.mjs",

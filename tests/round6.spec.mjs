@@ -4,10 +4,11 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ui, ready, writeNote, save, clipboard, toastText, waitThumbs } from './helpers.mjs';
 
 const ORIGIN = 'http://127.0.0.1:4997';
-const FILES = '/Users/markmarkov/.hermes/cache/scratch/dial-notes-testfiles';
+const FILES = fileURLToPath(new URL('./fixtures/attachments/', import.meta.url));
 const log = (...a) => console.log('   ', ...a);
 const anns = (page) => page.evaluate(() => window.__hitmark.batch().annotations);
 const md = (page) => page.evaluate(() => window.__hitmark.getMarkdown());
@@ -60,7 +61,7 @@ test('any file type attaches: PDF and Markdown as file cards (reference), inline
     const cards = ui(page, '.pop .thumbs .thumb[data-file]');
     await expect(cards).toHaveCount(2);
     await expect(cards.nth(0)).toContainText('billing-brief.pdf');
-    await expect(cards.nth(0)).toContainText('PDF · 100 KB');
+    await expect(cards.nth(0)).toContainText('PDF · 880 B');
     await expect(cards.nth(1)).toContainText('billing-copy-spec.md');
     await expect(cards.nth(1)).toContainText('MD · 614 B');
     await expect(cards.nth(0).locator(':scope > .ic svg')).toHaveCount(1);
@@ -80,7 +81,7 @@ test('any file type attaches: PDF and Markdown as file cards (reference), inline
 
   const m = await md(page);
   log(m.split('## 1.')[1]);
-  expect(m).toMatch(/`attachments\/01-a\.pdf` \(billing-brief\.pdf, application\/pdf, 100 KB, 2 pages, dropped\)/);
+  expect(m).toMatch(/`attachments\/01-a\.pdf` \(billing-brief\.pdf, application\/pdf, 880 B, 2 pages, dropped\)/);
   expect(m).toMatch(/`attachments\/01-b\.md` \(billing-copy-spec\.md, text\/markdown, 614 B, dropped\)/);
   expect(m).toContain('```md\n# Billing page: copy spec (test file)');
   expect(m).toContain('- [ ] Icons for the feature list (green check, 16px)\n```');
@@ -93,7 +94,7 @@ test('any file type attaches: PDF and Markdown as file cards (reference), inline
     const dir = /Saved batch: `(.+)\/notes\.md`/.exec(text)[1];
     expect(readdirSync(join(dir, 'attachments')).sort()).toEqual(['01-a.pdf', '01-b.md', '01-c.mp4']);
     expect(readFileSync(join(dir, 'attachments', '01-b.md'), 'utf8')).toBe(readFileSync(join(FILES, 'billing-copy-spec.md'), 'utf8'));
-    expect(text).toContain(`\`${dir}/attachments/01-a.pdf\` (billing-brief.pdf, application/pdf, 100 KB, 2 pages, dropped)`);
+    expect(text).toContain(`\`${dir}/attachments/01-a.pdf\` (billing-brief.pdf, application/pdf, 880 B, 2 pages, dropped)`);
   });
   expect(errors).toEqual([]);
   await context.close();

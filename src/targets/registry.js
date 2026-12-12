@@ -15,13 +15,24 @@
 // the click's user activation; ClipboardItem accepts promises so the data can resolve later.
 // See README "Writing a target" and src/app.js makeContext() for everything ctx offers.
 
-const targets = new Map();
-
-export function registerTarget(t) {
+function normalize(t) {
   if (!t || !t.id || typeof t.run !== 'function') throw new Error('hitmark: a target needs an id and a run(ctx) function');
-  targets.set(t.id, { finishes: true, requires: null, icon: 'copy', description: '', ...t });
-  return () => targets.delete(t.id);
+  return { finishes: true, requires: null, icon: 'copy', description: '', ...t };
 }
 
-export const getTargets = () => [...targets.values()];
-export const getTarget = (id) => targets.get(id);
+export function createRegistry(builtins, custom = []) {
+  const defaults = new Map(builtins.map((t) => [t.id, normalize(t)]));
+  const targets = new Map();
+  const register = (t) => {
+    const target = normalize(t);
+    const { id } = target;
+    targets.set(id, target);
+    return () => targets.get(id) === target && targets.delete(id);
+  };
+  custom.forEach(register);
+  return {
+    register,
+    get: (id) => targets.get(id) || defaults.get(id),
+    list: () => [...new Map([...defaults, ...targets]).values()],
+  };
+}

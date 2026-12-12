@@ -6,7 +6,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { ui, ready } from './helpers.mjs';
 
 const DIST = new URL('../dist/hitmark.js', import.meta.url).pathname;
-const SHOTS = new URL('../screenshots/', import.meta.url).pathname;
+const SHOTS = process.env.HITMARK_SCREENSHOTS_DIR ? `${process.env.HITMARK_SCREENSHOTS_DIR}/` : new URL('../screenshots/', import.meta.url).pathname;
 mkdirSync(SHOTS, { recursive: true });
 const log = (...a) => console.log('   ', ...a);
 

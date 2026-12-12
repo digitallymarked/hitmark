@@ -433,17 +433,18 @@ test('bookmarklet injection into another localhost origin (CORS to companion)', 
   const html = (await readFile(new URL('./fixtures/demo/index.html', import.meta.url), 'utf8')).replace(/<script src="\/hitmark\.js"[^>]*><\/script>/, '');
   expect(html).not.toContain('hitmark.js');
   const app = http.createServer((req, res) => res.writeHead(200, { 'Content-Type': 'text/html' }).end(html));
-  await new Promise((r) => app.listen(4996, '127.0.0.1', r));
+  await new Promise((r) => app.listen(0, '127.0.0.1', r));
   try {
+    const origin = `http://127.0.0.1:${app.address().port}`;
     const index = await (await request.get('/')).text();
     const href = index.match(/<a class="bm" href="([^"]+)"/)[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&');
     expect(href.startsWith('javascript:')).toBe(true);
     log('bookmarklet:', href);
 
     const context = await browser.newContext();
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4996' });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     const page = await context.newPage();
-    await page.goto('http://127.0.0.1:4996/');
+    await page.goto(`${origin}/`);
     expect(await page.evaluate(() => !!window.__hitmark)).toBe(false);
     await page.evaluate(href.slice('javascript:'.length)); // same code a bookmark click runs
     await ready(page);

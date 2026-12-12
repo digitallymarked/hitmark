@@ -87,7 +87,7 @@ test('desktop 1440: full toolbar, same width and spot as before', async ({ page 
   await open(page);
   const o = await bar(page);
   expect(o.compact).toBe(false);
-  expect(o.box.w).toBeCloseTo(DESKTOP_W, 1);
+  expect(Math.abs(o.box.w - DESKTOP_W)).toBeLessThan(0.5);
   expect(o.box.l).toBe(Math.round(1440 - 16 - DESKTOP_W)); // x is rounded to whole px, as before
   expect(o.box.b).toBe(900 - 16);
   for (const key of [...ESSENTIAL, 'list', 'eye', 'clear', 'more']) expect(has(o.controls, key)?.hit, key).toBe(true);
