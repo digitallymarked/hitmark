@@ -3,3 +3,10 @@ test-results/
 playwright-report/
 .DS_Store
 *.tmp.mjs
+/artifacts/*.tgz
+/packages/hitmark/artifacts/*.tgz
+
+# apps/web (Astro)
+/apps/web/dist/
+/apps/web/.astro/
+.vercel
