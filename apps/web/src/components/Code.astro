@@ -1,0 +1,11 @@
+---
+interface Props { code: string; label?: string; lang?: string; wrap?: boolean }
+const { code, label, lang = 'text', wrap = false } = Astro.props;
+---
+<div class="code" data-lang={lang}>
+  <div class="code-head">
+    <span class="code-label">{label ?? lang}</span>
+    <button type="button" class="btn btn-sm copy" data-copy aria-label={label ? `Copy ${label}` : 'Copy code'}>Copy</button>
+  </div>
+  <pre tabindex="0" class={wrap ? 'wrap-lines' : undefined}><code>{code.trim()}</code></pre>
+</div>

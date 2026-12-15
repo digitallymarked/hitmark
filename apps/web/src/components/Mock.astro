@@ -1,0 +1,36 @@
+---
+// A fake product to annotate. Grayscale on purpose: red belongs to annotations.
+---
+<div class="mock" id="mock" aria-label="Demo app: Northwind plans" role="region">
+  <div class="mock-bar">
+    <span class="mock-logo"><span aria-hidden="true"></span>Northwind</span>
+    <ul class="mock-tabs" aria-label="Demo app navigation">
+      <li>Overview</li>
+      <li aria-current="page">Plans</li>
+      <li>Settings</li>
+    </ul>
+  </div>
+  <div class="mock-body">
+    <article class="mock-card" id="plan">
+      <div class="mock-card-head">
+        <h3 data-change data-after="Team plan (billed yearly)">Team plan</h3>
+        <span class="mock-badge">Current</span>
+      </div>
+      <p class="mock-price"><strong data-change data-after="$29">$24</strong><span>per seat / month</span></p>
+      <ul class="mock-list">
+        <li>Unlimited projects</li>
+        <li data-change data-after="25 seats included">10 seats included</li>
+        <li>Preview deployments</li>
+      </ul>
+      <div class="mock-actions">
+        <button type="button" class="btn btn-primary btn-sm" data-testid="upgrade" data-change data-after="Upgrade to Business">Upgrade</button>
+        <button type="button" class="btn btn-sm">Compare plans</button>
+      </div>
+    </article>
+    <div class="mock-stats" id="usage">
+      <div class="mock-stat"><strong>4,812</strong><span>Builds</span></div>
+      <div class="mock-stat"><strong>182 GB</strong><span>Bandwidth</span></div>
+      <div class="mock-stat"><strong>7</strong><span>Seats used</span></div>
+    </div>
+  </div>
+</div>

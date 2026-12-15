@@ -1,0 +1,403 @@
+---
+import Base from '../layouts/Base.astro';
+import Code from '../components/Code.astro';
+import Shot from '../components/Shot.astro';
+import Mock from '../components/Mock.astro';
+
+const title = 'hitmark: point at your UI, hand the round to your agent';
+const description = 'Hit your mark. Point at your running UI, annotate it, and hand the round to your coding agent. A drop-in overlay with zero runtime dependencies.';
+
+const build = `cd path/to/hitmark    # your checkout of the repository
+npm ci
+npm run pack:sdk       # builds packages/hitmark, packs artifacts/hitmark-0.4.0.tgz`;
+
+const install = `# from your app's root
+npm install -D path/to/hitmark/artifacts/hitmark-0.4.0.tgz
+
+# or, while hacking on hitmark itself, link the folder
+npm install -D --no-install-links path/to/hitmark/packages/hitmark`;
+
+const vite = `if (import.meta.env.DEV || import.meta.env.VITE_HITMARK_PREVIEW === '1') {
+  let disposed = false;
+  let hitmark;
+
+  void import('hitmark').then(({ mountHitmark }) => {
+    if (!disposed) hitmark = mountHitmark({ projectKey: 'my-app' });
+  }).catch(console.error);
+
+  import.meta.hot?.dispose(() => {
+    disposed = true;
+    hitmark?.destroy();
+  });
+}`;
+
+const next = `'use client';
+
+import { useEffect } from 'react';
+import type { HitmarkHandle } from 'hitmark';
+
+export function DevHitmark() {
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'development' || process.env.NEXT_PUBLIC_HITMARK_PREVIEW === '1') {
+      let disposed = false;
+      let hitmark: HitmarkHandle | undefined;
+      void import('hitmark').then(({ mountHitmark }) => {
+        if (!disposed) hitmark = mountHitmark({ projectKey: 'my-app' });
+      }).catch(console.error);
+      return () => {
+        disposed = true;
+        hitmark?.destroy();
+      };
+    }
+  }, []);
+  return null;
+}`;
+
+const nextConfig = `export default {
+  env: {
+    NEXT_PUBLIC_HITMARK_PREVIEW: process.env.NEXT_PUBLIC_HITMARK_PREVIEW === '1' ? '1' : '0',
+  },
+};`;
+
+const serve = `npm run serve                # in the checkout: companion on http://127.0.0.1:4999
+npm exec -- hitmark serve    # or from an app that installed the package`;
+
+const scriptTag = `<script src="http://127.0.0.1:4999/hitmark.js" defer></script>`;
+
+const selfHost = `<!-- a copy of dist/hitmark.js on a hosted preview that can't reach 127.0.0.1 -->
+<script src="/hitmark.js" data-companion="off" defer></script>`;
+
+const guest = `const scope = { projectKey: 'acme', reviewId: 'billing', buildId: 'preview-42' };
+
+// Guest page of the preview build: reviewers save a portable .hitmark file.
+const { mountGuestReview } = await import('hitmark/review');
+const guest = mountGuestReview(scope);
+await guest.ready;`;
+
+const owner = `// Owner page, same path and scope: open the file, view each note on the page,
+// Copy for agent, Resolve.
+const { mountReviewInbox } = await import('hitmark/review');
+const owner = mountReviewInbox(scope);
+await owner.ready;`;
+
+const prompt = `Read https://hitmark.dev/llms.txt. Add hitmark to this project as a dev-only dependency from my local checkout at path/to/hitmark, mount it once in the browser entry behind a development guard, and confirm the toolbar shows up.`;
+
+const sample = `# UI feedback (hitmark)
+
+Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. …
+
+- Page: \`http://127.0.0.1:4998/demo/\`
+- Route: \`/demo/\`
+- Viewport: 1920×963 @1x, light scheme, scrolled to y=0
+- Round: 1
+- Annotations: 6 · Attachments: 3
+
+## 1. Text edit on h1 "Billing"
+
+- Selector: \`main > h1\`
+- Computed style: color #111111 · background #fafafa (from \`body\`) · font -apple-system 28px/42px weight 700
+
+\`\`\`diff
+- Billing
++ Billing page
+\`\`\`
+
+In the source of the element above, replace the exact before string \`Billing\` with \`Billing page\`.
+
+## 3. Point on section (background), near li "Email support within 24h"
+
+**Note:** Add payment methods here
+
+- Insertion point: inside \`#plan\`, between \`#plan > ul.features\` (ends 8px above) and \`#plan > div.actions\` (starts 16px below).`;
+---
+<Base title={title} description={description} path="/">
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap hero-stack">
+      <p class="status">Pre-release · v0.4.0</p>
+      <h1 id="hero-title" class="h-display">Hit your mark.</h1>
+      <p class="lede"><strong>Point at your running UI, annotate it, and hand the round to your coding agent.</strong> A drop-in overlay for any page. Zero runtime dependencies.</p>
+      <p class="live-hint">hitmark is running on this page. Press <kbd>C</kbd> and click anything, or use the toolbar in the corner.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#dev-flow">Plug it into your dev flow</a>
+        <a class="btn" href="#try">Try it here</a>
+        <a class="btn" href="/agent">Agent guide</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="try" class="section" aria-labelledby="try-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Try it</p>
+        <h2 id="try-title" class="h-section">Mark up this fake product.</h2>
+        <p class="lede">The toolbar in the corner is the real SDK, built from this repository. Your notes stay in this browser.</p>
+      </div>
+      <div class="play">
+        <Mock />
+
+        <div class="play-panel">
+          <ol class="steps">
+            <li><div><h3 class="h-item">Point or drag</h3><p>Press <kbd>C</kbd>. Click to drop a numbered pin, drag to draw an area.</p></div></li>
+            <li><div><h3 class="h-item">Pick an element</h3><p>Press <kbd>S</kbd>, hover for the selector, click to pick. <kbd>T</kbd> edits text in place.</p></div></li>
+            <li><div><h3 class="h-item">Say what you want</h3><p>Type the note. Paste or drop images, videos, PDFs as references.</p></div></li>
+            <li><div><h3 class="h-item">Ship a change</h3><p>Pretend your agent edited the code. Pins on changed elements get flagged. Press it again to undo.</p></div></li>
+          </ol>
+          <div class="play-tools">
+            <button type="button" class="btn btn-sm" data-ship aria-pressed="false">Ship a change</button>
+            <button type="button" class="btn btn-sm" data-preview aria-expanded="false" aria-controls="md-output">Show what your agent gets</button>
+          </div>
+          <p class="small muted" data-preview-status role="status"></p>
+          <div class="code output" id="md-output" hidden>
+            <div class="code-head">
+              <span class="code-label">Markdown from handle.getMarkdown()</span>
+              <button type="button" class="btn btn-sm copy" data-copy aria-label="Copy the Markdown">Copy</button>
+            </div>
+            <pre tabindex="0" class="wrap-lines"><code data-preview-code></code></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tour" class="section" aria-labelledby="tour-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Tour</p>
+        <h2 id="tour-title" class="h-section">Everything it does, shown.</h2>
+        <p class="lede">Screens below come from the SDK's own headless test runs. The live ones run here.</p>
+      </div>
+      <div class="tour">
+        <article class="feature" aria-labelledby="f-mark">
+          <div class="feature-copy">
+            <h3 id="f-mark" class="h-item">Pins, areas and elements</h3>
+            <p>Drop a pin on an exact pixel, drag a rectangle over a region, or pick elements with a box-model highlight. Arrow keys walk the DOM. Pins sit beside their target, never on its text.</p>
+            <ul class="chips" aria-label="Shortcuts"><li><kbd>C</kbd> point / area</li><li><kbd>S</kbd> element</li><li><kbd>T</kbd> edit text</li></ul>
+          </div>
+          <Shot name="pins" alt="A billing page with three red numbered pins and a dashed red area around the stats row." width={1600} height={973} />
+        </article>
+
+        <article class="feature" aria-labelledby="f-text">
+          <div class="feature-copy">
+            <h3 id="f-text" class="h-item">Edit the copy in place</h3>
+            <p>Click text and type the new wording. It becomes a before/after note with a diff and the exact string to replace, so the agent changes that element and nothing else.</p>
+          </div>
+          <Shot name="edit" alt="A text edit note showing the before and after text with a Revert button." width={1120} height={840} />
+        </article>
+
+        <article class="feature" aria-labelledby="f-attach">
+          <div class="feature-copy">
+            <h3 id="f-attach" class="h-item">Attach what you mean</h3>
+            <p>Paste, drop or pick any file up to 50 MB: a reference image, a screen recording, a PDF brief, a Markdown spec. Small text files travel inline in the copy. hitmark never captures your screen.</p>
+          </div>
+          <Shot name="popover" alt="A note popover with a description and two image attachments." width={1600} height={973} />
+        </article>
+
+        <article class="feature" aria-labelledby="f-copy">
+          <div class="feature-copy">
+            <h3 id="f-copy" class="h-item">Copy the round for your agent</h3>
+            <p>One copy carries every note: unique selectors, text, computed style, boxes, insertion points and diffs. Pins keep their numbers, so "note 3" means the same thing in chat and on the page.</p>
+            <ul class="chips" aria-label="Copy targets"><li>Copy for chat</li><li>Copy with file paths</li><li>Copy files</li><li>Export .zip</li></ul>
+          </div>
+          <Code code={sample} label="Excerpt of a real Copy for chat" lang="md" wrap />
+        </article>
+
+        <article class="feature" aria-labelledby="f-stay">
+          <div class="feature-copy">
+            <h3 id="f-stay" class="h-item">Pins stay until the fix lands</h3>
+            <p>Copying never clears the page. After your agent edits the code, a reload or hot update flags every pin whose target changed. Review them one by one, resolve the fixed ones, carry the rest into the next round.</p>
+            <p class="small">The recording is a real 45-second round: three text edits and an area, an agent fixes two, review, resolve, complete.</p>
+          </div>
+          <figure class="shot">
+            <video controls muted playsinline preload="none" width="1440" height="900" poster="/media/loop-poster.webp" aria-label="Recording: a full hitmark round from annotation to Complete round">
+              <source src="/media/loop.mp4" type="video/mp4" />
+            </video>
+          </figure>
+        </article>
+
+        <article class="feature" aria-labelledby="f-review">
+          <div class="feature-copy">
+            <h3 id="f-review" class="h-item">Guest review, no accounts</h3>
+            <p>Put the opt-in <code>hitmark/review</code> on a preview build. Reviewers mark it up and save a portable <code>.hitmark</code> file. You open it in the owner inbox, see each note on the page, and copy it for your agent.</p>
+            <a class="btn btn-sm" href="/review">Try guest review</a>
+          </div>
+          <Shot name="review" alt="The guest review share dialog listing exactly what will be shared." width={1440} height={900} />
+        </article>
+
+        <article class="feature" aria-labelledby="f-theme">
+          <div class="feature-copy">
+            <h3 id="f-theme" class="h-item">Chrome that inverts your theme</h3>
+            <p>The toolbar takes the opposite of the page's theme so it never blends in. Marks on the page follow the page. Flip this site and watch the toolbar.</p>
+            <button type="button" class="btn btn-sm" data-flip-theme>Flip this page's theme</button>
+          </div>
+          <Shot name="menu" alt="The Copy menu with targets and the theme override, in dark chrome on a light page." width={840} height={840} />
+        </article>
+
+        <article class="feature" aria-labelledby="f-shadow">
+          <div class="feature-copy">
+            <h3 id="f-shadow" class="h-item">Your CSS can't touch it</h3>
+            <p>All UI lives in an open Shadow DOM with a hard reset. Host styles don't get in, and its styles don't get out. Wreck this page's CSS and the toolbar stays exactly as it was.</p>
+            <button type="button" class="btn btn-sm" data-hostile aria-pressed="false">Break this page's CSS</button>
+          </div>
+          <figure class="shot">
+            <img src="/media/hostile.webp" alt="A page with deliberately hostile global CSS; the hitmark toolbar renders unchanged." width="1280" height="800" loading="lazy" decoding="async" />
+            <figcaption>From the leak test: Comic Sans, 30px root, and rules aimed at the overlay itself.</figcaption>
+          </figure>
+        </article>
+
+        <article class="feature" aria-labelledby="f-narrow">
+          <div class="feature-copy">
+            <h3 id="f-narrow" class="h-item">Fits a phone</h3>
+            <p>When the toolbar doesn't fit, it goes compact: the essentials stay, the rest moves into a More menu. On touch, controls get 44px hit areas. Tested down to 320px.</p>
+          </div>
+          <Shot name="narrow" class="shot-narrow" alt="A 375px wide page with the compact toolbar and its More menu open." width={750} height={1480} />
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="dev-flow" class="section" aria-labelledby="flow-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Dev flow</p>
+        <h2 id="flow-title" class="h-section">Plug hitmark into your dev flow.</h2>
+        <p class="lede">Mount it in development, annotate the running app, paste the round into your agent, resolve the pins.</p>
+      </div>
+
+      <div class="flow">
+        <div class="callout" role="note">
+          <strong>Pre-release.</strong>
+          <span>The npm name <code>hitmark</code> is reserved, but the registry only holds an empty <code>0.0.1</code> placeholder, so don't run <code>npm install hitmark</code> yet. Until the release, install from a checkout of the repository as a tarball or a linked folder.</span>
+        </div>
+
+        <section class="flow-step" aria-labelledby="s1">
+          <header>
+            <p class="eyebrow">Step 1</p>
+            <h3 id="s1" class="h-item">Build and install</h3>
+            <p>Build the SDK in your checkout, pack it, and add the tarball to your app as a dev dependency. A tarball is a snapshot; repack after pulling.</p>
+          </header>
+          <div class="flow-body">
+            <Code code={build} label="In the hitmark checkout" lang="bash" />
+            <Code code={install} label="In your app" lang="bash" />
+          </div>
+        </section>
+
+        <section class="flow-step" aria-labelledby="s2">
+          <header>
+            <p class="eyebrow">Step 2</p>
+            <h3 id="s2" class="h-item">Mount it in development only</h3>
+            <p>Mount once, near the app root, behind a guard your bundler removes from production builds. Use one stable <code>projectKey</code> per project.</p>
+          </header>
+          <div class="flow-body tabs" data-tabs>
+            <div class="tablist" role="tablist" aria-label="How to load hitmark">
+              <button type="button" role="tab" id="tab-vite" aria-controls="panel-vite" aria-selected="true">Vite</button>
+              <button type="button" role="tab" id="tab-next" aria-controls="panel-next" aria-selected="false" tabindex="-1">Next.js</button>
+              <button type="button" role="tab" id="tab-script" aria-controls="panel-script" aria-selected="false" tabindex="-1">Script tag</button>
+              <button type="button" role="tab" id="tab-bookmarklet" aria-controls="panel-bookmarklet" aria-selected="false" tabindex="-1">Bookmarklet</button>
+            </div>
+            <div role="tabpanel" id="panel-vite" aria-labelledby="tab-vite">
+              <p>In your browser entry, after the document has a body. Works for vanilla, React, Vue or Svelte on Vite. A normal production build drops the import; check with <code>rg -l 'hitmark-overlay' dist</code>.</p>
+              <Code code={vite} label="main.ts" lang="js" />
+            </div>
+            <div role="tabpanel" id="panel-next" aria-labelledby="tab-next" hidden>
+              <p>Render this client component once from the root layout. React StrictMode is handled by the cancellation flag.</p>
+              <Code code={next} label="app/dev-hitmark.tsx" lang="tsx" />
+              <Code code={nextConfig} label="next.config.mjs" lang="js" />
+            </div>
+            <div role="tabpanel" id="panel-script" aria-labelledby="tab-script" hidden>
+              <p>No bundler? Start the companion and load the self-contained build from it.</p>
+              <Code code={serve} label="Terminal" lang="bash" />
+              <Code code={scriptTag} label="index.html" lang="html" />
+              <Code code={selfHost} label="Self-hosted, companion off" lang="html" />
+            </div>
+            <div role="tabpanel" id="panel-bookmarklet" aria-labelledby="tab-bookmarklet" hidden>
+              <p>For pages you don't want to touch. Start the companion, open <code>http://127.0.0.1:4999/</code> and drag the hitmark button to your bookmarks bar. Click it on any localhost page; click again to toggle. Strict CSP pages may block it.</p>
+              <Code code={serve} label="Terminal" lang="bash" />
+            </div>
+          </div>
+        </section>
+
+        <section class="flow-step" aria-labelledby="s3">
+          <header>
+            <p class="eyebrow">Step 3</p>
+            <h3 id="s3" class="h-item">Run the loop</h3>
+            <p>The default target, Copy for chat, needs nothing else. Start the companion if your agent should read attachments from disk.</p>
+          </header>
+          <div class="flow-body">
+            <ol class="loop">
+              <li><h4 class="h-item">Annotate</h4><p>Open your dev server. Pin, drag, pick or edit text, and write what you want.</p></li>
+              <li><h4 class="h-item">Copy</h4><p>Press <kbd>⇧C</kbd>. Pick <em>Copy with file paths</em> when the companion runs.</p></li>
+              <li><h4 class="h-item">Paste</h4><p>Into Claude Code, Codex, Cursor or any chat. Ask it to apply each numbered note.</p></li>
+              <li><h4 class="h-item">Resolve</h4><p>Reload. Flagged pins show what changed. Resolve, or carry the rest into the next round.</p></li>
+            </ol>
+            <Code code={serve} label="Optional: the local companion" lang="bash" />
+          </div>
+        </section>
+
+        <section class="flow-step" aria-labelledby="s4">
+          <header>
+            <p class="eyebrow">Step 4</p>
+            <h3 id="s4" class="h-item">Collect feedback on preview builds</h3>
+            <p>Mount guest review instead of the overlay on a preview build, with the same scope on the owner page. Reviewers need no account. Nothing is applied to your app.</p>
+          </header>
+          <div class="flow-body">
+            <Code code={guest} label="Guest page" lang="js" />
+            <Code code={owner} label="Owner page" lang="js" />
+          </div>
+        </section>
+
+        <section class="flow-step" aria-labelledby="s5">
+          <header>
+            <p class="eyebrow">Or</p>
+            <h3 id="s5" class="h-item">Let your agent set it up</h3>
+            <p>The <a class="text-link" href="/agent">agent guide</a> is plain Markdown at <a class="text-link" href="/llms.txt">/llms.txt</a>. Paste this into your agent:</p>
+          </header>
+          <div class="flow-body">
+            <Code code={prompt} label="Prompt" lang="text" wrap />
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<script>
+  import { hitmark } from '../scripts/hitmark';
+
+  // Show what your agent gets: the live round, straight from the SDK handle.
+  const previewBtn = document.querySelector<HTMLButtonElement>('[data-preview]');
+  const output = document.getElementById('md-output');
+  const code = document.querySelector<HTMLElement>('[data-preview-code]');
+  const status = document.querySelector<HTMLElement>('[data-preview-status]');
+  previewBtn?.addEventListener('click', async () => {
+    if (!output || !code || !status) return;
+    const open = previewBtn.getAttribute('aria-expanded') === 'true';
+    if (open) {
+      output.hidden = true;
+      previewBtn.setAttribute('aria-expanded', 'false');
+      previewBtn.textContent = 'Show what your agent gets';
+      status.textContent = '';
+      return;
+    }
+    const h = await hitmark();
+    const notes = h.batch().annotations.filter((a) => !a.resolved).length;
+    code.textContent = h.getMarkdown();
+    output.hidden = false;
+    previewBtn.setAttribute('aria-expanded', 'true');
+    previewBtn.textContent = 'Hide the Markdown';
+    status.textContent = notes
+      ? `${notes} open note${notes === 1 ? '' : 's'} in this round.`
+      : 'No notes yet. Press C and click the fake product, then look again.';
+  });
+
+  // Ship a change: rewrite a few strings, as an agent's edit + hot reload would.
+  const ship = document.querySelector<HTMLButtonElement>('[data-ship]');
+  ship?.addEventListener('click', () => {
+    const on = ship.getAttribute('aria-pressed') !== 'true';
+    for (const el of document.querySelectorAll<HTMLElement>('#mock [data-change]')) {
+      if (!el.dataset.before) el.dataset.before = el.textContent ?? '';
+      el.textContent = (on ? el.dataset.after : el.dataset.before) ?? '';
+    }
+    // A toggle button: the label stays, aria-pressed carries the state.
+    ship.setAttribute('aria-pressed', String(on));
+  });
+</script>

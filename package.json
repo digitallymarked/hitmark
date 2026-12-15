@@ -5,7 +5,8 @@
   "license": "MIT",
   "type": "module",
   "workspaces": [
-    "packages/hitmark"
+    "packages/hitmark",
+    "apps/web"
   ],
   "scripts": {
     "build": "npm run build -w hitmark",
@@ -13,6 +14,10 @@
     "serve": "npm run serve -w hitmark",
     "review": "npm run review -w hitmark",
     "test": "npm test -w hitmark",
-    "pack:sdk": "npm run build -w hitmark && mkdir -p artifacts && npm pack -w hitmark --pack-destination artifacts"
+    "pack:sdk": "npm run build -w hitmark && mkdir -p artifacts && npm pack -w hitmark --pack-destination artifacts",
+    "web:dev": "npm run build -w hitmark && npm run dev -w @hitmark/web",
+    "web:build": "npm run build -w hitmark && npm run build -w @hitmark/web",
+    "web:preview": "npm run preview -w @hitmark/web",
+    "web:test": "npm run web:build && npm test -w @hitmark/web"
   }
 }
