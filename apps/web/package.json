@@ -1,0 +1,20 @@
+{
+  "name": "@hitmark/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "hitmark.dev: the show-and-tell site. Runs the workspace hitmark SDK live on every page.",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "test": "node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "astro": "^7.5.1",
+    "hitmark": "*"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}

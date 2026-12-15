@@ -1,0 +1,54 @@
+---
+import Base from '../layouts/Base.astro';
+import Mock from '../components/Mock.astro';
+---
+<Base title="hitmark: guest review demo" description="Try hitmark guest review: mark up a page as a reviewer, save a .hitmark file, open it as the owner and inspect the pins." path="/review" mountHitmark={false}>
+  <section class="hero" aria-labelledby="review-title">
+    <div class="wrap hero-stack">
+      <p class="eyebrow">Live demo · hitmark/review</p>
+      <h1 id="review-title" class="h-section">Guest review</h1>
+      <p class="lede">Two roles, one page. As the reviewer, mark up the fake product and download your feedback. Then switch to owner and open the file. Nothing leaves your browser.</p>
+      <nav class="hero-actions" aria-label="Review role">
+        <a class="btn" href="/review" data-role="guest">Reviewer</a>
+        <a class="btn" href="/review?as=owner" data-role="owner">Owner</a>
+      </nav>
+      <!-- Reserve the same space in both roles so coordinate pins stay on target. -->
+      <div class="small muted review-help">
+        <p data-role-help="guest">Choose Add feedback. On first use, enter a name, choose a colour and select Continue. Press C, click the product and save a note. Choose Share feedback, check the included files and select Download feedback.</p>
+        <p data-role-help="owner">Drop the .hitmark file here or choose More options (…) → Open feedback file… and select your download. Open a pin to Copy for agent or Resolve. Use the note count to find unplaced notes.</p>
+      </div>
+    </div>
+  </section>
+  <section class="section" aria-label="Page under review">
+    <div class="wrap">
+      <Mock />
+    </div>
+  </section>
+</Base>
+
+<style>
+  .review-help { display: grid; }
+  .review-help p { grid-area: 1 / 1; visibility: hidden; }
+</style>
+
+<script>
+  // The guest UI replaces the regular overlay on this page, as the README prescribes.
+  // Both roles share one scope and one pathname, so the owner sees notes where they were made.
+  const scope = { projectKey: 'hitmark-dev-review', reviewId: 'site-demo', buildId: 'web' };
+  const role = new URLSearchParams(location.search).get('as') === 'owner' ? 'owner' : 'guest';
+
+  for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-role]')) {
+    const on = link.dataset.role === role;
+    if (on) link.setAttribute('aria-current', 'page');
+    link.classList.toggle('btn-primary', on);
+  }
+  const help = document.querySelector<HTMLElement>(`[data-role-help="${role}"]`);
+  if (help) help.style.visibility = 'visible';
+
+  import('hitmark/review')
+    .then(async ({ mountGuestReview, mountReviewInbox }) => {
+      const handle = role === 'owner' ? mountReviewInbox(scope) : mountGuestReview(scope);
+      await handle.ready;
+    })
+    .catch((error) => console.error('hitmark review failed to mount', error));
+</script>

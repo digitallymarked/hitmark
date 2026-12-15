@@ -1,0 +1,15 @@
+---
+// The hitmark lockup, inlined from the SDK's own brand asset so it follows the site theme:
+// the wordmark takes currentColor, the pin and the i-dot take the annotation red.
+import raw from '../../../../packages/hitmark/assets/brand/lockup-light.svg?raw';
+
+interface Props { class?: string; label?: string }
+const { class: className = '', label = 'hitmark' } = Astro.props;
+
+const svg = raw
+  .replace(/fill="#171717"/g, 'fill="currentColor"')
+  .replace(/fill="#d93036"/g, 'fill="var(--annotation)"')
+  .replace(/\swidth="283" height="51"/, '')
+  .replace(/role="img" aria-label="hitmark"/, `role="img" aria-label="${label}" class="${className}"`);
+---
+<Fragment set:html={svg} />

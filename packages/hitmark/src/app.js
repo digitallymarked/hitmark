@@ -1,0 +1,3689 @@
+import { css } from './css.js';
+import { icon } from './icons.js';
+import { h, clamp, modKey, altKey, undoKeys, redoKeys, isUndoKey, isEditableEvent, prefersReducedMotion } from './dom.js';
+import { describe, resolve, shortLabel, isContainer, nearestMeaningful, visibleText, isMeaningful, overlapsIn, robustSelector, isHollowHit, insertionAt } from './inspect.js';
+import { assignNames, toMarkdown, toHTML, toJSON, slugFor, extFor, fmtSize, isMedia } from './format.js';
+import { createStore, pageKey, draftId, routeKey } from './store.js';
+import { createTargets } from './targets/index.js';
+import { detectPageTheme } from './theme.js';
+import { measureObstacles, neighbourhood, choose, GAP } from './pinplace.js';
+import { norm, fieldAttr, directTexts, ownText, textNodeAt, offsetAt, wordAt, changedSegment, multiline, elementText, snippet, countVisible } from './textedit.js';
+
+const MARGIN = 16;
+const EDGE = 8; // compact toolbar: margin to the viewport (plus safe area)
+// Collapsed circle: DOT_SIZE px, inset DOT_INSET px inside the 44px toolbar box, concentric with the 32px glyph button.
+const DOT_INSET = 4;
+const DOT_SIZE = 36;
+const uid = () => Math.random().toString(36).slice(2, 10);
+const NOTE_VERSION = 2;
+const MAX_FILE = 50 * 1024 * 1024;
+// Small text files travel inline in the copy (first TEXT_INLINE bytes).
+const TEXT_INLINE = 16 * 1024;
+const TEXT_EXT = /^(md|markdown|txt|json|css|html?|csv)$/;
+const TYPE_BY_EXT = { md: 'text/markdown', markdown: 'text/markdown', txt: 'text/plain', csv: 'text/csv', json: 'application/json', css: 'text/css', html: 'text/html', htm: 'text/html', pdf: 'application/pdf' };
+const extOf = (name) => (/\.([a-z0-9]+)$/i.exec(name || '') || [])[1]?.toLowerCase() || '';
+const MODES = { point: 'Point', element: 'Element', text: 'Edit text' };
+const KIND_LABEL = { point: 'Point', area: 'Area', element: 'Element', text: 'Text edit' };
+// Kinds anchored to one element (pin at its top-right, resolved by selector).
+const ON_ELEMENT = (a) => a.kind === 'element' || a.kind === 'text';
+
+export function pageMeta() {
+  const dark = detectPageTheme().theme === 'dark';
+  return {
+    url: location.href,
+    route: location.pathname + location.search + location.hash,
+    title: document.title || '',
+    viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio || 1 },
+    scroll: { x: Math.round(scrollX), y: Math.round(scrollY) },
+    colorScheme: dark ? 'dark' : 'light',
+    capturedAt: new Date().toISOString(),
+  };
+}
+
+const newDraft = (round = 1) => ({ id: draftId(), pageKey: pageKey(), status: 'draft', round, created: Date.now(), annotations: [] });
+// Round helpers. A round is the draft batch; copying marks it, it never clears it.
+const isOpen = (a) => !a.resolved;
+const isNewSinceCopy = (b, a) => !!b.copiedAt && !a.copiedAt;
+const allAtts = (batch) => batch.annotations.flatMap((a) => a.attachments || []);
+// Blob ids to free with a batch. Older builds also stored a batch-level `screenshot` attachment.
+const blobIds = (batch) => [...allAtts(batch), ...(batch.screenshot ? [batch.screenshot] : [])].map((a) => a.id);
+const stamp = (d = new Date()) => {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+};
+const fmtTime = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// Undo history: in memory only, one stack per round, capped.
+const UNDO_CAP = 50;
+const cloneAnn = (a) => JSON.parse(JSON.stringify(a, (k, v) => (k.startsWith('_') || k === 'draft' ? undefined : v)));
+const attIds = (a) => (a?.attachments || []).map((x) => x.id);
+// Round-level fields a Clear resets (and its undo puts back).
+const ROUND_META = ['copiedAt', 'copies', 'fixDismissed'];
+
+
+export class Hitmark {
+  constructor({ companion, projectKey, targets, guest } = {}) {
+    this.companionUrl = companion;
+    this.guest = guest;
+    this.store = createStore(projectKey, guest?.scope);
+    this.targets = createTargets(targets);
+    this.ui = this.store.loadUI();
+    // No companion on this page (data-companion="off"): never start on a target that needs it.
+    if (!this.targets.get(this.ui.target) || (!companion && this.targets.get(this.ui.target).requires)) this.ui.target = 'chat';
+    this.batch = newDraft();
+    this.route = routeKey();
+    this.history = [];
+    this.mode = null;
+    this.selection = [];
+    this.hoverEl = null;
+    this.active = null; // { ann }
+    this.panel = null; // 'list' | 'menu' | null
+    this.tab = 'batch';
+    this.urls = new Map();
+    this.timers = new Set();
+    this.frames = new Set();
+    this.lifetime = new AbortController();
+    this.raf = 0;
+    this.lastTipAt = 0;
+    this.undoStack = [];
+    this.redoStack = [];
+    this.orphans = new Set(); // blob ids no longer in the round; freed once no undo entry needs them
+    this.build();
+    this.host.inert = true;
+    this.bind();
+    this.placeToolbar();
+    this.ready = this.load();
+  }
+
+  async load() {
+    try {
+      await this.store.migrateRoutes().catch((e) => console.warn('[hitmark] could not merge per-route rounds', e));
+      await this.store.waitForArchive(draftId());
+      const saved = await this.store.getBatch(draftId());
+      const history = await this.store.listHistory();
+      if (this.destroyed) return;
+      this.history = history;
+      if (saved) this.batch = saved;
+      if (!saved || !this.batch.round) this.batch.round = 1 + history.reduce((m, b) => Math.max(m, b.round || 0), 0);
+    } catch (e) {
+      console.warn('[hitmark] IndexedDB unavailable; notes will not persist.', e);
+    }
+    if (this.destroyed) return;
+    this.loaded = true;
+    this.host.inert = false;
+    const recovered = this.store.pendingDraft(this.batch.id);
+    if (recovered && (recovered.round || 1) >= (this.batch.round || 1)) {
+      this.batch = recovered;
+      this.flush();
+    }
+    this.persist(false);
+    this.applyEdits();
+    this.schedule();
+    // A reload is a likely "code changed" moment: compare every anchor with its fingerprint.
+    this.frame(() => this.checkTargets());
+    // A note picked from the list on another page of a multi-page site: open it after the load.
+    let pending = null;
+    try {
+      pending = sessionStorage.getItem(this.store.openKey);
+      sessionStorage.removeItem(this.store.openKey);
+    } catch {}
+    const ann = pending && this.batch.annotations.find((a) => a.id === pending);
+    if (ann && this.isHere(ann)) this.after(() => this.focusAnn(ann), 0);
+  }
+
+  // ================================================================ Routes
+  // One round per site; each note belongs to the route it was made on (path + query). Only this
+  // route's notes are drawn, flagged and checked; the count and Copy cover the whole site.
+  isHere(a) {
+    return (a.route || this.route) === this.route;
+  }
+
+  // Client-side navigation: wrap pushState/replaceState (call through, never change arguments or
+  // return values) and listen to popstate/hashchange. Restored on destroy if nobody re-wrapped them.
+  watchRoutes(on) {
+    const self = this;
+    for (const m of ['pushState', 'replaceState']) {
+      const orig = history[m];
+      if (typeof orig !== 'function') continue;
+      const wrapped = function (...args) {
+        const r = orig.apply(this, args);
+        if (!self.destroyed) {
+          if (!self.navigating) self.historyUsed = true; // the app itself drives the History API
+          self.onRouteMaybe();
+        }
+        return r;
+      };
+      history[m] = wrapped;
+      this.offs.push(() => history[m] === wrapped && (history[m] = orig));
+    }
+    on(window, 'popstate', () => this.onRouteMaybe());
+    on(window, 'hashchange', () => this.onRouteMaybe());
+  }
+
+  onRouteMaybe() {
+    queueMicrotask(() => !this.destroyed && routeKey() !== this.route && this.routeChanged());
+  }
+
+  routeChanged() {
+    const from = this.route;
+    if (this.editing) this.commitEdit();
+    this.closeActive(true, true);
+    this.togglePanel(null);
+    if (this.confirmEl.hasAttribute('data-open')) this.closeConfirm();
+    if (this.review) this.endReview?.();
+    this.hideTip();
+    for (const a of this.batch.annotations) {
+      if (a.kind === 'text' && a._applied && (a.route || from) === from) this.unapplyEdit(a);
+      delete a._els;
+      delete a._anchor;
+    }
+    this.selection = [];
+    this.hoverEl = null;
+    this.route = routeKey();
+    this.settling = true;
+    this.schedule();
+    this.stopSettling?.();
+    // Wait for the new view: DOM quiet for 120ms, or 1s at most.
+    let quiet;
+    const done = () => {
+      this.stopSettling();
+      this.settling = false;
+      this.applyEdits();
+      this.checkTargets();
+      this.persist(false);
+      this.schedule();
+      const id = this.pendingOpen;
+      this.pendingOpen = null;
+      const ann = id && this.batch.annotations.find((a) => a.id === id);
+      if (ann && this.isHere(ann)) this.focusAnn(ann);
+    };
+    const mo = new MutationObserver(() => (this.clearAfter(quiet), (quiet = this.after(done, 120))));
+    mo.observe(document.body || document.documentElement, { subtree: true, childList: true, characterData: true });
+    quiet = this.after(done, 120);
+    const cap = this.after(done, 1000);
+    this.stopSettling = () => {
+      mo.disconnect();
+      this.clearAfter(quiet);
+      this.clearAfter(cap);
+      this.stopSettling = null;
+    };
+  }
+
+  // Open a note from the list. Another route: History API apps get pushState + popstate (no reload);
+  // other sites a full load, after which the note opens.
+  goToNote(ann) {
+    if (this.isHere(ann)) return this.focusAnn(ann);
+    const url = location.origin + ann.route;
+    this.togglePanel(null);
+    if (this.historyUsed) {
+      this.pendingOpen = ann.id;
+      this.navigating = true;
+      try {
+        history.pushState(null, '', url);
+      } finally {
+        this.navigating = false;
+      }
+      dispatchEvent(new PopStateEvent('popstate', { state: null }));
+      return;
+    }
+    try {
+      sessionStorage.setItem(this.store.openKey, ann.id);
+    } catch {}
+    this.flush();
+    location.assign(url);
+  }
+
+  dotTip() {
+    if (!this.ui.collapsed) return 'Collapse · drag to move';
+    const open = this.batch.annotations.filter(isOpen);
+    const here = open.filter((a) => this.isHere(a)).length;
+    return here === open.length ? 'Open hitmark · drag to move' : `${here} here · ${open.length - here} on other routes · drag to move`;
+  }
+
+  // ================================================================ DOM
+  build() {
+    const host = (this.host = document.createElement('hitmark-overlay'));
+    host.setAttribute('data-hitmark', '');
+    const shadow = (this.shadow = host.attachShadow({ mode: 'open' }));
+    shadow.append(h('style', null, css));
+
+    this.catcher = h('div', { class: 'catcher', 'aria-hidden': 'true' });
+    this.hl = h('div', { class: 'hl' }, h('div', { class: 'm' }, h('div', { class: 'b' }, h('div', { class: 'p' }, h('div', { class: 'c' })))));
+    this.drawing = h('div', { class: 'drawing' });
+    this.marks = h('div', { class: 'marks' });
+    this.outlines = h('div');
+    this.emarks = h('div', { class: 'emarks' });
+    this.ehl = h('div', { class: 'ehl' });
+    this.ering = h('div', { class: 'ering' });
+    this.chip = h('div', { class: 'chip' }, h('span', { class: 'sel' }), h('span', { class: 'dim' }));
+    this.pins = h('div', { class: 'pins', role: 'list', 'aria-label': 'Annotation pins' });
+    this.fileInput = h('input', { type: 'file', multiple: true, hidden: true, tabindex: '-1' });
+
+    // ---- Note popover
+    this.popNum = h('span', { class: 'num' });
+    this.popTitle = h('b');
+    this.popSub = h('span');
+    this.popNote = h('textarea', { class: 'note', rows: '3', placeholder: this.guest ? 'Paste, drop or attach files (up to 50 MB each)' : 'What should change? Paste or drop images, videos or files here.', maxlength: this.guest ? 8000 : null, spellcheck: 'true', 'aria-label': 'Note' });
+    this.popDrop = h('div', { class: 'drop' }, this.popNote);
+    this.popThumbs = h('div', { class: 'thumbs', 'aria-label': 'Attachments' });
+    this.actAttach = h('button', { class: 'act', type: 'button', title: this.guest ? 'Paste, drop or attach files (up to 50 MB each)' : 'Attach images, videos or files (max 50 MB each)' }, icon('clip'), 'Attach');
+    this.popDelete = h('button', { class: 'btn danger', type: 'button', title: `Delete note (undo: ${undoKeys})` }, icon('trash'), 'Delete');
+    this.popRevert = h('button', { class: 'btn', type: 'button', title: `Put the original text back and drop this edit (undo: ${undoKeys})` }, icon('undo'), 'Revert');
+    this.popDiff = h('div', { class: 'pdiff', 'aria-label': 'Text change' });
+    this.revLabel = h('span', { class: 'rev-l' });
+    this.revNot = h('button', { class: 'btn', type: 'button', title: 'Keep this note open; clear the flag' }, 'Not fixed');
+    this.popReview = h('div', { class: 'rev', role: 'group', 'aria-label': 'Review fixed notes' }, h('i', { class: 'rev-dot', 'aria-hidden': 'true' }), this.revLabel, h('span', { class: 'grow' }), this.revNot);
+    this.popResolve = h('button', { class: 'btn', type: 'button', title: `Mark as done (R on a focused pin; undo: ${undoKeys})` }, icon('check'), 'Resolve');
+    this.popSave = h('button', { class: 'btn primary', type: 'button' }, 'Save', h('kbd', null, `${modKey}↵`));
+    this.pop = h(
+      'div',
+      { class: 'surface float pop', role: 'dialog', 'aria-label': 'Note' },
+      h(
+        'div',
+        { class: 'pop-head' },
+        this.popNum,
+        h('div', { class: 'target' }, this.popTitle, this.popSub),
+        h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Close', 'data-close': '' }, icon('close')),
+      ),
+      this.popReview,
+      this.popDiff,
+      this.popDrop,
+      this.popThumbs,
+      h('div', { class: 'actions' }, this.actAttach),
+      h('div', { class: 'pop-foot' }, this.popDelete, this.popRevert, this.popResolve, h('span', { class: 'grow' }), this.popSave),
+    );
+
+    // ---- List panel (batch + history)
+    this.lCount = h('span');
+    this.tabBatch = h('button', { type: 'button', role: 'tab', 'aria-selected': 'true' }, 'Batch');
+    this.tabHist = h('button', { type: 'button', role: 'tab', 'aria-selected': 'false' }, icon('history'), 'History');
+    this.lBody = h('div', { class: 'panel-body' });
+    this.lFootInfo = h('span', { class: 'grow', style: { fontSize: '12px', color: 'var(--fg3)', paddingLeft: '4px' } });
+    this.lClear = h('button', { class: 'ib danger', type: 'button', 'aria-label': 'Clear round', title: `Clear round (undo: ${undoKeys})` }, icon('trash'));
+    this.lComplete = h('button', { class: 'btn primary', type: 'button', title: 'Archive this round to History and start the next one' }, icon('check'), 'Complete round');
+    this.list = h(
+      'div',
+      { class: 'surface float panel', role: 'dialog', 'aria-label': 'Annotations' },
+      h(
+        'div',
+        { class: 'panel-head' },
+        h('div', { class: 'panel-title' }, h('b', null, 'hitmark'), this.lCount),
+        h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', 'data-close': '' }, icon('close')),
+      ),
+      h('div', { style: { padding: '0 8px' } }, h('div', { class: 'tabs', role: 'tablist' }, this.tabBatch, this.tabHist)),
+      this.lBody,
+      h('div', { class: 'panel-foot' }, this.lClear, this.lFootInfo, this.lComplete),
+    );
+
+    // ---- Target menu
+    this.menuList = h('div', { role: 'menu', 'aria-label': 'Copy targets' });
+    this.themeBtns = [
+      ['auto', 'Auto (inverse)', 'Opposite of the page: dark on light pages, light on dark pages'],
+      ['light', 'Light', 'Always light'],
+      ['dark', 'Dark', 'Always dark'],
+    ].map(([v, label, title]) => h('button', { type: 'button', role: 'radio', 'aria-checked': 'false', 'data-theme': v, title }, label));
+    this.themeSwitch = h('div', { class: 'theme-row' }, h('span', { class: 'theme-l', id: 'hm-theme-l' }, 'Theme'), h('div', { class: 'seg', role: 'radiogroup', 'aria-labelledby': 'hm-theme-l' }, this.themeBtns));
+    this.menu = h('div', { class: 'surface float menu' }, h('div', { class: 'menu-label' }, 'Copy the round with'), this.menuList, this.themeSwitch);
+
+    // ---- Toolbar
+    const tb = (name, ic, label, keys) => h('button', { class: 'tb', type: 'button', 'aria-label': label, 'data-tip': label, 'data-keys': keys || '', 'data-action': name }, ic);
+    this.listBadge = h('span', { class: 'badge' });
+    this.dotBadge = h('span', { class: 'badge' });
+    this.btn = {
+      point: tb('point', icon('point'), `Point or drag an area · ${altKey}-click inside an area drops a pin`, 'C'),
+      element: tb('element', icon('element'), 'Pick elements', 'S'),
+      text: tb('text', icon('text'), 'Edit text', 'T'),
+      list: tb('list', [icon('list'), this.listBadge], 'Notes & history', 'L'),
+      eye: tb('eye', [icon('eye'), icon('eyeOff')], 'Hide annotations', 'H'),
+    };
+    for (const k of ['point', 'element', 'text', 'list', 'eye']) this.btn[k].setAttribute('aria-pressed', 'false');
+    this.goIcon = h('span', { class: 'swap' }, icon('copy'), icon('check'));
+    this.goLabel = h('span', { class: 'tname' });
+    this.go = h('button', { class: 'go', type: 'button', 'data-tip': 'Copy', 'data-keys': `${modKey} ⇧ C` }, this.goIcon, this.goLabel);
+    this.more = h('button', { class: 'more', type: 'button', 'aria-label': 'Choose copy target', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, icon('chevron'));
+    this.send = h('div', { class: 'send', 'data-guest': this.guest ? '' : null }, this.go, this.guest ? null : this.more);
+    // Narrow screens (compact toolbar): the secondary controls move into this '⋯ More' menu.
+    this.moreBadge = h('span', { class: 'badge' });
+    this.btn.overflow = h('button', { class: 'tb tb-more', type: 'button', 'aria-label': 'More', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'data-tip': 'More', 'data-action': 'overflow' }, icon('dots'), this.moreBadge);
+    this.omenuList = h('div', { class: 'menu-list', role: 'menu', 'aria-label': 'More' });
+    this.omenu = h('div', { class: 'surface float omenu' }, this.omenuList);
+    // Collapse/expand (after the Next.js dev-tools badge): the glyph circle stays put at the snapped
+    // corner; .shell (the surface) and .clip (clip-path over the controls) animate the same inset from
+    // the circle to the full pill, so controls are revealed by the moving edge, never scaled or faded.
+    this.dot = h('button', { class: 'dot', type: 'button', 'aria-keyshortcuts': 'Alt+D', 'data-keys': '⌥ D' }, icon('logo'), icon('logoOpen'));
+    this.tools = h(
+      'div',
+      { class: 'tbar-tools' },
+      this.btn.point,
+      this.btn.element,
+      this.btn.text,
+      h('span', { class: 'sep', role: 'separator' }),
+      this.btn.list,
+      this.btn.eye,
+      this.send,
+      this.btn.overflow,
+    );
+    this.shell = h('div', { class: 'surface tbar-shell' });
+    this.clipEl = h('div', { class: 'tbar-clip' }, this.dot, this.tools);
+    this.ind = h('span', { class: 'tbar-ind', 'aria-hidden': 'true' }, this.dotBadge);
+    this.toolbar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'hitmark' }, this.shell, this.clipEl, this.ind);
+    this.tip = h('div', { class: 'tip', role: 'tooltip' });
+    this.toast = h('div', { class: 'surface float toast', role: 'status', 'aria-live': 'polite' });
+    // "Clear fixed items" prompt: one calm, non-modal surface near the toolbar after a fix lands.
+    this.fixp = h('div', { class: 'surface float fixp', role: 'region', 'aria-label': 'Notes that look fixed' });
+    this.confirmEl = h('div', { class: 'surface float confirm', role: 'alertdialog', 'aria-modal': 'false' });
+    this.live = h('div', { class: 'sr', 'aria-live': 'polite' });
+
+    this.root = h(
+      'div',
+      { class: 'root' },
+      this.catcher, this.hl, this.ehl, this.emarks, this.ering, this.marks, this.outlines, this.drawing, this.chip, this.pins,
+      this.pop, this.list, this.menu, this.omenu, this.toolbar, this.fixp, this.toast, this.confirmEl, this.tip, this.live, this.fileInput,
+    );
+    // Safe-area probe: env() insets are only readable through a computed style.
+    this.safeEl = h('div', { class: 'hm-safe', 'aria-hidden': 'true' });
+    this.root.append(this.safeEl);
+    shadow.append(this.root);
+    this.setSide((this.ui.corner || 'br')[1]);
+    this.applyCollapsed(!!this.ui.collapsed, true);
+    this.renderGo();
+    this.renderThemeSwitch();
+    this.applyVisibility();
+    (document.documentElement || document.body).appendChild(host);
+    this.applyTheme();
+  }
+
+  // ================================================================ Theme
+  // The chrome is the inverse of the page's theme (or the user's override); marks drawn on the page
+  // follow the page itself. See src/theme.js for the detection order.
+  applyTheme() {
+    const page = detectPageTheme();
+    this.pageTheme = page;
+    const pref = this.ui.theme || 'auto';
+    const chrome = pref === 'light' || pref === 'dark' ? pref : page.theme === 'dark' ? 'light' : 'dark';
+    const r = this.root;
+    if (r.dataset.chrome === chrome && r.dataset.page === page.theme) return;
+    r.setAttribute('data-theme-switch', '');
+    r.dataset.chrome = chrome;
+    r.dataset.page = page.theme;
+    void getComputedStyle(r).color; // flush with transitions off, so nothing animates the swap
+    r.removeAttribute('data-theme-switch');
+  }
+
+  // Debounced: a quick check, then a confirming one after page background transitions (~300ms) settle.
+  scheduleTheme() {
+    this.clearAfter(this.themeT1);
+    this.clearAfter(this.themeT2);
+    this.themeT1 = this.after(() => this.applyTheme(), 80);
+    this.themeT2 = this.after(() => this.applyTheme(), 420);
+  }
+
+  setThemePref(v) {
+    this.ui.theme = v;
+    this.store.saveUI(this.ui);
+    this.applyTheme();
+    this.renderThemeSwitch();
+  }
+
+  renderThemeSwitch() {
+    const v = this.ui.theme || 'auto';
+    for (const b of this.themeBtns) {
+      const on = b.dataset.theme === v;
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+  }
+
+  watchTheme(on) {
+    const relevant = (m) => m.type === 'childList' || m.attributeName === 'class' || m.attributeName === 'style' || m.attributeName.startsWith('data-');
+    let body = null;
+    const observeBody = () => {
+      if (document.body && document.body !== body) (body = document.body), this.themeMo.observe(body, { attributes: true });
+    };
+    this.themeMo = new MutationObserver((recs) => {
+      observeBody();
+      if (recs.some((m) => m.target !== this.host && relevant(m))) this.scheduleTheme();
+    });
+    this.themeMo.observe(document.documentElement, { attributes: true, childList: true });
+    if (document.head) this.themeMo.observe(document.head, { childList: true });
+    observeBody();
+    if (typeof matchMedia === 'function') on(matchMedia('(prefers-color-scheme: dark)'), 'change', () => this.scheduleTheme());
+    on(document, 'visibilitychange', () => document.visibilityState === 'visible' && this.applyTheme());
+    on(window, 'pageshow', () => this.applyTheme());
+  }
+
+  // ================================================================ Events
+  bind() {
+    const on = (t, ev, fn, opt) => {
+      t.addEventListener(ev, fn, opt);
+      (this.offs ||= []).push(() => t.removeEventListener(ev, fn, opt));
+    };
+    on(window, 'keydown', (e) => this.onKey(e), true);
+    on(window, 'scroll', () => this.schedule(), { capture: true, passive: true });
+    // Resize / rotation: refit the toolbar (compact or full) at most once a frame, then once more after it settles.
+    const refit = () => {
+      if (!this.fitRaf) this.fitRaf = this.frame(() => ((this.fitRaf = 0), this.placeToolbar(), this.schedule()));
+      this.clearAfter(this.fitT);
+      this.fitT = this.after(() => (this.placeToolbar(), this.schedule()), 150);
+    };
+    on(window, 'resize', refit);
+    on(window, 'orientationchange', refit);
+    if (typeof matchMedia === 'function') on(matchMedia('(pointer: coarse)'), 'change', refit);
+    // While a text edit is open, page pointer events are fenced: inside the edited text they only move the
+    // caret (no link navigation, no button handlers); outside they commit the edit and are swallowed.
+    for (const ev of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'dblclick']) on(window, ev, (e) => this.fenceEdit(e), true);
+    for (const ev of ['keyup', 'keypress', 'beforeinput', 'input']) on(window, ev, (e) => this.editing && e.composedPath().includes(this.editing.target) && e.stopPropagation(), true);
+    on(window, 'pointerdown', (e) => this.onOutside(e), true);
+    this.watchRoutes(on);
+    on(window, 'keyup', (e) => this.peek && e.key === '.' && this.setPeek(false), true);
+    on(window, 'blur', () => this.setPeek(false));
+    // The undo history dies with the page: free the blobs only it was keeping.
+    on(window, 'pagehide', () => this.gcBlobs(true));
+    this.mo = new MutationObserver((recs) => {
+      // Text / structure changes invalidate the measured obstacles around pins (style churn doesn't).
+      if (recs.some((m) => m.type !== 'attributes')) this.domVersion = (this.domVersion || 0) + 1;
+      this.schedule();
+      // DOM edits (HMR, re-render, live reload) may have changed an annotated target. Debounced.
+      this.clearAfter(this.checkT);
+      this.checkT = this.after(() => this.checkTargets(), 250);
+    });
+    this.mo.observe(document.body || document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+    this.watchTheme(on);
+
+    this.toolbar.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-action]');
+      if (!b) return;
+      const a = b.dataset.action;
+      if (a === 'point' || a === 'element' || a === 'text') this.toggleMode(a);
+      else if (a === 'list') this.togglePanel('list');
+      else if (a === 'eye') this.setMarksHidden(!this.ui.marksHidden);
+      else if (a === 'overflow') this.togglePanel('overflow');
+    });
+    this.go.addEventListener('click', () => this.primaryAction());
+    this.more.addEventListener('click', () => this.togglePanel('menu'));
+    this.dot.addEventListener('click', (e) => {
+      // A touch click can arrive after pointerup in a later task. Consume it once.
+      // A fresh pointerdown resets the flag if no click followed the drag.
+      const dragged = this.dragMoved && e.detail !== 0;
+      this.dragMoved = false;
+      if (!dragged) this.setCollapsed(!this.ui.collapsed, { from: this.dot });
+    });
+    this.toolbar.addEventListener('keydown', (e) => {
+      if ((e.target === this.dot && e.shiftKey) || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+      const items = [...this.toolbar.querySelectorAll('button')].filter((b) => b.offsetParent !== null && !b.closest('[inert]'));
+      const i = items.indexOf(this.shadow.activeElement);
+      if (i < 0) return;
+      e.preventDefault();
+      items[(i + (e.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length].focus();
+    });
+    this.dot.addEventListener('keydown', (e) => {
+      if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+      const m = { ArrowLeft: [null, 'l'], ArrowRight: [null, 'r'], ArrowUp: ['t', null], ArrowDown: ['b', null] }[e.key];
+      if (!m) return;
+      e.preventDefault();
+      const c = this.ui.corner;
+      this.setCorner((m[0] || c[0]) + (m[1] || c[1]));
+    });
+    this.bindDrag(this.dot);
+
+    // A click means the user already knows the control: no tooltip until the pointer leaves.
+    const tipFor = (e) => {
+      if (this.tipMuted) return;
+      const b = e.target.closest && e.target.closest('[data-tip]');
+      if (b && this.toolbar.contains(b)) this.showTip(b, e.type === 'focusin');
+    };
+    this.toolbar.addEventListener('pointerover', tipFor);
+    this.toolbar.addEventListener('focusin', (e) => e.target.matches(':focus-visible') && tipFor(e));
+    for (const ev of ['pointerleave', 'focusout', 'pointerdown']) this.toolbar.addEventListener(ev, () => this.hideTip());
+    this.toolbar.addEventListener('pointerdown', () => (this.tipMuted = true));
+    this.toolbar.addEventListener('pointerleave', () => (this.tipMuted = false));
+
+    // ---- Catcher: point / area / element picking
+    this.catcher.addEventListener('pointermove', (e) => this.onCatcherMove(e));
+    this.catcher.addEventListener('pointerdown', (e) => this.onCatcherDown(e));
+    this.catcher.addEventListener('pointerup', (e) => this.onCatcherUp(e));
+    this.catcher.addEventListener('pointerleave', () => {
+      if (this.drag) return;
+      this.setHoverArea(null);
+      this.hoverEl = null;
+      this.schedule();
+    });
+    this.catcher.addEventListener('pointercancel', () => {
+      this.drag = null;
+      this.drawing.removeAttribute('data-on');
+    });
+    this.catcher.addEventListener('wheel', (e) => this.onCatcherWheel(e), { passive: false });
+
+    // ---- Popover
+    this.pop.querySelector('[data-close]').addEventListener('click', () => this.closeActive(true));
+    this.popSave.addEventListener('click', () => this.closeActive(true));
+    this.popDelete.addEventListener('click', () => this.active && this.deleteAnn(this.active.ann));
+    this.popResolve.addEventListener('click', () => this.active && this.resolveAnn(this.active.ann));
+    this.popRevert.addEventListener('click', () => this.active && this.revertEdit(this.active.ann));
+    this.revNot.addEventListener('click', () => this.active && this.notFixed(this.active.ann));
+    this.popNote.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        this.closeActive(true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeActive(false);
+      }
+    });
+    this.popNote.addEventListener('input', () => {
+      this.autosize();
+      if (this.active) {
+        this.active.ann.note = this.popNote.value;
+        this.changed(this.active.ann);
+      }
+    });
+    this.pop.addEventListener('paste', (e) => {
+      const files = [...(e.clipboardData?.files || [])];
+      if (!files.length || !this.active) return;
+      e.preventDefault();
+      this.addFiles(this.active.ann, files, 'paste');
+    });
+    this.pop.addEventListener('dragover', (e) => {
+      if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+      e.preventDefault();
+      this.popDrop.setAttribute('data-over', '');
+    });
+    this.pop.addEventListener('dragleave', (e) => {
+      if (!this.pop.contains(e.relatedTarget)) this.popDrop.removeAttribute('data-over');
+    });
+    this.pop.addEventListener('drop', (e) => {
+      this.popDrop.removeAttribute('data-over');
+      const files = [...(e.dataTransfer?.files || [])];
+      if (!files.length || !this.active) return;
+      e.preventDefault();
+      this.addFiles(this.active.ann, files, 'drop');
+    });
+    this.actAttach.addEventListener('click', () => this.fileInput.click());
+    this.fileInput.addEventListener('change', () => {
+      if (this.active && this.fileInput.files.length) this.addFiles(this.active.ann, [...this.fileInput.files], 'file');
+      this.fileInput.value = '';
+    });
+
+    // ---- List
+    this.list.querySelector('[data-close]').addEventListener('click', () => this.togglePanel(null));
+    this.tabBatch.addEventListener('click', () => this.setTab('batch'));
+    this.tabHist.addEventListener('click', () => this.setTab('history'));
+    this.lClear.addEventListener('click', () => this.clearBatch());
+    this.lComplete.addEventListener('click', () => this.completeRound());
+    this.lBody.addEventListener('keydown', (e) => {
+      const items = [...this.lBody.querySelectorAll('.item')];
+      const i = items.indexOf(this.shadow.activeElement);
+      if (i < 0) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[clamp(i + (e.key === 'ArrowDown' ? 1 : -1), 0, items.length - 1)].focus();
+      } else if (this.tab === 'batch' && ((e.key === 'Backspace' && (e.metaKey || e.ctrlKey)) || e.key === 'Delete')) {
+        e.preventDefault();
+        const ann = this.batch.annotations.find((a) => a.id === items[i].dataset.id);
+        if (ann) this.deleteAnn(ann);
+        const next = this.lBody.querySelectorAll('.item')[Math.min(i, this.batch.annotations.length - 1)];
+        if (next) next.focus();
+      }
+    });
+
+    // ---- More (overflow) menu
+    this.omenu.addEventListener('keydown', (e) => {
+      const items = [...this.omenuList.querySelectorAll('.mi:not([disabled])')];
+      const i = items.indexOf(this.shadow.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+      } else if (e.key === 'Tab' && !e.shiftKey && i >= 0 && this.omenu.contains(this.themeSwitch)) {
+        e.preventDefault();
+        this.themeBtns.find((b) => b.tabIndex === 0)?.focus({ preventScroll: true });
+      } else if (e.key === 'Tab' && e.shiftKey && this.themeSwitch.contains(this.shadow.activeElement)) {
+        e.preventDefault();
+        items[0]?.focus({ preventScroll: true });
+      } else if (e.key === 'Tab') this.togglePanel(null);
+    });
+
+    // ---- Menu
+    this.themeSwitch.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-theme]');
+      if (b) this.setThemePref(b.dataset.theme);
+    });
+    this.themeSwitch.addEventListener('keydown', (e) => {
+      const d = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const i = this.themeBtns.findIndex((b) => b.dataset.theme === (this.ui.theme || 'auto'));
+      const next = this.themeBtns[(i + d + this.themeBtns.length) % this.themeBtns.length];
+      this.setThemePref(next.dataset.theme);
+      next.focus({ preventScroll: true });
+    });
+    this.menu.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab' && !e.shiftKey && this.menuList.contains(this.shadow.activeElement) && this.menu.contains(this.themeSwitch)) {
+        e.preventDefault();
+        return this.themeBtns.find((b) => b.tabIndex === 0)?.focus({ preventScroll: true });
+      }
+      if (e.key === 'Tab' && e.shiftKey && this.themeSwitch.contains(this.shadow.activeElement)) {
+        e.preventDefault();
+        return this.menuList.querySelector('[aria-checked="true"]:not([disabled]), .mi:not([disabled])')?.focus({ preventScroll: true });
+      }
+      const items = [...this.menuList.querySelectorAll('.mi:not([disabled]), .capoff button')];
+      const i = items.indexOf(this.shadow.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+      } else if (e.key === 'Tab') this.togglePanel(null);
+    });
+  }
+
+  bindDrag(handle) {
+    handle.addEventListener('pointerdown', (e) => {
+      if (!e.isPrimary || e.button !== 0) return;
+      this.endDrag?.();
+      // Drag the visible shape (the circle when collapsed, the pill when open), not the layout box.
+      const v = this.visRect();
+      const start = { x: e.clientX, y: e.clientY, vx: v.x, vy: v.y };
+      let last = null;
+      this.dragMoved = false;
+      handle.setPointerCapture(e.pointerId);
+      const move = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        const dx = ev.clientX - start.x;
+        const dy = ev.clientY - start.y;
+        if (!this.dragMoved && Math.hypot(dx, dy) < 4) return;
+        if (!this.dragMoved) {
+          this.dragMoved = true;
+          this.hideTip();
+          this.toolbar.removeAttribute('data-snapping');
+          this.toolbar.setAttribute('data-dragging', '');
+          this.togglePanel(null);
+        }
+        const vx = clamp(start.vx + dx, 4, innerWidth - v.w - 4);
+        const vy = clamp(start.vy + dy, 4, innerHeight - v.h - 4);
+        // The collapsed circle flips its anchor side live, so the pill always grows toward the interior.
+        if (this.ui.collapsed) this.setSide(vx + v.w / 2 < innerWidth / 2 ? 'l' : 'r');
+        const o = this.visOffset();
+        this.setXY(this.toolbar, vx - o.x, vy - o.y);
+        last = { x: vx, y: vy };
+      };
+      // Chrome can start a native drag of a page link/image under the toolbar, which cancels the pointer.
+      const noDrag = (ev) => ev.preventDefault();
+      this.endDrag = () => {
+        removeEventListener('dragstart', noDrag, true);
+        removeEventListener('pointermove', move, true);
+        removeEventListener('pointerup', up, true);
+        removeEventListener('pointercancel', up, true);
+        if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+        this.endDrag = null;
+      };
+      const up = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        this.endDrag();
+        if (!this.dragMoved) return;
+        this.toolbar.removeAttribute('data-dragging');
+        const p = last || { x: start.vx, y: start.vy };
+        this.setCorner((p.y + v.h / 2 < innerHeight / 2 ? 't' : 'b') + (p.x + v.w / 2 < innerWidth / 2 ? 'l' : 'r'));
+      };
+      // On window, not the handle: flipping sides re-parents the glyph, which drops pointer capture.
+      addEventListener('dragstart', noDrag, true);
+      addEventListener('pointermove', move, true);
+      addEventListener('pointerup', up, true);
+      addEventListener('pointercancel', up, true);
+    });
+  }
+
+  setXY(el, x, y) {
+    el.style.setProperty('--x', `${Math.round(x)}px`);
+    el.style.setProperty('--y', `${Math.round(y)}px`);
+  }
+
+  setCorner(corner) {
+    this.ui.corner = corner;
+    this.store.saveUI(this.ui);
+    if (!prefersReducedMotion()) {
+      this.toolbar.setAttribute('data-snapping', '');
+      this.clearAfter(this.snapT);
+      this.snapT = this.after(() => this.toolbar.removeAttribute('data-snapping'), 320);
+    }
+    this.setSide(corner[1]);
+    this.placeToolbar();
+  }
+
+  // The glyph sits at the corner end.
+  // DOM order follows, so Tab and arrow keys match what you see.
+  setSide(side) {
+    if (this.side === side) return;
+    this.side = side;
+    this.toolbar.dataset.side = side;
+    const focused = this.shadow.activeElement === this.dot;
+    if (side === 'l') this.clipEl.prepend(this.dot);
+    else this.clipEl.append(this.dot);
+    if (focused) this.dot.focus({ preventScroll: true });
+    this.instant();
+  }
+
+  // Apply the current state with transitions off (first paint, side flips), then re-enable them.
+  instant() {
+    this.toolbar.setAttribute('data-instant', '');
+    getComputedStyle(this.shell).left; // flush styles while transitions are off
+    getComputedStyle(this.clipEl).clipPath;
+    this.toolbar.removeAttribute('data-instant');
+  }
+
+  // Offset of the visible shape inside the toolbar's (constant, fully expanded) layout box.
+  visOffset() {
+    if (!this.ui.collapsed) return { x: 0, y: 0, w: this.toolbar.offsetWidth, h: this.toolbar.offsetHeight };
+    const w = this.toolbar.offsetWidth;
+    return { x: this.side === 'l' ? DOT_INSET : w - DOT_INSET - DOT_SIZE, y: DOT_INSET, w: DOT_SIZE, h: DOT_SIZE };
+  }
+
+  visRect() {
+    const r = this.toolbar.getBoundingClientRect();
+    const o = this.visOffset();
+    return { x: r.left + o.x, y: r.top + o.y, w: o.w, h: o.h };
+  }
+
+  // Safe-area insets (env()) in px, read from a probe inside the shadow root.
+  safeArea() {
+    const cs = getComputedStyle(this.safeEl);
+    const n = (v) => parseFloat(v) || 0;
+    return { t: n(cs.paddingTop), r: n(cs.paddingRight), b: n(cs.paddingBottom), l: n(cs.paddingLeft) };
+  }
+
+  // Full toolbar when it fits with the normal 16px margins; otherwise compact: secondary controls move into
+  // '⋯ More', Copy becomes an icon. On coarse pointers controls get 44px hit areas; if even those
+  // don't fit, the spacing between them shrinks (CSS var --hm-gap) so the toolbar never overflows.
+  // No transitions: the toggled properties (display, gap, padding) aren't transitioned and the shell/clip insets
+  // are relative (calc(100% - 40px)), so a running collapse keeps going and nothing travels.
+  fitToolbar(sa) {
+    const tb = this.toolbar;
+    const avail = innerWidth - sa.l - sa.r;
+    const wasCompact = !!this.compact;
+    tb.removeAttribute('data-compact');
+    tb.style.removeProperty('--hm-gap');
+    // Measure with touch spacing before deciding whether the full toolbar fits.
+    tb.toggleAttribute('data-coarse', typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
+    const full = tb.offsetWidth;
+    const compact = full + 2 * MARGIN > avail;
+    if (compact) {
+      tb.setAttribute('data-compact', '');
+      const room = avail - 2 * EDGE;
+      if (tb.offsetWidth > room) {
+        // Shrink the per-control pitch (gap) until the bar fits; 32px visuals never shrink.
+        const n = [...this.clipEl.querySelectorAll('.dot, .tbar-tools > *')].filter((el) => el.offsetWidth > 0).length;
+        const over = tb.offsetWidth - room;
+        const gap = parseFloat(getComputedStyle(this.tools).columnGap) || 0;
+        tb.style.setProperty('--hm-gap', `${Math.max(0, gap - over / Math.max(1, n - 1))}px`);
+      }
+    }
+    this.compact = compact;
+    if (compact !== wasCompact) {
+      // The theme override follows the menu that is reachable: More (compact) or the Copy menu (full).
+      (compact ? this.omenu : this.menu).append(this.themeSwitch);
+      if (!compact && this.panel === 'overflow') this.togglePanel(null);
+    }
+    return compact ? EDGE : MARGIN;
+  }
+
+  placeToolbar() {
+    const sa = this.safeArea();
+    const m = this.fitToolbar(sa);
+    const w = this.toolbar.offsetWidth;
+    const th = this.toolbar.offsetHeight;
+    const c = this.ui.corner || 'br';
+    // The layout box is anchored, never the visible shape, so the glyph does not move on collapse/expand.
+    const x = c[1] === 'l' ? sa.l + m : innerWidth - sa.r - w - m;
+    const y = c[0] === 't' ? sa.t + m : innerHeight - sa.b - th - m;
+    this.setXY(this.toolbar, x, y);
+    const o = this.visOffset();
+    this.tb = { x: x + o.x, y: y + o.y, w: o.w, h: o.h, corner: c };
+    if (this.panel === 'list') this.placeNear(this.list);
+    if (this.panel === 'menu') this.placeNear(this.menu, this.send);
+    if (this.panel === 'overflow') this.placeNear(this.omenu, this.btn.overflow);
+    if (this.fixp?.hasAttribute('data-open')) this.placeFixPrompt();
+  }
+
+  // Panels open from the toolbar edge that faces the viewport centre.
+  placeNear(panel, anchorEl) {
+    const { corner } = this.tb;
+    const ar = (anchorEl || this.toolbar).getBoundingClientRect();
+    const pw = panel.offsetWidth;
+    const ph = panel.offsetHeight;
+    const px = corner[1] === 'r' ? ar.right - pw : ar.left;
+    const py = corner[0] === 'b' ? this.tb.y - ph - 8 : this.tb.y + this.tb.h + 8;
+    this.setXY(panel, clamp(px, 8, innerWidth - pw - 8), clamp(py, 8, innerHeight - ph - 8));
+    panel.style.setProperty('--origin', `${corner[0] === 'b' ? 'bottom' : 'top'} ${corner[1] === 'r' ? 'right' : 'left'}`);
+  }
+
+  showTip(b, immediate) {
+    this.clearAfter(this.tipT);
+    const show = () => {
+      this.tip.replaceChildren(b.dataset.tip, ...(b.dataset.keys ? [h('kbd', null, b.dataset.keys)] : []));
+      const r = b.getBoundingClientRect();
+      const tw = this.tip.offsetWidth;
+      const above = this.tb.corner[0] === 'b';
+      this.setXY(this.tip, clamp(r.left + r.width / 2 - tw / 2, 8, innerWidth - tw - 8), above ? r.top - 36 : r.bottom + 10);
+      this.tip.setAttribute('data-open', '');
+      this.lastTipAt = Date.now();
+    };
+    // After the first tooltip, neighbours open instantly.
+    if (immediate || Date.now() - this.lastTipAt < 400) show();
+    else this.tipT = this.after(show, 450);
+  }
+  hideTip() {
+    this.clearAfter(this.tipT);
+    if (this.tip.hasAttribute('data-open')) this.lastTipAt = Date.now();
+    this.tip.removeAttribute('data-open');
+  }
+
+  // ================================================================ Modes & picking
+  toggleMode(mode) {
+    this.togglePanel(null);
+    if (mode === 'element' && this.mode === 'element' && this.selection.length) {
+      return this.openPop(this.draft('element', { elements: this.selection.slice() }));
+    }
+    this.setMode(this.mode === mode ? null : mode);
+  }
+
+  setMode(mode) {
+    if (this.editing && mode !== 'text') this.commitEdit();
+    if (this.mode !== mode) this.selection = [];
+    this.mode = mode;
+    this.root.toggleAttribute('data-mode', !!mode); // areas take clicks themselves only outside modes
+    this.setHoverArea(null);
+    for (const k of Object.keys(MODES)) this.btn[k].setAttribute('aria-pressed', String(k === mode));
+    this.syncCatcher();
+    if (mode) this.catcher.setAttribute('data-mode', mode);
+    this.hoverEl = null;
+    if (mode === 'point') this.announce('Point mode. Click to drop a pin, drag to mark an area. Esc to stop.');
+    if (mode === 'element') this.announce('Element mode. Click an element, Shift-click to select several, Esc to stop.');
+    if (mode === 'text') this.announce('Edit text mode. Click text to edit it in place, or use arrow keys and Enter. Enter saves, Esc cancels.');
+    this.schedule();
+  }
+
+  // The catcher blocks the page while a mode is on; it steps aside while a text edit is open.
+  syncCatcher() {
+    this.catcher.toggleAttribute('data-on', !!this.mode && !this.editing);
+  }
+
+  elementAt(x, y) {
+    for (const el of document.elementsFromPoint(x, y)) {
+      if (el === this.host || el === document.documentElement) continue;
+      return el;
+    }
+    return null;
+  }
+
+  onCatcherMove(e) {
+    const x = e.clientX;
+    const y = e.clientY;
+    if (this.drag && !this.drag.text) {
+      const dx = x - this.drag.x;
+      const dy = y - this.drag.y;
+      if (!this.drag.area && Math.hypot(dx, dy) > 5) this.drag.area = true;
+      if (this.drag.area) {
+        const r = { left: Math.min(x, this.drag.x), top: Math.min(y, this.drag.y), w: Math.abs(dx), h: Math.abs(dy) };
+        Object.assign(this.drawing.style, { width: `${r.w}px`, height: `${r.h}px`, transform: `translate(${r.left}px, ${r.top}px)` });
+        this.drawing.setAttribute('data-on', '');
+        this.setChip(`${Math.round(r.w)} × ${Math.round(r.h)}`, '', r.left, r.top, r.top + r.h);
+      }
+      return;
+    }
+    this.setHoverArea(this.bypassArea(e) ? null : this.areaAt(x, y));
+    const el = this.elementAt(x, y);
+    this.pointer = { x, y };
+    if (el !== this.hoverEl || this.mode === 'point') {
+      this.hoverEl = el;
+      this.schedule();
+    }
+  }
+
+  onCatcherDown(e) {
+    e.preventDefault();
+    if (e.button !== 0) return;
+    this.downAt = { x: e.clientX, y: e.clientY };
+    this.setHoverArea(null);
+    if (this.active) this.closeActive(true, true);
+    if (this.mode === 'text') {
+      this.catcher.setPointerCapture(e.pointerId);
+      this.drag = { x: e.clientX, y: e.clientY, text: true };
+      return;
+    }
+    if (this.mode === 'point') {
+      this.catcher.setPointerCapture(e.pointerId);
+      this.drag = { x: e.clientX, y: e.clientY, area: false };
+    }
+  }
+
+  onCatcherUp(e) {
+    // A plain click (under 4px of travel) inside a saved area opens that area, in any mode. A drag that
+    // starts inside one still draws (nested areas); Alt-click (Shift/⌘ in element mode) bypasses it.
+    const d0 = this.downAt;
+    this.downAt = null;
+    if (d0 && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) < 4 && !this.bypassArea(e)) {
+      const hit = this.areaAt(d0.x, d0.y);
+      if (hit) {
+        this.drag = null;
+        this.drawing.removeAttribute('data-on');
+        this.openPop(hit);
+        return;
+      }
+    }
+    if (this.mode === 'text' && this.drag?.text) {
+      const d = this.drag;
+      this.drag = null;
+      const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4;
+      this.startEditAt(d.x, d.y, moved ? { x: e.clientX, y: e.clientY } : null);
+      return;
+    }
+    if (this.mode === 'point' && this.drag) {
+      const d = this.drag;
+      this.drag = null;
+      this.drawing.removeAttribute('data-on');
+      if (d.area) {
+        const r = { left: Math.min(e.clientX, d.x), top: Math.min(e.clientY, d.y), w: Math.abs(e.clientX - d.x), h: Math.abs(e.clientY - d.y) };
+        this.openPop(this.draft('area', { rect: r }));
+      } else this.openPop(this.draft('point', { x: d.x, y: d.y }));
+      return;
+    }
+    if (this.mode === 'element') {
+      const el = this.elementAt(e.clientX, e.clientY);
+      if (el) this.pickElement(el, e.shiftKey || e.altKey || e.metaKey);
+    }
+  }
+
+  // The smallest saved, visible area containing the viewport point (nested areas: the inner one).
+  areaAt(x, y) {
+    if (this.ui.marksHidden || this.peek) return null;
+    let best = null;
+    let size = Infinity;
+    for (const a of this.batch.annotations) {
+      if (a.kind !== 'area' || a.resolved || a.detached || a._leaving || !this.isHere(a)) continue;
+      const g = this.geom(a);
+      if (!g || x < g.x - 1 || x > g.x + g.w + 1 || y < g.y - 1 || y > g.y + g.h + 1) continue;
+      if (g.w * g.h < size) (best = a), (size = g.w * g.h);
+    }
+    return best;
+  }
+
+  bypassArea(e) {
+    return e.altKey || (this.mode === 'element' && (e.shiftKey || e.metaKey));
+  }
+
+  setHoverArea(a) {
+    const id = a ? a.id : null;
+    if (id === (this.hoverArea || null)) return;
+    this.hoverArea = id;
+    this.catcher.toggleAttribute('data-area', !!id);
+    this.schedule();
+  }
+
+  // Outside modes the area rectangle is its own hit target (see css.js): click opens, drag does nothing.
+  bindMark(m) {
+    m.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.markDown = { x: e.clientX, y: e.clientY };
+    });
+    m.addEventListener('pointerup', (e) => {
+      const d = this.markDown;
+      this.markDown = null;
+      if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 4) return;
+      const a = this.areaAt(d.x, d.y) || this.batch.annotations.find((x) => x.id === m.dataset.id);
+      if (!a) return;
+      this.active?.ann === a ? this.closeActive(true) : this.openPop(a);
+    });
+  }
+
+  onCatcherWheel(e) {
+    // Let nested scroll containers in the page scroll while the catcher is on top.
+    let el = this.elementAt(e.clientX, e.clientY);
+    while (el && el !== document.body && el !== document.documentElement) {
+      const cs = getComputedStyle(el);
+      if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX) && (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth)) {
+        el.scrollBy(e.deltaX, e.deltaY);
+        e.preventDefault();
+        return;
+      }
+      el = el.parentElement;
+    }
+  }
+
+  pickElement(el, additive) {
+    if (additive) {
+      const i = this.selection.indexOf(el);
+      i >= 0 ? this.selection.splice(i, 1) : this.selection.push(el);
+      this.announce(`${this.selection.length} selected. Click without Shift, or press Enter, to write the note.`);
+      this.schedule();
+      return;
+    }
+    const elements = this.selection.includes(el) ? this.selection.slice() : [...this.selection, el];
+    this.selection = [];
+    const existing = elements.length === 1 && this.batch.annotations.find((a) =>
+      a.kind === 'element' && isOpen(a) && this.isHere(a) && a.targets.length === 1 && this.elementsOf(a)[0] === el);
+    this.openPop(existing || this.draft('element', { elements }));
+  }
+
+  // Build a draft annotation. Coordinates are viewport (clientX/Y) on input.
+  draft(kind, o) {
+    if (this.ui.marksHidden) this.setMarksHidden(false); // a new note shows the annotations again
+    // v: shape version. Notes without it were made by an older build (see backfill()).
+    const ann = { id: uid(), v: NOTE_VERSION, kind, route: this.route, draft: true, note: '', created: Date.now(), attachments: [], targets: [] };
+    if (this.guest) ann.reviewViewport = { width: innerWidth, height: innerHeight };
+    if (kind === 'point') {
+      const el = this.elementAt(o.x, o.y);
+      ann.point = { x: Math.round(o.x + scrollX), y: Math.round(o.y + scrollY), vx: Math.round(o.x), vy: Math.round(o.y) };
+      if (el) {
+        this.pointDetails(ann, el, o.x, o.y);
+        const r = el.getBoundingClientRect();
+        ann.anchor = { selector: ann.targets[0].selector, dx: Math.round(o.x - r.left), dy: Math.round(o.y - r.top) };
+        ann._anchor = el;
+      }
+    } else if (kind === 'area') {
+      const r = o.rect;
+      ann.area = { x: Math.round(r.left + scrollX), y: Math.round(r.top + scrollY), w: Math.round(r.w), h: Math.round(r.h), vx: Math.round(r.left), vy: Math.round(r.top) };
+      const container = this.areaContainer(r);
+      if (container) {
+        ann.container = describe(container);
+        const cr = container.getBoundingClientRect();
+        ann.anchor = { selector: ann.container.selector, dx: Math.round(r.left - cr.left), dy: Math.round(r.top - cr.top) };
+        ann._anchor = container;
+      }
+      this.areaDetails(ann, container, r);
+    } else {
+      ann.targets = o.elements.map((el) => describe(el, { style: true }));
+      ann._els = o.elements;
+      if (this.guest) ann.reviewSelectors = o.elements.map(this.guest.selector);
+    }
+    return ann;
+  }
+
+  // Target of a point (viewport x, y). On a background, a big container or a container's padding /
+  // gap: the container (short text), the nearest element, and the siblings the point sits between.
+  pointDetails(ann, el, x, y) {
+    const skip = (n) => n === this.host || n.localName === 'hitmark-overlay';
+    const hollow = isContainer(el) || isHollowHit(el, x, y, { skip });
+    ann.targets = [describe(el, { style: true, container: hollow })];
+    delete ann.nearest;
+    delete ann.insertion;
+    if (!hollow) return;
+    const near = nearestMeaningful(x, y, { skip });
+    if (near) ann.nearest = { ...describe(near.el, { style: true }), distance: near.distance, within: near.within };
+    if (el === document.body || el === document.documentElement) return; // page background: the nearest element says enough
+    const ins = insertionAt(el, x, y, { skip });
+    if (ins) ann.insertion = ins;
+  }
+
+  // Elements fully inside the area; with fewer than two meaningful ones, what the box overlaps.
+  areaDetails(ann, container, r) {
+    const covered = this.coveredIn(container || document.body, r);
+    ann.targets = covered.map((el, i) => describe(el, { style: i < 3 }));
+    for (const k of ['overlaps', 'common', 'contained']) delete ann[k];
+    const meaningful = covered.filter(isMeaningful);
+    if (meaningful.length >= 2) return;
+    const ov = overlapsIn(container || document.body, r, { skip: (n) => n === this.host || n.localName === 'hitmark-overlay' });
+    if (!ov) return;
+    // Parts of an element that is itself fully inside the box are not partial overlaps.
+    const outside = ov.items.filter((_, i) => !ov.itemEls[i].every((el) => meaningful.some((c) => c === el || c.contains(el))));
+    if (!outside.length) return;
+    const extra = ov.els.filter((el) => !covered.some((c) => c === el || c.contains(el) || el.contains(c)));
+    ann.overlaps = outside;
+    ann.common = describe(ov.common);
+    ann.contained = meaningful.length;
+    ann.targets = [...meaningful, ...extra].slice(0, 12).map((el, i) => describe(el, { style: i < 3 }));
+  }
+
+  // The smallest element containing the rectangle (null = body).
+  areaContainer(r) {
+    let container = this.elementAt(r.left + r.w / 2, r.top + r.h / 2);
+    while (container && container !== document.body) {
+      const b = container.getBoundingClientRect();
+      if (b.left <= r.left && b.top <= r.top && b.right >= r.left + r.w && b.bottom >= r.top + r.h) break;
+      container = container.parentElement;
+    }
+    return container && container !== document.body ? container : null;
+  }
+
+  // The top-most elements fully inside the rectangle.
+  coveredIn(container, r) {
+    const inside = (b) => b.left >= r.left - 1 && b.top >= r.top - 1 && b.right <= r.left + r.w + 1 && b.bottom <= r.top + r.h + 1;
+    const kept = new Set();
+    const all = container.querySelectorAll('*');
+    for (let i = 0; i < all.length && i < 4000; i++) {
+      const el = all[i];
+      if (el === this.host || el.closest('hitmark-overlay')) continue;
+      const b = el.getBoundingClientRect();
+      if (!b.width || !b.height || !inside(b)) continue;
+      let p = el.parentElement;
+      let nested = false;
+      while (p && p !== container) {
+        if (kept.has(p)) {
+          nested = true;
+          break;
+        }
+        p = p.parentElement;
+      }
+      if (!nested) kept.add(el);
+      if (kept.size >= 8) break;
+    }
+    return [...kept];
+  }
+
+  elementsOf(ann) {
+    if (!ON_ELEMENT(ann)) return ann.targets.length ? [this.anchorOf(ann)].filter(Boolean) : [];
+    if (!ann._els || ann._els.some((e) => !e.isConnected)) ann._els = ann.targets.map((t) => resolve(t.selector)).filter(Boolean);
+    return ann._els;
+  }
+
+  anchorOf(ann) {
+    if (!ann.anchor) return null;
+    if (!ann._anchor || !ann._anchor.isConnected) ann._anchor = resolve(ann.anchor.selector);
+    return ann._anchor;
+  }
+
+  // Current viewport geometry of an annotation: {x, y, w, h}.
+  geom(ann) {
+    if (ann.kind === 'text') {
+      const r = this.editRect(ann);
+      if (r) return r;
+    }
+    if (ON_ELEMENT(ann)) {
+      const el = this.elementsOf(ann)[0];
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (!r.width && !r.height) return null;
+      return { x: r.left, y: r.top, w: r.width, h: r.height };
+    }
+    const a = this.anchorOf(ann);
+    let x;
+    let y;
+    if (a) {
+      const r = a.getBoundingClientRect();
+      x = r.left + ann.anchor.dx;
+      y = r.top + ann.anchor.dy;
+    } else {
+      const p = ann.point || ann.area;
+      x = p.x - scrollX;
+      y = p.y - scrollY;
+    }
+    return ann.kind === 'area' ? { x, y, w: ann.area.w, h: ann.area.h } : { x, y, w: 0, h: 0 };
+  }
+
+  // ================================================================ Keyboard
+  onKey(e) {
+    if (!this.loaded || this.archiving || this.guest?.isIdle() || this.guest?.isDialogOpen()) return;
+    if (e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.setHiddenAll(!this.ui.hidden);
+      return;
+    }
+    if (this.ui.hidden) return; // hidden: every other key belongs to the page
+    const path = e.composedPath();
+    if (path.includes(this.toolbar) && (e.key.startsWith('Arrow') || e.key === 'Enter')) return;
+    if (this.editing) return this.onEditKey(e);
+    if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') {
+      e.preventDefault();
+      this.setCollapsed(!this.ui.collapsed);
+      return;
+    }
+    if (this.ui.collapsed) return;
+    if (isEditableEvent(e)) return; // text fields own their keys (native undo included)
+    const stop = () => (e.preventDefault(), e.stopPropagation());
+    const ur = isUndoKey(e);
+    if (ur) {
+      // Only from the page body or our own chrome: a focused page control keeps its own behaviour.
+      const f = document.activeElement;
+      if (f && f !== document.body && f !== document.documentElement && f !== this.host) return;
+      stop();
+      if (ur === 'undo') this.undo();
+      else this.redo();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === 'KeyC') {
+      stop();
+      this.primaryAction();
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (this.escape()) stop();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (this.mode === 'text' && e.key === 'Enter' && this.editSelection()) return void stop();
+    if ((this.mode === 'element' || this.mode === 'text') && this.navigatePick(e)) return;
+    if (path.includes(this.menu) || path.includes(this.pop)) return;
+    if (e.key === '.') return void (stop(), e.repeat || this.setPeek(true));
+    const k = e.code;
+    if (k === 'KeyC' && e.shiftKey) (stop(), this.primaryAction());
+    else if (e.shiftKey) return;
+    else if (k === 'KeyC' || k === 'KeyP') (stop(), this.toggleMode('point'));
+    else if (k === 'KeyS' || k === 'KeyV') (stop(), this.toggleMode('element'));
+    else if (k === 'KeyT') (stop(), this.toggleMode('text'));
+    else if (k === 'KeyL') (stop(), this.togglePanel('list'));
+    else if (k === 'KeyH') (stop(), this.setMarksHidden(!this.ui.marksHidden));
+    else if (k === 'KeyE' && !this.guest) (stop(), this.runTarget(this.targets.get('zip')));
+  }
+
+  navigatePick(e) {
+    const k = e.key;
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(k)) return false;
+    let el = this.hoverEl;
+    if (k === 'Enter') {
+      if (this.mode === 'text') {
+        if (!el) return false;
+        this.startEditEl(el);
+      } else if (el) this.pickElement(el, e.shiftKey);
+      else if (this.selection.length) this.openPop(this.draft('element', { elements: this.selection.slice() }));
+      else return false;
+    } else if (!el) el = document.querySelector('main') || document.body.firstElementChild;
+    else if (k === 'ArrowUp') el = el.parentElement && el.parentElement !== document.documentElement ? el.parentElement : el;
+    else if (k === 'ArrowDown') el = el.firstElementChild || el;
+    else if (k === 'ArrowLeft') el = el.previousElementSibling || el;
+    else if (k === 'ArrowRight') el = el.nextElementSibling || el;
+    if (k !== 'Enter' && el) {
+      this.hoverEl = el;
+      el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      this.announce(shortLabel(el));
+      this.schedule();
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  }
+
+  escape() {
+    if (this.confirmEl.hasAttribute('data-open')) return this.closeConfirm(), true;
+    if (this.panel) return this.togglePanel(null), true;
+    if (this.active) return this.closeActive(false), true;
+    if (this.selection.length) return (this.selection = []), this.schedule(), true;
+    if (this.mode) return this.setMode(null), true;
+    return false;
+  }
+
+  onOutside(e) {
+    if (this.ui.hidden) return;
+    const path = e.composedPath();
+    if (this.guest?.isDialogOpen() && path.some(node => node.localName === 'hitmark-review')) return;
+    if (path.includes(this.host)) {
+      if (this.panel === 'menu' && !path.includes(this.menu) && !path.includes(this.more)) this.togglePanel(null);
+      if (this.panel === 'overflow' && !path.includes(this.omenu) && !path.includes(this.btn.overflow)) this.togglePanel(null);
+      return;
+    }
+    if (this.panel) this.togglePanel(null);
+    if (this.active && !this.mode) this.closeActive(true); // clicking the page keeps the note: the safer guess
+  }
+
+  setCollapsed(c, { from } = {}) {
+    if (c === !!this.ui.collapsed) return;
+    this.ui.collapsed = c;
+    this.store.saveUI(this.ui);
+    if (c) {
+      this.closeActive(true, true);
+      this.togglePanel(null);
+      this.setMode(null);
+      this.hideTip();
+    }
+    this.applyCollapsed(c);
+    this.placeToolbar();
+    this.schedule();
+    (c || from === this.dot ? this.dot : this.btn.point).focus({ preventScroll: true });
+  }
+
+  // ================================================================ Visibility
+  // ⌥⇧D: hide everything (persisted per origin; while hidden only ⌥⇧D is ours).
+  setHiddenAll(v) {
+    if (v === !!this.ui.hidden) return;
+    if (v) {
+      if (this.editing) this.commitEdit();
+      this.closeActive(true, true);
+      this.togglePanel(null);
+      this.setMode(null);
+      this.hideTip();
+      this.hideToast?.();
+      this.setPeek(false);
+      if (this.shadow.activeElement) this.shadow.activeElement.blur();
+    }
+    this.ui.hidden = v;
+    this.store.saveUI(this.ui);
+    this.applyVisibility();
+    this.placeToolbar();
+    this.schedule();
+  }
+
+  // H / eye button: hide the annotations drawn on the page (pins, areas, edit markers), keep the toolbar.
+  setMarksHidden(v) {
+    if (v === !!this.ui.marksHidden) return;
+    this.ui.marksHidden = v;
+    this.store.saveUI(this.ui);
+    if (v && this.hoverArea) this.setHoverArea(null);
+    this.applyVisibility();
+    this.announce(v ? 'Annotations hidden' : 'Annotations shown');
+  }
+
+  // Hold '.': a temporary hide, back on release.
+  setPeek(v) {
+    if (!!this.peek === v) return;
+    this.peek = v;
+    this.root.toggleAttribute('data-peek', v);
+  }
+
+  applyVisibility() {
+    const hide = !!this.ui.marksHidden;
+    this.root.toggleAttribute('data-hidden-all', !!this.ui.hidden);
+    this.root.toggleAttribute('data-marks-hidden', hide);
+    this.ind.toggleAttribute('data-muted', hide);
+    const label = hide ? 'Show annotations' : 'Hide annotations';
+    this.btn.eye.setAttribute('aria-label', label);
+    this.btn.eye.setAttribute('aria-pressed', String(hide));
+    this.btn.eye.dataset.tip = label;
+  }
+
+  applyCollapsed(c, instant) {
+    this.toolbar.toggleAttribute('data-collapsed', c);
+    this.root?.toggleAttribute('data-collapsed', c);
+    this.tools.inert = c;
+    this.dot.setAttribute('aria-expanded', String(!c));
+    this.dot.setAttribute('aria-label', `${c ? 'Open' : 'Collapse'} hitmark · drag or Shift+arrow keys to move`);
+    this.dot.dataset.tip = this.dotTip();
+    if (instant) this.instant();
+  }
+
+  // Counts roll vertically with a blur: the old value leaves upward, the new one rises from below
+  // (reversed when the count goes down). The badge width follows.
+  setCount(el, n) {
+    const next = n ? String(n) : '';
+    const prev = el.dataset.n || '';
+    if (prev === next) return;
+    el.dataset.n = next;
+    if (!next) return el.replaceChildren();
+    const num = h('span', { class: 'digit' }, next);
+    const old = el.querySelector('.digit:not([data-out])');
+    const visible = el.isConnected && el.offsetParent !== null && getComputedStyle(el).visibility === 'visible';
+    if (!prev || !old || !visible || prefersReducedMotion()) return el.replaceChildren(num);
+    const w0 = el.offsetWidth;
+    el.querySelectorAll('.digit[data-out]').forEach((x) => x.remove());
+    el.style.setProperty('--dir', n > Number(prev) ? '1' : '-1');
+    old.removeAttribute('data-in');
+    old.setAttribute('data-out', '');
+    num.setAttribute('data-in', '');
+    num.addEventListener('animationend', () => num.removeAttribute('data-in'), { once: true });
+    el.append(num);
+    const w1 = el.offsetWidth;
+    if (w0 !== w1) el.animate([{ width: `${w0}px` }, { width: `${w1}px` }], { duration: 220, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+    old.addEventListener('animationend', () => old.remove(), { once: true });
+  }
+
+  // ================================================================ Batch & annotations
+  changed(ann) {
+    if (ann.draft && (ann.note.trim() || ann.attachments.length)) {
+      delete ann.draft;
+      ann.fp = this.fingerprint(ann);
+      this.batch.annotations.push(ann);
+      this.record(`Add note ${this.batch.annotations.length}`, [{ id: ann.id, index: this.batch.annotations.length - 1, state: null }]);
+    }
+    this.persist();
+    this.schedule();
+  }
+
+  persist(save = true) {
+    if (save) {
+      this.clearAfter(this.saveT);
+      this.saveT = this.after(() => this.flush(), 150);
+    }
+    const n = this.batch.annotations.filter(isOpen).length;
+    this.setCount(this.listBadge, n);
+    this.setCount(this.dotBadge, n);
+    this.setCount(this.moreBadge, n);
+    this.toolbar.toggleAttribute('data-has-open', n > 0);
+    this.flagFixed();
+    this.updateFixPrompt();
+    const state = `Round ${this.batch.round || 1}${this.batch.copiedAt ? ' · copied' : ''}`;
+    this.btn.list.dataset.tip = `Notes & history · ${state}`;
+    this.dot.dataset.tip = this.dotTip();
+    this.toolbar.dataset.round = state;
+    if (this.panel === 'list') this.renderList();
+  }
+
+  flush() {
+    this.clearAfter(this.saveT);
+    this.saveT = 0;
+    if (!this.loaded || this.destroyed || this.archiving) return this.lastSave;
+    this.lastSave = this.store.saveDraft(this.batch).catch((e) => console.warn('[hitmark] save failed', e));
+    return this.lastSave;
+  }
+
+  deleteAnn(ann) {
+    if (this.active?.ann === ann) this.closeActive(false, true);
+    const wasDraft = ann.draft;
+    const ids = attIds(ann);
+    if (wasDraft) return void this.store.deleteBlobs(ids);
+    const i = this.batch.annotations.indexOf(ann);
+    if (i < 0) return;
+    const entry = this.record(`Delete note ${i + 1}`, [this.stateOf(ann)]);
+    this.batch.annotations = this.batch.annotations.filter((a) => a !== ann);
+    this.persist();
+    this.flush();
+    this.schedule();
+    this.unapplyEdit(ann);
+    this.releaseBlobs(ids);
+    this.showToast({ msg: 'Note deleted', undo: () => this.undoEntry(entry) });
+  }
+
+  clearBatch() {
+    const b = this.batch;
+    if (!b.annotations.length) return this.showToast({ msg: 'Nothing to clear' });
+    this.closeActive(true, true);
+    const entry = this.record('Clear round', b.annotations.map((a) => this.stateOf(a)), { meta: true });
+    const ids = blobIds(b);
+    const n = b.annotations.length;
+    this.togglePanel(null);
+    if (this.editing) this.cancelEdit();
+    for (const a of b.annotations) this.unapplyEdit(a);
+    this.batch = newDraft(b.round || 1);
+    this.persist();
+    this.flush();
+    this.schedule();
+    this.releaseBlobs(ids);
+    this.showToast({ msg: `Cleared ${plural(n, 'note')}`, undo: () => this.undoEntry(entry) });
+  }
+
+  snapshot() {
+    return JSON.parse(JSON.stringify(this.batch, (k, v) => (k.startsWith('_') || k === 'draft' ? undefined : v)));
+  }
+
+  // ================================================================ Undo / redo
+  // An entry lists the annotations an action touched as they were before it: { id, index, state }
+  // (state null = the note did not exist). Undo swaps those states back in and keeps the current
+  // ones for redo, so other notes (and later copies) are left alone.
+  stateOf(ann) {
+    return { id: ann.id, index: this.batch.annotations.indexOf(ann), state: cloneAnn(ann) };
+  }
+
+  roundMeta() {
+    return Object.fromEntries(ROUND_META.map((k) => [k, this.batch[k] === undefined ? null : JSON.parse(JSON.stringify(this.batch[k]))]));
+  }
+
+  record(label, items, { meta } = {}) {
+    const entry = { label, items, meta: meta ? this.roundMeta() : null };
+    this.undoStack.push(entry);
+    if (this.undoStack.length > UNDO_CAP) this.undoStack.shift();
+    this.redoStack = [];
+    this.gcBlobs();
+    return entry;
+  }
+
+  resetHistory() {
+    this.undoStack = [];
+    this.redoStack = [];
+    this.gcBlobs();
+  }
+
+  // Swap the entry's states in; returns the states they replaced (the inverse entry).
+  applyStates(entry) {
+    const anns = this.batch.annotations;
+    const inverse = {
+      label: entry.label,
+      items: entry.items.map((it) => {
+        const cur = anns.find((a) => a.id === it.id);
+        return cur ? { id: it.id, index: anns.indexOf(cur), state: cloneAnn(cur) } : { id: it.id, index: it.index, state: null };
+      }),
+      meta: entry.meta ? this.roundMeta() : null,
+    };
+    const ids = new Set(entry.items.map((it) => it.id));
+    for (const a of anns) if (ids.has(a.id)) this.unapplyEdit(a);
+    const next = anns.filter((a) => !ids.has(a.id));
+    for (const it of entry.items.filter((x) => x.state).sort((a, b) => a.index - b.index)) {
+      const a = JSON.parse(JSON.stringify(it.state));
+      next.splice(clamp(it.index, 0, next.length), 0, a);
+      a.fp ||= this.fingerprint(a);
+    }
+    this.batch.annotations = next;
+    if (entry.meta) for (const k of ROUND_META) entry.meta[k] == null ? delete this.batch[k] : (this.batch[k] = entry.meta[k]);
+    this.applyEdits();
+    this.persist();
+    this.flush();
+    this.schedule();
+    return inverse;
+  }
+
+  // Leave a text edit, and the popover when its note is about to be swapped. Closing may itself
+  // record a step (an edited note); that step is then the one undone.
+  settleForHistory(entry) {
+    if (this.editing) this.cancelEdit();
+    if (entry && this.active && entry.items.some((it) => it.id === this.active.ann.id)) this.closeActive(true, true);
+  }
+
+  undo() {
+    this.settleForHistory(this.undoStack[this.undoStack.length - 1]);
+    const entry = this.undoStack.pop();
+    if (!entry) return this.showToast({ msg: 'Nothing to undo' });
+    this.redoStack.push(this.applyStates(entry));
+    this.showToast({ msg: `Undid: ${entry.label}`, detail: `${redoKeys} to redo` });
+    this.announce(`Undid: ${entry.label}`);
+  }
+
+  redo() {
+    this.settleForHistory(this.redoStack[this.redoStack.length - 1]);
+    const entry = this.redoStack.pop();
+    if (!entry) return this.showToast({ msg: 'Nothing to redo' });
+    this.undoStack.push(this.applyStates(entry));
+    this.showToast({ msg: `Redid: ${entry.label}`, detail: `${undoKeys} to undo` });
+    this.announce(`Redid: ${entry.label}`);
+  }
+
+  // A toast's Undo button undoes its own action, and only while it is still the latest one.
+  undoEntry(entry) {
+    if (this.undoStack[this.undoStack.length - 1] === entry) this.undo();
+  }
+
+  // Blobs leave IndexedDB only when nothing can bring their note back: not the round, not History,
+  // not an undo/redo entry (on pagehide the history is gone, so only the round and History count).
+  releaseBlobs(ids) {
+    for (const id of ids) this.orphans.add(id);
+    this.gcBlobs();
+  }
+
+  gcBlobs(final = false) {
+    if (!this.orphans.size) return;
+    const keep = new Set([...blobIds(this.batch), ...this.history.flatMap(blobIds), ...attIds(this.active?.ann)]);
+    if (!final) for (const e of [...this.undoStack, ...this.redoStack]) for (const it of e.items) for (const id of attIds(it.state)) keep.add(id);
+    const free = [...this.orphans].filter((id) => !keep.has(id));
+    for (const id of free) this.orphans.delete(id);
+    if (free.length) this.store.deleteBlobs(free);
+  }
+
+  // ================================================================ Rounds: fingerprints, resolve, complete
+  // The element an annotation is anchored to (point target, area container, picked element).
+  targetEl(ann) {
+    if (ON_ELEMENT(ann)) return this.elementsOf(ann)[0] || null;
+    return this.anchorOf(ann) || (ann.kind === 'area' && ann.targets[0] ? resolve(ann.targets[0].selector) : null);
+  }
+
+  // Anchor fingerprint: selector + visible text + size. Position is left out on purpose:
+  // sticky headers and scroll-linked layouts move without the code changing.
+  fingerprint(ann) {
+    const el = this.targetEl(ann);
+    const sel = ann.anchor?.selector || ann.targets[0]?.selector;
+    if (!el || !sel) return sel ? { sel, missing: true } : null;
+    // Areas: the container only anchors (present / detached); what changed is judged by the
+    // covered elements, so an edit elsewhere in the same card does not flag the area.
+    if (ann.kind === 'area') return { sel, text: this.areaText(ann), w: null, h: null, vw: innerWidth };
+    const r = el.getBoundingClientRect();
+    return { sel, text: isContainer(el) ? null : visibleText(el, 80), w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth };
+  }
+
+  areaText(ann) {
+    return ann.targets.map((t) => {
+      const el = resolve(t.selector);
+      return el ? visibleText(el, 80) : '∅';
+    }).join(' | ');
+  }
+
+  // Never clears anything: flags `changed` (sticky until the note is opened or resolved) and
+  // `detached` (target gone; the note moves to the list's Detached section until it comes back).
+  checkTargets() {
+    if (!this.batch || this.settling || this.archiving) return;
+    let dirty = false;
+    for (const a of this.batch.annotations) {
+      if (a.resolved || !a.fp || a.fp.missing || !this.isHere(a)) continue;
+      if (a.kind === 'text' && this.editing) continue;
+      const el = resolve(a.fp.sel);
+      const detached = !el;
+      if (!!a.detached !== detached) {
+        a.detached = detached || undefined;
+        dirty = true;
+      }
+      if (a.kind === 'text') {
+        // Live edits compare the edited node itself, not the element fingerprint.
+        if (el && this.syncEdit(a)) dirty = true;
+        continue;
+      }
+      if (!el || a.changed) continue;
+      const r = el.getBoundingClientRect();
+      const text = a.fp.text == null ? null : a.kind === 'area' ? this.areaText(a) : visibleText(el, 80);
+      const sized = a.fp.w != null && a.fp.vw === innerWidth && (Math.abs(Math.round(r.width) - a.fp.w) > 1 || Math.abs(Math.round(r.height) - a.fp.h) > 1);
+      if (text !== a.fp.text || sized) {
+        a.changed = Date.now();
+        dirty = true;
+      }
+    }
+    if (dirty) {
+      this.persist();
+      this.schedule();
+    }
+  }
+
+  resolveAnn(ann, { silent, entry } = {}) {
+    if (this.archiving || !ann || ann.draft || ann.resolved) return;
+    const i0 = this.batch.annotations.indexOf(ann);
+    if (entry) entry.items.push(this.stateOf(ann));
+    else entry = this.record(`Resolve note ${i0 + 1}`, [this.stateOf(ann)]);
+    ann._leaving = true;
+    if (this.active?.ann === ann) this.closeActive(true, true);
+    const i = this.batch.annotations.indexOf(ann);
+    const pin = this.pins.querySelector(`[data-id="${ann.id}"]`);
+    const hadFocus = pin && this.shadow.activeElement === pin;
+    ann.resolved = Date.now();
+    delete ann.changed;
+    this.persist();
+    this.flush();
+    this.schedule();
+    const done = () => {
+      delete ann._leaving;
+      if (!ann.resolved || !this.batch.annotations.includes(ann)) return;
+      this.schedule();
+      if (this.review?.current === ann.id) this.reviewNext();
+      if (hadFocus) this.frame(() => (this.pins.querySelector('.pin:not([data-hidden])') || this.btn.list).focus({ preventScroll: true }));
+    };
+    if (prefersReducedMotion()) done();
+    else this.after(done, 190);
+    this.announce(`Note ${i + 1} resolved`);
+    if (!silent) this.showToast({ msg: `Resolved note ${i + 1}`, undo: () => this.undoEntry(entry) });
+  }
+
+  unresolveAnn(ann) {
+    if (ann.resolved) this.record(`Reopen note ${this.batch.annotations.indexOf(ann) + 1}`, [this.stateOf(ann)]);
+    delete ann.resolved;
+    delete ann._leaving;
+    ann.fp = this.fingerprint(ann);
+    this.persist();
+    this.flush();
+    this.schedule();
+  }
+
+  completeRound() {
+    if (this.archiving) return;
+    const b = this.batch;
+    if (!b.annotations.length) return this.showToast({ msg: 'Nothing in this round yet' });
+    const open = b.annotations.filter(isOpen);
+    if (!open.length) return this.finishRound(false);
+    this.confirm({
+      title: `Complete Round ${b.round || 1}?`,
+      body: `${plural(open.length, 'note')} ${open.length === 1 ? 'is' : 'are'} not resolved.`,
+      options: [
+        { label: 'Carry unresolved into next round', primary: true, fn: () => this.finishRound(true) },
+        { label: 'Archive all', fn: () => this.finishRound(false) },
+        { label: 'Cancel', ghost: true },
+      ],
+    });
+  }
+
+  // Archive the round to History (re-copyable) and start the next one, with a short exit fade.
+  async finishRound(carry) {
+    if (this.archiving) return;
+    this.endReview();
+    this.closeActive(true, true);
+    this.togglePanel(null);
+    this.setMode(null);
+    this.flush();
+    const b = this.snapshot();
+    const n = b.round || 1;
+    const at = Date.now();
+    const open = b.annotations.filter(isOpen);
+    const archived = { ...b, id: `r_${at}_${uid()}`, status: 'round', round: n, completedAt: at, copiedAt: b.copiedAt || null, copies: b.copies || [], carried: carry ? open.length : 0 };
+    const next = newDraft(n + 1);
+    if (carry)
+      next.annotations = open.map((a) => {
+        const c = { ...a };
+        for (const k of ['copiedAt', 'changed', 'detached', 'resolved', 'fixed']) delete c[k];
+        c.fp = this.fingerprint(c);
+        return c;
+      });
+    this.archiving = true;
+    this.host.inert = true;
+    this.root.setAttribute('data-leaving', '');
+    const [saved] = await Promise.all([
+      this.store.archiveRound(archived, next).then(() => true, () => false),
+      this.wait(prefersReducedMotion() ? 0 : 200),
+    ]);
+    if (this.destroyed) return;
+    this.archiving = false;
+    this.host.inert = false;
+    this.root.removeAttribute('data-leaving');
+    if (!saved) return this.showToast({ msg: `Could not archive Round ${n}`, detail: 'Your draft is unchanged. Try again.', error: true });
+    this.history.unshift(archived);
+    this.fixSeen = this.fixHandled = false;
+    // Carried text edits stay live on the page; archived ones put the original text back.
+    const live = new Map(this.batch.annotations.map((a) => [a.id, a]));
+    const carried = new Set(next.annotations.map((a) => a.id));
+    for (const a of this.batch.annotations) if (!carried.has(a.id)) this.unapplyEdit(a);
+    for (const a of next.annotations) {
+      const o = live.get(a.id);
+      if (o?._applied) (a._applied = true), (a._node = o._node);
+    }
+    this.batch = next;
+    this.resetHistory(); // one undo history per round
+    this.persist(false);
+    this.schedule();
+    this.showToast({ msg: `Round ${n} archived · Round ${n + 1} started`, detail: carry && open.length ? `${plural(open.length, 'unresolved note')} carried over` : 'Find it under History', ok: true });
+  }
+
+  // ================================================================ Clear fixed items
+  // Copied notes whose target changed after a reload / HMR / DOM edit are flagged once:
+  // 'fixed' (a text edit whose 'after' text is now on the page) or 'changed' (check it).
+  // The flag outlives opening the popover; it clears on Resolve (kept for Undo), Not fixed, or a new copy.
+  flagFixed() {
+    for (const a of this.batch.annotations) {
+      if (a.resolved || !a.copiedAt || !a.changed || a.fixed) continue;
+      a.fixed = { level: a.kind === 'text' && a.edit?.landed ? 'fixed' : 'changed', at: a.changed };
+    }
+  }
+
+  fixState() {
+    const b = this.batch;
+    const pending = b.annotations.filter((a) => a.fixed && !a.resolved && this.isHere(a)); // other routes: flagged when visited
+    if (pending.length) {
+      const fixed = pending.filter((a) => a.fixed.level === 'fixed');
+      return { kind: 'fixed', pending, fixed, changed: pending.length - fixed.length, sig: 'f:' + pending.map((a) => `${a.id}.${a.fixed.level}`).sort().join(',') };
+    }
+    const resolved = b.annotations.filter((a) => a.resolved);
+    const open = b.annotations.length - resolved.length;
+    if (resolved.length && (!open || this.fixHandled)) return { kind: 'complete', resolved: resolved.length, open, sig: 'c:' + resolved.map((a) => a.id).sort().join(',') };
+    return null;
+  }
+
+  updateFixPrompt() {
+    if (!this.fixp) return;
+    let st = this.fixState();
+    const blocked = !!this.panel || this.confirmEl.hasAttribute('data-open');
+    // Once every flagged note is handled, the prompt offers Complete round (if anything got resolved).
+    if (st?.kind === 'fixed') this.fixSeen = true;
+    else if (this.fixSeen) {
+      this.fixSeen = false;
+      this.fixHandled = true;
+      st = this.fixState();
+      if (!st) this.fixHandled = false;
+    }
+    const show = st && this.batch.fixDismissed !== st.sig && !blocked;
+    if (!show) {
+      if (this.fixp.contains(this.shadow.activeElement)) this.btn.list.focus({ preventScroll: true });
+      this.fixp.removeAttribute('data-open');
+      if (!st || this.batch.fixDismissed === st.sig) this.fixSig = null;
+      return;
+    }
+    if (this.fixSig !== st.sig || !this.fixp.hasAttribute('data-open')) this.renderFixPrompt(st);
+    this.fixSig = st.sig;
+  }
+
+  renderFixPrompt(st) {
+    const focusedAction = this.fixp.contains(this.shadow.activeElement) ? this.shadow.activeElement.dataset.fx : null;
+    const btn = (fx, label, { primary, aria, title } = {}) => {
+      const b = h('button', { class: `btn${primary ? ' primary' : ''}`, type: 'button', 'data-fx': fx, 'aria-label': aria || null, title: title || null }, label);
+      b.addEventListener('click', () => this.onFixAction(fx));
+      return b;
+    };
+    const close = h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Dismiss', title: 'Dismiss until something else changes', 'data-fx': 'dismiss' }, icon('close'));
+    close.addEventListener('click', () => this.onFixAction('dismiss'));
+    let title;
+    let sub;
+    const actions = [];
+    if (st.kind === 'fixed') {
+      const n = st.pending.length;
+      const f = st.fixed.length;
+      title = f ? `${n} ${n === 1 ? 'note looks' : 'notes look'} fixed` : `${n} ${n === 1 ? 'note' : 'notes'} changed`;
+      sub = [f && `${f} fixed`, st.changed && `${st.changed} changed`].filter(Boolean).join(' · ') + (f ? '' : ', check it');
+      actions.push(btn('review', 'Review'));
+      if (f) actions.push(btn('resolve', 'Resolve all', { primary: true, aria: `Resolve all ${plural(f, 'fixed note')}${st.changed ? `; ${st.changed} changed stays for review` : ''}` }));
+    } else {
+      title = st.open ? `${st.resolved} resolved · ${st.open} open` : `All ${plural(st.resolved, 'note')} resolved`;
+      sub = `Round ${this.batch.round || 1}${st.open ? ' · open notes can carry over' : ''}`;
+      actions.push(btn('complete', 'Complete round', { primary: true }));
+    }
+    this.fixp.dataset.kind = st.kind;
+    this.fixp.replaceChildren(
+      h('span', { class: 'fx-ic', 'aria-hidden': 'true' }, icon('check')),
+      h('span', { class: 'fx-tx' }, h('b', null, title), h('span', null, sub)),
+      ...actions,
+      close,
+    );
+    const opening = !this.fixp.hasAttribute('data-open');
+    this.placeFixPrompt();
+    if (opening) {
+      // Position first with the entry offset in place, then open: it rises from the toolbar, never travels.
+      this.fixp.style.transition = 'none';
+      getComputedStyle(this.fixp).opacity;
+      this.fixp.style.transition = '';
+      this.fixp.setAttribute('data-open', '');
+      this.announce(`${title}. ${sub}. Review from the prompt above the toolbar.`);
+    }
+    if (focusedAction) this.fixp.querySelector(`[data-fx="${focusedAction}"]`)?.focus({ preventScroll: true });
+  }
+
+  placeFixPrompt() {
+    if (!this.tb) return;
+    const pw = this.fixp.offsetWidth;
+    const ph = this.fixp.offsetHeight;
+    const { x, y, w, h: th, corner } = this.tb;
+    const px = corner[1] === 'r' ? x + w - pw : x;
+    const below = corner[0] === 't';
+    const py = below ? y + th + 8 : y - ph - 8;
+    this.setXY(this.fixp, clamp(px, 8, innerWidth - pw - 8), clamp(py, 8, innerHeight - ph - 8));
+    this.fixp.style.setProperty('--dy', below ? '-6px' : '6px');
+  }
+
+  onFixAction(fx) {
+    const st = this.fixState();
+    if (fx === 'dismiss') {
+      this.endReview();
+      if (st) this.batch.fixDismissed = st.sig;
+      this.persist();
+      this.flush();
+      return;
+    }
+    if (fx === 'complete') return this.completeRound();
+    if (!st || st.kind !== 'fixed') return;
+    if (fx === 'review') return this.startReview(st.pending);
+    if (fx === 'resolve') {
+      const list = st.fixed.slice();
+      const entry = this.record(`Resolve ${plural(list.length, 'fixed note')}`, []);
+      for (const a of list) this.resolveAnn(a, { silent: true, entry });
+      this.showToast({ msg: `Resolved ${plural(list.length, 'fixed note')}`, undo: () => this.undoEntry(entry) });
+    }
+  }
+
+  // Review: step through the flagged notes by number; each opens at its pin with Resolve / Not fixed.
+  startReview(pending) {
+    const order = new Map(this.batch.annotations.map((a, i) => [a.id, i]));
+    this.review = { ids: pending.map((a) => a.id).sort((x, y) => order.get(x) - order.get(y)), current: null };
+    this.reviewNext();
+  }
+
+  reviewNext() {
+    const rv = this.review;
+    if (!rv) return;
+    const live = (a) => a && a.fixed && !a.resolved && !a._leaving && !a.detached && a.id !== rv.current;
+    const anns = rv.ids.map((id) => this.batch.annotations.find((a) => a.id === id));
+    const at = rv.ids.indexOf(rv.current);
+    const next = anns.find((a, i) => i > at && live(a)) || anns.find(live);
+    if (!next) return this.endReview();
+    rv.current = next.id;
+    this.togglePanel(null);
+    const g = this.geom(next);
+    const el = ON_ELEMENT(next) ? this.elementsOf(next)[0] : null;
+    const smooth = !prefersReducedMotion();
+    const offscreen = !g || g.y < 0 || g.y + g.h > innerHeight;
+    if (offscreen && el) el.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
+    else if (offscreen) scrollTo({ top: (next.point || next.area).y - innerHeight / 3, behavior: smooth ? 'smooth' : 'auto' });
+    const openIt = () => {
+      if (this.review?.current !== next.id || next.resolved || next._leaving) return;
+      this.reviewing = true;
+      this.openPop(next);
+      this.reviewing = false;
+    };
+    if (offscreen && smooth) this.after(openIt, 300);
+    else openIt();
+  }
+
+  endReview() {
+    if (!this.review) return;
+    const cur = this.review.current;
+    this.review = null;
+    if (this.active && this.active.ann.id === cur) this.closeActive(true, true);
+  }
+
+  renderReview(ann) {
+    const rv = this.review;
+    const on = !!rv && rv.current === ann.id && !!ann.fixed && !ann.resolved;
+    this.popReview.style.display = on ? '' : 'none';
+    // One Resolve button: it moves into the review bar while reviewing, back to the footer after.
+    this.popResolve.classList.toggle('primary', on);
+    if (on) this.popReview.append(this.popResolve);
+    else this.popRevert.after(this.popResolve);
+    if (!on) return;
+    const k = rv.ids.indexOf(ann.id) + 1;
+    this.popReview.dataset.level = ann.fixed.level;
+    this.revLabel.textContent = `${ann.fixed.level === 'fixed' ? 'Fixed' : 'Changed, check it'} · ${k} of ${rv.ids.length}`;
+  }
+
+  // The user checked it and it isn't fixed: drop the flags, re-baseline, keep the note open.
+  notFixed(ann) {
+    delete ann.fixed;
+    delete ann.changed;
+    if (ann.edit) delete ann.edit.landed;
+    ann.fp = this.fingerprint(ann);
+    const reviewing = this.review?.current === ann.id;
+    if (reviewing) {
+      this.reviewing = true;
+      this.closeActive(true, true);
+      this.reviewing = false;
+    }
+    this.persist();
+    this.flush();
+    this.schedule();
+    this.announce(`Note ${this.batch.annotations.indexOf(ann) + 1} kept open`);
+    if (reviewing) this.reviewNext();
+  }
+
+  confirm({ title, body, options }) {
+    this.hideToast();
+    this.togglePanel(null);
+    const prev = this.shadow.activeElement || document.activeElement;
+    const btns = options.map((o) => {
+      const b = h('button', { class: `btn${o.primary ? ' primary' : ''}${o.ghost ? ' ghost' : ''}`, type: 'button' }, o.label);
+      b.addEventListener('click', () => {
+        this.closeConfirm();
+        o.fn?.();
+      });
+      return b;
+    });
+    this.confirmEl.replaceChildren(h('b', { id: 'hm-confirm-t' }, title), body ? h('p', null, body) : null, h('div', { class: 'opts' }, btns));
+    this.confirmEl.setAttribute('aria-labelledby', 'hm-confirm-t');
+    this.confirmEl.setAttribute('data-open', '');
+    this.updateFixPrompt();
+    const cw = this.confirmEl.offsetWidth;
+    const ch = this.confirmEl.offsetHeight;
+    const { x, y, w, h: tbh, corner } = this.tb;
+    const cx = corner[1] === 'r' ? x + w - cw : x;
+    const cy = corner[0] === 'b' ? y - ch - 8 : y + tbh + 8;
+    this.setXY(this.confirmEl, clamp(cx, 8, innerWidth - cw - 8), clamp(cy, 8, innerHeight - ch - 8));
+    this.confirmEl.style.setProperty('--origin', corner[0] === 'b' ? 'bottom right' : 'top right');
+    this.confirmPrev = prev;
+    (btns.find((b) => b.classList.contains('primary')) || btns[0]).focus({ preventScroll: true });
+  }
+
+  closeConfirm() {
+    this.confirmEl.removeAttribute('data-open');
+    this.updateFixPrompt();
+    if (this.confirmEl.contains(this.shadow.activeElement)) {
+      this.shadow.activeElement.blur();
+      if (this.confirmPrev && this.confirmPrev.isConnected && this.confirmPrev.focus) this.confirmPrev.focus({ preventScroll: true });
+    }
+  }
+
+  // ================================================================ Attachments
+  async addFiles(ann, files, source) {
+    let added = 0;
+    const problems = [];
+    for (const f of files) {
+      if (this.destroyed) return;
+      const name = f.name || 'file';
+      if (f.size > MAX_FILE) {
+        problems.push(`${name} is over 50 MB (${fmtSize(f.size)}) · not attached`);
+        continue;
+      }
+      const att = { id: uid(), type: f.type || TYPE_BY_EXT[extOf(name)] || 'application/octet-stream', size: f.size, name, source };
+      try {
+        await f.slice(0, 1).arrayBuffer(); // folders and unreadable files fail here, not later in a copy
+        if (!this.guest) {
+          await this.readDocument(att, f);
+          await this.measure(att, f);
+        }
+        if (this.destroyed) return;
+        await this.store.putBlob(att.id, f);
+        if (this.destroyed) {
+          await this.store.deleteBlobs([att.id]);
+          return;
+        }
+      } catch (e) {
+        problems.push(`Could not read ${name} · not attached${e?.message ? ` (${e.message})` : ''}`);
+        continue;
+      }
+      if (!this.guest) this.urls.set(att.id, URL.createObjectURL(f));
+      ann.attachments.push(att);
+      added++;
+    }
+    if (added) {
+      this.changed(ann);
+      if (this.active?.ann === ann) this.renderThumbs(ann);
+      this.announce(`${plural(added, 'attachment')} added`);
+    }
+    if (problems.length) this.showToast({ msg: problems[0], detail: problems.slice(1).join(' · ') || null, error: true });
+  }
+
+  // Text files: the first TEXT_INLINE bytes go inline in the copy. PDFs: page count when it is cheap.
+  async readDocument(att, file) {
+    const ext = extOf(att.name);
+    if (TEXT_EXT.test(ext) || /^text\//.test(att.type) || att.type === 'application/json') {
+      let text = await file.slice(0, TEXT_INLINE).text();
+      if (file.size > TEXT_INLINE) {
+        const cut = text.lastIndexOf('\n');
+        if (cut > TEXT_INLINE / 2) text = text.slice(0, cut);
+        att.textTruncated = true;
+        att.textBytes = new Blob([text]).size;
+      }
+      att.text = text.replace(/\uFFFD$/, '');
+    } else if ((ext === 'pdf' || att.type === 'application/pdf') && file.size <= 20 * 1024 * 1024) {
+      const raw = new TextDecoder('latin1').decode(await file.arrayBuffer());
+      const pages = (raw.match(/\/Type\s*\/Page(?![a-zA-Z])/g) || []).length;
+      if (pages) att.pages = pages;
+    }
+  }
+
+  async measure(att, blob) {
+    try {
+      if (att.type.startsWith('image/')) {
+        const bmp = await createImageBitmap(blob);
+        att.width = bmp.width;
+        att.height = bmp.height;
+        bmp.close?.();
+      } else if (att.type.startsWith('video/')) {
+        const v = document.createElement('video');
+        v.preload = 'metadata';
+        v.muted = true;
+        const url = URL.createObjectURL(blob);
+        v.src = url;
+        await new Promise((r) => {
+          const signal = this.lifetime.signal;
+          const done = () => {
+            this.clearAfter(timeout);
+            signal.removeEventListener('abort', done);
+            v.onloadedmetadata = v.onerror = null;
+            r();
+          };
+          const timeout = this.after(done, 1500);
+          if (signal.aborted) return done();
+          v.onloadedmetadata = v.onerror = done;
+          signal.addEventListener('abort', done, { once: true });
+        });
+        if (v.videoWidth) {
+          att.width = v.videoWidth;
+          att.height = v.videoHeight;
+        }
+        if (Number.isFinite(v.duration) && !att.duration) att.duration = Math.round(v.duration * 10) / 10;
+        URL.revokeObjectURL(url);
+      }
+    } catch {
+      /* dimensions are optional */
+    }
+  }
+
+  async urlFor(att) {
+    if (this.urls.has(att.id)) return this.urls.get(att.id);
+    const blob = await this.store.getBlob(att.id);
+    if (!blob || this.destroyed) return null;
+    if (this.urls.has(att.id)) return this.urls.get(att.id);
+    const u = URL.createObjectURL(blob);
+    this.urls.set(att.id, u);
+    return u;
+  }
+
+  thumb(att, { onRemove, onCopy, small } = {}) {
+    const isVideo = att.type.startsWith('video/');
+    const isImage = att.type.startsWith('image/');
+    const doc = this.guest || !isMedia(att);
+    const media = doc ? null : isVideo ? h('video', { muted: true, preload: 'metadata', playsinline: true }) : h('img', { alt: '' });
+    if (media) this.urlFor(att).then((u) => u && (media.src = u));
+    const tools = h('span', { class: 'tools' });
+    if (onCopy && isImage) {
+      const b = h('button', { type: 'button', 'aria-label': 'Copy image', title: 'Copy image' }, icon('copy', 12));
+      b.addEventListener('click', onCopy);
+      tools.append(b);
+    }
+    if (onRemove) {
+      const b = h('button', { type: 'button', 'aria-label': 'Remove attachment', title: 'Remove' }, icon('close', 12));
+      b.addEventListener('click', onRemove);
+      tools.append(b);
+    }
+    const label = isVideo ? (att.duration ? `${att.duration.toFixed(0)}s` : 'VID') : (att.type.split('/')[1] || 'IMG').toUpperCase().slice(0, 4);
+    if (doc) {
+      // Documents: a compact card (icon, name, extension · size) instead of a preview.
+      const ext = this.guest ? this.guest.fileTag(att) : (extOf(att.name) || extFor(att.type, att.name)).toUpperCase();
+      const sub = `${ext} · ${fmtSize(att.size)}`;
+      return h(
+        'span',
+        { class: 'thumb', 'data-file': '', title: `${att.name || 'file'} · ${att.type} · ${fmtSize(att.size)}${att.pages ? ` · ${plural(att.pages, 'page')}` : ''}` },
+        icon('file'),
+        h('span', { class: 'fmeta' }, h('span', { class: 'fname' }, att.name || 'file'), small ? null : h('span', { class: 'fsub' }, sub)),
+        tools,
+      );
+    }
+    return h('span', { class: 'thumb', title: `${att.type} ${att.width ? `${att.width}×${att.height}` : ''}`.trim() }, media, small ? null : h('span', { class: 'kind' }, label), tools);
+  }
+
+  renderThumbs(ann) {
+    this.popThumbs.replaceChildren(
+      ...ann.attachments.map((att) =>
+        this.thumb(att, {
+          onCopy: this.guest ? null : () => this.copyAttachment(att),
+          onRemove: () => {
+            ann.attachments = ann.attachments.filter((a) => a !== att);
+            this.releaseBlobs([att.id]);
+            this.renderThumbs(ann);
+            this.changed(ann);
+            this.placePop();
+          },
+        }),
+      ),
+    );
+    this.placePop();
+  }
+
+  copyAttachment(att) {
+    const p = this.clipboardWrite({ 'image/png': toPNG(this.store.getBlob(att.id)) });
+    p.then(() => this.showToast({ msg: 'Copied image', ok: true })).catch((e) => this.showToast({ msg: `Could not copy image: ${e.message}`, error: true }));
+  }
+
+  // ================================================================ Edit text
+  // The editable thing under a hovered element: an input/textarea, or the element's own text.
+  editTarget(el) {
+    if (!el || el === document.body || el.closest?.('hitmark-overlay')) return null;
+    if (this.guest && el.closest('input, textarea, select, [contenteditable], [role="textbox"]')) return null;
+    if (fieldAttr(el)) return el;
+    return ownText(el) ? el : null;
+  }
+
+  caretAt(x, y) {
+    const prev = this.catcher.style.display;
+    this.catcher.style.display = 'none';
+    let node = null;
+    let offset = 0;
+    try {
+      if (document.caretPositionFromPoint) {
+        const p = document.caretPositionFromPoint(x, y);
+        if (p) (node = p.offsetNode), (offset = p.offset);
+      } else if (document.caretRangeFromPoint) {
+        const r = document.caretRangeFromPoint(x, y);
+        if (r) (node = r.startContainer), (offset = r.startOffset);
+      }
+    } finally {
+      this.catcher.style.display = prev;
+    }
+    return node && node.nodeType === 3 && node.getRootNode() === document ? { node, offset } : null;
+  }
+
+  // Click (or drag from (x, y) to `to`) in Edit text mode.
+  startEditAt(x, y, to) {
+    const el = this.elementAt(x, y);
+    const target = this.editTarget(el);
+    if (!target) return this.announce('No text here to edit. Point at a heading, label, link or field.');
+    if (fieldAttr(target)) return this.beginFieldEdit(target);
+    let node = null;
+    let a = 0;
+    const c = this.caretAt(x, y);
+    if (c && c.node.parentElement === target && c.node.data.trim()) (node = c.node), (a = c.offset);
+    else if ((node = textNodeAt(target, x, y))) a = offsetAt(node, x, y);
+    if (!node) return;
+    let b = a;
+    if (to) {
+      const c2 = this.caretAt(to.x, to.y);
+      b = c2 && c2.node === node ? c2.offset : offsetAt(node, to.x, to.y);
+    } else [a, b] = wordAt(node.data, a);
+    this.beginTextEdit(node, Math.min(a, b), Math.max(a, b));
+  }
+
+  // Keyboard path: Enter on the element chosen with the arrow keys edits its first text (all selected).
+  startEditEl(el) {
+    const target = this.editTarget(el);
+    if (!target) return this.announce(`${shortLabel(el)} has no text of its own. Use the arrow keys to move to one that does.`);
+    if (fieldAttr(target)) return this.beginFieldEdit(target);
+    const node = ownText(target);
+    this.beginTextEdit(node, 0, node.data.length);
+  }
+
+  // Enter with a text selection on the page edits that selection (clamped to its first text node).
+  editSelection() {
+    const sel = document.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
+    const r = sel.getRangeAt(0);
+    const node = r.startContainer;
+    if (node.nodeType !== 3 || !node.data.trim() || !this.editTarget(node.parentElement)) return false;
+    const end = r.endContainer === node ? r.endOffset : node.data.length;
+    this.beginTextEdit(node, r.startOffset, end);
+    return true;
+  }
+
+  // Wrap the trimmed core of ONE text node in a plaintext-only editing host. Leading/trailing
+  // whitespace stays outside, so the raw text (and the original node object) round-trips exactly.
+  beginTextEdit(node, a, b) {
+    if (this.editing) this.commitEdit();
+    this.closeActive(true, true);
+    const el = node.parentElement;
+    const D = node.data;
+    const lead = D.match(/^\s*/)[0];
+    const trail = D.slice(lead.length).match(/\s*$/)[0];
+    const core = D.slice(lead.length, D.length - trail.length);
+    if (!core) return;
+    const existing = this.textAnnFor(el, node, null);
+    const desc = existing ? null : describe(el, { style: true });
+    const source = existing ? null : this.sourceOf(el);
+    const textIndex = directTexts(el).indexOf(node);
+    const wrap = document.createElement('hitmark-edit');
+    wrap.style.cssText = 'outline:none;cursor:text;white-space:inherit';
+    wrap.contentEditable = 'plaintext-only';
+    if (wrap.contentEditable !== 'plaintext-only') wrap.contentEditable = 'true';
+    wrap.spellcheck = false;
+    wrap.textContent = core;
+    const leadN = lead ? document.createTextNode(lead) : null;
+    const trailN = trail ? document.createTextNode(trail) : null;
+    node.replaceWith(...[leadN, wrap, trailN].filter(Boolean));
+    // While wrapped, el.textContent still equals the original element text.
+    this.editing = { el, node, wrap, leadN, trailN, lead, trail, core, target: wrap, textIndex, desc, source, ann: existing, elBefore: el.textContent, multiline: multiline(el) };
+    this.afterBegin();
+    wrap.focus({ preventScroll: true });
+    const t = wrap.firstChild;
+    const s = clamp(a - lead.length, 0, core.length);
+    const e = clamp(b - lead.length, 0, core.length);
+    const sel = document.getSelection();
+    sel.removeAllRanges();
+    const r = document.createRange();
+    r.setStart(t, s);
+    r.setEnd(t, e);
+    sel.addRange(r);
+  }
+
+  // Inputs: edit the value in place; a placeholder is edited as a temporary value, then written back.
+  beginFieldEdit(field) {
+    if (this.editing) this.commitEdit();
+    this.closeActive(true, true);
+    const attr = fieldAttr(field);
+    const existing = this.textAnnFor(field, null, attr);
+    const desc = existing ? null : describe(field, { style: true });
+    const source = existing ? null : this.sourceOf(field);
+    const origValue = field.value;
+    const before = elementText(field, attr);
+    if (attr === 'placeholder') field.value = before;
+    this.editing = { el: field, field, attr, origValue, core: before, target: field, desc, source, ann: existing, elBefore: before, multiline: multiline(field) };
+    this.afterBegin();
+    field.focus({ preventScroll: true });
+    field.select?.();
+  }
+
+  afterBegin() {
+    this.root.setAttribute('data-editing', '');
+    this.syncCatcher();
+    this.hoverEl = null;
+    this.announce('Editing. Enter saves, Escape cancels.');
+    this.schedule();
+  }
+
+  onEditKey(e) {
+    const ed = this.editing;
+    if (e.isComposing) return;
+    const own = e.composedPath().includes(ed.target);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return this.cancelEdit();
+    }
+    if (e.key === 'Enter') {
+      e.stopImmediatePropagation();
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey) {
+        if (!ed.multiline) e.preventDefault();
+        else if (!ed.field) (e.preventDefault(), document.execCommand('insertText', false, '\n'));
+        return;
+      }
+      e.preventDefault();
+      return this.commitEdit();
+    }
+    if (own) e.stopPropagation(); // the page's own shortcuts must not fire while typing here
+  }
+
+  fenceEdit(e) {
+    const path = e.composedPath();
+    if (this.swallow && !path.includes(this.host)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.type === 'click') this.swallow = false;
+      return;
+    }
+    const ed = this.editing;
+    if (!ed) return;
+    if (path.includes(ed.target)) {
+      // Caret placement and selection only: no navigation, no click handlers on links/buttons.
+      e.stopImmediatePropagation();
+      if (e.type === 'click' || e.type === 'auxclick') e.preventDefault();
+      return;
+    }
+    if (path.includes(ed.el)) {
+      // Padding or a sibling child of the edited element: keep editing, keep focus, do nothing else.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (e.type !== 'pointerdown') return;
+    if (path.includes(this.host)) return void this.commitEdit();
+    // Click outside: commit and swallow the rest of this gesture so the page does not act on it.
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    this.swallow = true;
+    this.clearAfter(this.swallowT);
+    this.swallowT = this.after(() => (this.swallow = false), 800);
+    this.commitEdit();
+  }
+
+  // Put the page back together (one original text node) and return the edited raw text.
+  endEditDom(ed, keep) {
+    this.editing = null;
+    this.root.removeAttribute('data-editing');
+    this.syncCatcher();
+    if (ed.field) {
+      const now = ed.field.value;
+      if (ed.attr === 'placeholder') ed.field.value = ed.origValue;
+      if (!keep) {
+        if (ed.attr === 'value') ed.field.value = ed.origValue;
+      } else if (ed.attr === 'placeholder') ed.field.setAttribute('placeholder', now);
+      ed.field.blur();
+      return now;
+    }
+    let core = ed.wrap.textContent;
+    if (!ed.core.includes('\u00a0')) core = core.replace(/\u00a0/g, ' '); // contenteditable types nbsp for spaces
+    const raw = ed.lead + (keep ? core : ed.core) + ed.trail;
+    if (document.activeElement === ed.wrap) ed.wrap.blur();
+    document.getSelection()?.removeAllRanges();
+    ed.node.data = raw;
+    if (ed.wrap.isConnected) ed.wrap.replaceWith(ed.node);
+    ed.leadN?.remove();
+    ed.trailN?.remove();
+    return raw;
+  }
+
+  cancelEdit() {
+    const ed = this.editing;
+    if (!ed) return;
+    this.endEditDom(ed, false);
+    this.announce('Edit cancelled');
+    this.schedule();
+  }
+
+  // Commit never opens the popover: the edit is recorded (pin + red marker) and the user stays in
+  // Edit text mode with focus on the page, ready for the next piece of text. The note, diff and
+  // Revert live behind the pin / list entry.
+  commitEdit() {
+    const ed = this.editing;
+    if (!ed) return;
+    const raw = this.endEditDom(ed, true);
+    const field = !!ed.field;
+    const before = field ? ed.core : ed.lead + ed.core + ed.trail;
+    const coreAfter = field ? raw : raw.slice(ed.lead.length, raw.length - ed.trail.length);
+    const same = field ? raw === before : norm(coreAfter) === norm(ed.core) && coreAfter.trim() === ed.core.trim();
+    if (same) {
+      this.announce('No change');
+      this.schedule();
+      return;
+    }
+    let ann = ed.ann;
+    const prior = ann && this.batch.annotations.includes(ann) ? this.stateOf(ann) : null;
+    if (ann) {
+      // Same element again: update the one annotation; editing back to the original drops it.
+      const e = ann.edit;
+      if (raw === e.nodeBefore || norm(raw) === norm(e.nodeBefore)) {
+        if (!field) ed.node.data = e.nodeBefore;
+        ann._applied = true;
+        ann._node = field ? ed.field : ed.node;
+        return this.revertEdit(ann, { msg: 'Back to the original text · edit removed', before: prior });
+      }
+      e.nodeAfter = raw;
+      e.after = norm(field ? raw : ed.el.textContent);
+      const segBefore = field ? e.nodeBefore : e.nodeBefore.trim();
+      e.segment = changedSegment(segBefore, field ? raw : coreAfter.trim());
+      e.edited = Date.now();
+      delete ann.changed;
+      if (e.landed) delete e.landed;
+    } else {
+      const segBefore = field ? before : ed.core.trim();
+      ann = {
+        id: uid(),
+        v: NOTE_VERSION,
+        kind: 'text',
+        route: this.route,
+        note: '',
+        created: Date.now(),
+        attachments: [],
+        targets: [ed.desc],
+        edit: {
+          attr: field ? ed.attr : null,
+          textIndex: field ? null : ed.textIndex,
+          before: norm(ed.elBefore),
+          after: norm(field ? raw : ed.el.textContent),
+          nodeBefore: before,
+          nodeAfter: raw,
+          segment: changedSegment(segBefore, field ? raw : coreAfter.trim()),
+          ...ed.source,
+        },
+      };
+      if (this.guest) {
+        ann.reviewViewport = { width: innerWidth, height: innerHeight };
+        ann.reviewSelectors = [this.guest.selector(ed.el)];
+      }
+      if (this.ui.marksHidden) this.setMarksHidden(false);
+      this.batch.annotations.push(ann);
+    }
+    const num = this.batch.annotations.indexOf(ann) + 1;
+    this.record(prior ? `Edit text ${num}` : `Add text edit ${num}`, [prior || { id: ann.id, index: num - 1, state: null }]);
+    if (!field) ann.edit.occurrences = this.occurrencesOf(ann, ed.node);
+    ann._applied = true;
+    ann._node = field ? ed.field : ed.node;
+    delete ann._lost;
+    ann.fp = this.fingerprint(ann);
+    this.persist();
+    this.flush();
+    this.schedule();
+    const n = this.batch.annotations.indexOf(ann) + 1;
+    this.announce(`Text edit saved as note ${n}`);
+  }
+
+  // Where an edit lives in source: the element's markup before the edit and its parent.
+  sourceOf(el) {
+    const p = el.parentElement;
+    return { html: snippet(el), parent: p ? { tag: p.localName, selector: robustSelector(p) } : null };
+  }
+
+  // How often the edit's 'before' string shows in the page's visible text, counted against the
+  // pre-edit page: live edits (this one and any others applied) are read as their 'before' text.
+  occurrencesOf(ann, node) {
+    const before = new Map([[node, ann.edit.nodeBefore]]);
+    for (const a of this.batch.annotations) if (a.kind === 'text' && a._applied && a._node && !a.edit.attr && a !== ann) before.set(a._node, a.edit.nodeBefore);
+    const needle = ann.edit.segment.before;
+    const visible = countVisible(needle, { skip: (n) => n === this.host || n.localName === 'hitmark-overlay', textFor: (n) => (before.has(n) ? before.get(n) : n.data) });
+    return { visible, title: !!needle.trim() && norm(document.title).includes(norm(needle)) };
+  }
+
+  // The unresolved text annotation already recorded for this text node / field, if any.
+  textAnnFor(el, node, attr) {
+    return this.batch.annotations.find((a) => {
+      if (a.kind !== 'text' || a.resolved || !this.isHere(a)) return false;
+      if (attr) return a.edit.attr === attr && this.elementsOf(a)[0] === el;
+      if (a.edit.attr) return false;
+      const loc = this.locateEdit(a);
+      return loc && loc.node === node;
+    });
+  }
+
+  // Find what an edit points at now: { el, node?, value } (value = raw current text).
+  locateEdit(a) {
+    if (a._applied && a._node?.isConnected) {
+      const v = a.edit.attr ? elementText(a._node, a.edit.attr) : a._node.data;
+      return { el: a.edit.attr ? a._node : a._node.parentElement, node: a.edit.attr ? null : a._node, value: v };
+    }
+    const el = this.elementsOf(a)[0];
+    if (!el) return null;
+    if (a.edit.attr) return { el, node: null, value: elementText(el, a.edit.attr) };
+    const texts = directTexts(el);
+    const e = a.edit;
+    const at = texts[e.textIndex];
+    const node = (at && (at.data === e.nodeBefore || at.data === e.nodeAfter) && at) || texts.find((t) => t.data === e.nodeAfter) || texts.find((t) => t.data === e.nodeBefore) || at || null;
+    return { el, node, value: node ? node.data : el.textContent };
+  }
+
+  writeEdit(a, loc, raw) {
+    if (a.edit.attr === 'value') loc.el.value = raw;
+    else if (a.edit.attr === 'placeholder') loc.el.setAttribute('placeholder', raw);
+    else if (loc.node) loc.node.data = raw;
+    else return false;
+    return true;
+  }
+
+  // On load / undo / late render: apply edits whose target shows the 'before' text. If the page shows
+  // the 'after' text instead, the source was likely fixed: flag it through the changed flow.
+  applyEdits() {
+    let dirty = false;
+    for (const a of this.batch.annotations) if (this.isHere(a) && this.syncEdit(a)) dirty = true;
+    if (dirty) this.persist();
+    this.schedule();
+  }
+
+  // Returns true when a flag changed. A live edit whose node was replaced or reset (framework
+  // re-render, HMR) is flagged, never re-applied over the framework and never dropped.
+  syncEdit(a) {
+    if (a.kind !== 'text' || a.resolved || this.editing || this.guest?.isIdle()) return false;
+    const e = a.edit;
+    if (a._applied) {
+      const n = a._node;
+      const v = n && n.isConnected ? (e.attr ? elementText(n, e.attr) : n.data) : null;
+      if (v === e.nodeAfter) return false;
+      a._applied = false;
+      a._node = null;
+      a._lost = true; // until the next page load: don't fight the framework that reset it
+      const loc = this.locateEdit(a);
+      if (loc && norm(loc.value) === norm(e.nodeAfter)) e.landed ||= Date.now();
+      a.changed = Date.now();
+      return true;
+    }
+    const loc = this.locateEdit(a);
+    if (!loc) return false;
+    if (!a._lost && loc.value === e.nodeBefore && this.writeEdit(a, loc, e.nodeAfter)) {
+      a._applied = true;
+      a._node = e.attr ? loc.el : loc.node;
+      if (!a.fp || a.fp.missing) a.fp = this.fingerprint(a);
+      return false;
+    }
+    if (a.changed) return false;
+    if (norm(loc.value) === norm(e.nodeAfter)) e.landed ||= Date.now();
+    a.changed = Date.now();
+    return true;
+  }
+
+  // Only text we wrote ourselves is put back: when the page shows the 'after' text because the source
+  // was fixed (landed), that text belongs to the page and must survive archive / delete / revert.
+  unapplyEdit(a) {
+    if (a.kind !== 'text') return;
+    const loc = a._applied ? this.locateEdit(a) : null;
+    if (loc && loc.value === a.edit.nodeAfter) this.writeEdit(a, loc, a.edit.nodeBefore);
+    a._applied = false;
+    a._node = null;
+  }
+
+  revertEdit(ann, { msg, before } = {}) {
+    if (this.active?.ann === ann) this.closeActive(false, true);
+    const n = this.batch.annotations.indexOf(ann) + 1;
+    const entry = this.record(`Revert text edit ${n}`, [before || this.stateOf(ann)]);
+    this.unapplyEdit(ann);
+    this.batch.annotations = this.batch.annotations.filter((a) => a !== ann);
+    this.persist();
+    this.flush();
+    this.schedule();
+    this.showToast({ msg: msg || 'Text reverted · edit removed', undo: () => this.undoEntry(entry) });
+  }
+
+  // Viewport rect of the edited text (its line boxes), falling back to the element.
+  editRect(ann) {
+    const rects = this.editRects(ann);
+    if (!rects.length) return null;
+    const l = Math.min(...rects.map((r) => r.left));
+    const t = Math.min(...rects.map((r) => r.top));
+    const r = Math.max(...rects.map((r) => r.right));
+    const b = Math.max(...rects.map((r) => r.bottom));
+    return { x: l, y: t, w: r - l, h: b - t, last: rects[rects.length - 1] };
+  }
+
+  editRects(ann) {
+    if (ann.kind !== 'text') return [];
+    const loc = this.locateEdit(ann);
+    if (!loc) return [];
+    if (ann.edit.attr || !loc.node || !loc.node.data.trim()) {
+      const r = loc.el.getBoundingClientRect();
+      return r.width || r.height ? [r] : [];
+    }
+    const range = document.createRange();
+    const d = loc.node.data;
+    range.setStart(loc.node, d.length - d.trimStart().length);
+    range.setEnd(loc.node, d.trimEnd().length);
+    return [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5).slice(0, 60);
+  }
+
+  renderDiff(ann) {
+    if (ann.kind !== 'text') return this.popDiff.replaceChildren();
+    const s = ann.edit.segment;
+    const line = (sign, text, cls) => h('div', { class: `dl ${cls}` }, h('span', { class: 'sg', 'aria-hidden': 'true' }, sign), h('span', { class: 'tx' }, text || '∅'));
+    this.popDiff.replaceChildren(
+      h('span', { class: 'sr' }, 'Before:'),
+      line('−', norm(s.before), 'del'),
+      h('span', { class: 'sr' }, 'After:'),
+      line('+', norm(s.after), 'ins'),
+      ...(ann.edit.attr ? [h('div', { class: 'dattr' }, `${ann.edit.attr} attribute`)] : []),
+    );
+  }
+
+  // Red marks under every live edit; a neutral ring around the text being edited; the hover outline.
+  drawEdits() {
+    const boxes = [];
+    for (const a of this.batch.annotations) {
+      if (a.kind !== 'text' || a.resolved || a.detached || !a._applied || this.ui.collapsed || this.settling || !this.isHere(a)) continue;
+      for (const r of this.editRects(a)) {
+        if (r.bottom < 0 || r.top > innerHeight) continue;
+        boxes.push([r, this.active?.ann === a]);
+      }
+    }
+    sync(this.emarks, boxes.length, () => h('div', { class: 'emark' }));
+    boxes.forEach(([r, on], i) => place(this.emarks.children[i], { x: r.left, y: r.top, w: r.width, h: r.height }, on));
+    const ed = this.editing;
+    if (ed && ed.target.isConnected) {
+      const r = ed.target.getBoundingClientRect();
+      place(this.ering, { x: r.left - 5, y: r.top - 2, w: r.width + 10, h: r.height + 4 }); // room for the caret
+      this.ering.setAttribute('data-on', '');
+    } else this.ering.removeAttribute('data-on');
+  }
+
+  // ================================================================ Popover
+  openPop(ann) {
+    if (this.active && this.active.ann !== ann) this.closeActive(true, true);
+    this.togglePanel(null);
+    // Saved notes: remember how they looked, so a change made in the popover is one undo step.
+    this.active = { ann, before: ann.draft || !this.batch.annotations.includes(ann) ? null : this.stateOf(ann) };
+    const idx = this.batch.annotations.indexOf(ann);
+    this.popNum.textContent = String(idx >= 0 ? idx + 1 : this.batch.annotations.length + 1);
+    const t = ann.targets[0];
+    let titleText = KIND_LABEL[ann.kind];
+    let sub = '';
+    if (ann.kind === 'point') {
+      titleText += t ? ` on ${t.component?.name || t.tag}${t.text ? ` “${t.text.slice(0, 28)}”` : ''}` : '';
+      sub = `${ann.point.x}, ${ann.point.y}${t ? ` · ${t.selector}` : ''}`;
+    } else if (ann.kind === 'area') {
+      titleText += ` · ${plural(ann.targets.length, 'element')}`;
+      sub = `${ann.area.w} × ${ann.area.h} at ${ann.area.x}, ${ann.area.y}${ann.container ? ` · ${ann.container.selector}` : ''}`;
+    } else if (ann.kind === 'text') {
+      const ed = ann.edit;
+      titleText = `${ed.attr === 'placeholder' ? 'Placeholder edit' : 'Text edit'} on ${t.tag} “${norm(ed.segment.before).slice(0, 28) || '∅'}”`;
+      sub = t.selector;
+    } else {
+      titleText = `${t.component?.name ? t.component.name + ' · ' : ''}${shortLabel(this.elementsOf(ann)[0] || { localName: t.tag, id: '', classList: t.classes })}`;
+      sub = t.selector + (ann.targets.length > 1 ? `  +${ann.targets.length - 1}` : '');
+    }
+    this.popTitle.textContent = titleText;
+    this.popSub.textContent = sub;
+    this.popSub.title = sub;
+    this.popNote.value = ann.note || '';
+    const isText = ann.kind === 'text';
+    this.popDelete.style.visibility = ann.draft ? 'hidden' : 'visible';
+    this.popDelete.style.display = isText ? 'none' : '';
+    this.popRevert.style.display = isText && !ann.resolved ? '' : 'none';
+    this.popResolve.style.display = ann.draft || ann.resolved ? 'none' : '';
+    this.renderDiff(ann);
+    this.renderReview(ann);
+    this.guest?.showReactions(ann);
+    this.popNote.placeholder = this.guest ? this.actAttach.title : isText ? 'Optional note: why this wording? Paste or drop images or files here.' : 'What should change? Paste or drop images, videos or files here.';
+    // Opening a flagged note counts as "checked it": clear the flag and re-fingerprint.
+    if (ann.changed) {
+      delete ann.changed;
+      ann.fp = this.fingerprint(ann);
+      this.popSub.textContent = ann.edit?.landed ? `Page already shows the new text: likely fixed · ${sub}` : `Target changed, check it · ${sub}`;
+      this.persist();
+    }
+    this.renderThumbs(ann);
+    this.autosize();
+    this.pop.setAttribute('data-open', '');
+    this.placePop();
+    this.schedule();
+    this.popNote.focus({ preventScroll: true });
+  }
+
+  placePop() {
+    const ann = this.active?.ann;
+    if (!ann) return;
+    const g = this.geom(ann);
+    const pw = this.pop.offsetWidth;
+    const ph = this.pop.offsetHeight;
+    let x = innerWidth / 2 - pw / 2;
+    let y = innerHeight / 2 - ph / 2;
+    // The point the popover grows from: the edge of the target it hangs off.
+    let ax = x + pw / 2;
+    let ay = y + ph / 2;
+    if (g) {
+      // A point pin's body may sit below or above the point: hang the popover clear of it.
+      const pb = ann.kind === 'point' && this.pinBoxes?.get(ann.id);
+      const bottom = Math.max(g.y + g.h, pb ? pb.b - 14 + 6 : -Infinity);
+      x = ann.kind === 'point' ? g.x - 12 : g.x;
+      ax = g.x;
+      if (innerHeight - bottom >= ph + 20) (y = bottom + (ann.kind === 'point' ? 14 : 8)), (ay = bottom);
+      else if (g.y >= ph + 32) (y = g.y - ph - (ann.kind === 'point' ? 32 : 8)), (ay = g.y);
+      else {
+        y = clamp(g.y, 8, innerHeight - ph - 8);
+        ay = g.y + g.h / 2;
+        const right = g.x + g.w + 16 + pw < innerWidth;
+        x = right ? g.x + g.w + 16 : g.x - pw - 16;
+        ax = right ? g.x + g.w : g.x;
+      }
+    }
+    x = clamp(x, 8, innerWidth - pw - 8);
+    y = clamp(y, 8, innerHeight - ph - 8);
+    this.setXY(this.pop, x, y);
+    this.pop.style.setProperty('--origin', `${Math.round(clamp(ax - x, 0, pw))}px ${Math.round(clamp(ay - y, 0, ph))}px`);
+  }
+
+  autosize() {
+    const ta = this.popNote;
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.min(180, Math.max(64, ta.scrollHeight))}px`;
+  }
+
+  // save=true keeps edits; drafts with nothing in them vanish either way.
+  closeActive(save, silent) {
+    const a = this.active;
+    if (!a) return;
+    const ann = a.ann;
+    if (save) ann.note = this.popNote.value;
+    if (this.review && !this.reviewing && this.review.current === ann.id && !ann._leaving) this.review = null;
+    this.pop.removeAttribute('data-open');
+    // Hand keys back to the page: a hidden-but-focused textarea would swallow Esc and shortcuts.
+    if (this.pop.contains(this.shadow.activeElement)) this.shadow.activeElement.blur();
+    this.active = null;
+    const empty = !ann.note.trim() && !ann.attachments.length && ann.kind !== 'text';
+    const b = a.before;
+    const edited = b && this.batch.annotations.includes(ann) && (b.state.note !== ann.note || JSON.stringify(attIds(b.state)) !== JSON.stringify(attIds(ann)));
+    if (edited) this.record(`${!ann.draft && empty && save ? 'Delete' : 'Edit'} note ${b.index + 1}`, [b]);
+    if (ann.draft && !empty && save) this.changed(ann);
+    else if (!ann.draft && empty && save) this.batch.annotations = this.batch.annotations.filter((x) => x !== ann);
+    this.selection = [];
+    this.persist();
+    this.flush();
+    this.schedule();
+    if (!silent && this.mode) this.announce('Saved. Keep pointing, or Esc to stop.');
+  }
+
+  // ================================================================ Panels: list + menu
+  togglePanel(name) {
+    if (this.guest && name === 'menu') return;
+    const next = name && this.panel === name ? null : name;
+    if (this.panel === next) return;
+    // Return focus to the trigger so a hidden panel never keeps (and swallows) keyboard focus.
+    // In the compact toolbar the list and copy-target triggers live in the More menu: focus goes back to More.
+    const focus = this.shadow.activeElement;
+    const back = (el) => ((this.compact ? this.btn.overflow : el).focus({ preventScroll: true }));
+    if (focus && this.panel === 'menu' && this.menu.contains(focus)) back(this.more);
+    if (focus && this.panel === 'list' && this.list.contains(focus)) back(this.btn.list);
+    if (focus && this.panel === 'overflow' && this.omenu.contains(focus)) this.btn.overflow.focus({ preventScroll: true });
+    this.list.removeAttribute('data-open');
+    this.menu.removeAttribute('data-open');
+    this.omenu.removeAttribute('data-open');
+    this.btn.list.setAttribute('aria-pressed', 'false');
+    this.more.setAttribute('aria-expanded', 'false');
+    this.btn.overflow.setAttribute('aria-expanded', 'false');
+    this.panel = next;
+    if (next === 'list') {
+      this.closeActive(true, true);
+      this.setMode(null);
+      this.btn.list.setAttribute('aria-pressed', 'true');
+      this.renderList();
+      this.list.setAttribute('data-open', '');
+      this.placeNear(this.list);
+      (this.lBody.querySelector('.item, .btn') || this.tabBatch).focus({ preventScroll: true });
+    } else if (next === 'menu') {
+      this.renderMenu();
+      this.more.setAttribute('aria-expanded', 'true');
+      this.menu.setAttribute('data-open', '');
+      this.placeNear(this.menu, this.send);
+      this.menuList.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+      this.checkCompanion().then(() => !this.destroyed && this.panel === 'menu' && this.renderMenu(true));
+    } else if (next === 'overflow') {
+      this.renderOverflow();
+      this.btn.overflow.setAttribute('aria-expanded', 'true');
+      this.omenu.setAttribute('data-open', '');
+      this.placeNear(this.omenu, this.btn.overflow);
+      this.omenuList.querySelector('.mi:not([disabled])')?.focus({ preventScroll: true });
+    }
+    this.updateFixPrompt();
+  }
+
+  setTab(tab) {
+    this.tab = tab;
+    this.tabBatch.setAttribute('aria-selected', String(tab === 'batch'));
+    this.tabHist.setAttribute('aria-selected', String(tab === 'history'));
+    this.renderList();
+    this.placeNear(this.list);
+  }
+
+  renderList() {
+    const b = this.batch;
+    const open = b.annotations.filter((a) => !a.resolved);
+    const n = open.length;
+    const nAtt = allAtts(b).length;
+    const nNew = open.filter((a) => isNewSinceCopy(b, a)).length;
+    this.lCount.textContent = `Round ${b.round || 1}${b.copiedAt ? ' · copied' : ''} · ${plural(n, 'note')}${nNew ? ` · ${nNew} new since copy` : ''} · ${plural(nAtt, 'file')}`;
+    this.lFootInfo.textContent = '';
+    for (const el of [this.lClear, this.lComplete]) el.style.display = this.tab === 'batch' ? '' : 'none';
+    this.lClear.disabled = !b.annotations.length;
+    this.lComplete.disabled = !b.annotations.length;
+    if (this.tab === 'history') return this.renderHistory();
+    const nodes = [];
+    if (!b.annotations.length) {
+      nodes.push(
+        h(
+          'div',
+          { class: 'empty' },
+          h('b', null, this.guest ? 'Point, describe, share' : 'Point, describe, copy'),
+          this.guest ? 'Notes stay here until you choose to share them.' : 'Notes collect here. Copying keeps them on the page until you resolve them or complete the round.',
+          h(
+            'div',
+            { class: 'steps' },
+            h('div', { class: 'row' }, h('span', { class: 'n' }, '1'), 'Point at a spot or drag an area', h('kbd', null, 'C')),
+            h('div', { class: 'row' }, h('span', { class: 'n' }, '2'), this.guest ? 'Describe it, optionally attach files' : 'Describe it, paste or drop files', h('kbd', null, `${modKey}V`)),
+            h('div', { class: 'row' }, h('span', { class: 'n' }, '3'), this.guest ? 'Preview and share feedback' : 'Copy the round for chat', h('kbd', null, `${modKey}⇧C`)),
+          ),
+        ),
+      );
+    } else {
+      const row = (a, i) => {
+        const t = a.targets[0];
+        const where =
+          a.kind === 'point'
+            ? `Point ${a.point.x},${a.point.y}${t ? ' · ' + t.selector : ''}`
+            : a.kind === 'area'
+              ? `Area ${a.area.w}×${a.area.h} · ${plural(a.targets.length, 'element')}`
+              : a.kind === 'text'
+                ? `Text edit · ${t.selector}`
+                : (t.component?.name ? t.component.name + ' · ' : '') + t.selector;
+        const edited = a.kind === 'text' ? `“${norm(a.edit.segment.before)}” → “${norm(a.edit.segment.after)}”` : null;
+        const tags = [];
+        if (a.resolved) tags.push(h('span', { class: 'tag' }, 'Resolved'));
+        else {
+          if (a.changed) tags.push(h('span', { class: 'tag', 'data-tone': 'changed' }, a.edit?.landed ? 'Likely fixed, check it' : 'Changed, check it'));
+          if (isNewSinceCopy(b, a)) tags.push(h('span', { class: 'tag' }, 'New since copy'));
+          else if (a.copiedAt) tags.push(h('span', { class: 'tag' }, 'Copied'));
+        }
+        const item = h(
+          'button',
+          { class: 'item', type: 'button', 'data-id': a.id, 'data-detached': a.detached ? '' : null },
+          h('span', { class: 'num' }, String(i + 1)),
+          h(
+            'span',
+            { class: 'meta' },
+            edited ? h('span', { class: 'n edit' }, edited) : null,
+            edited && !a.note ? null : h('span', { class: a.note ? 'n' : 'n muted' }, a.note || 'No note'),
+            h('span', { class: 's' }, where),
+            tags.length ? h('span', { class: 'tags' }, tags) : null,
+            a.attachments.length ? h('span', { class: 'thumbs sm' }, a.attachments.slice(0, 6).map((att) => this.thumb(att, { small: true }))) : null,
+          ),
+        );
+        if (!a.resolved && !a.detached) item.addEventListener('click', () => this.goToNote(a));
+        else item.addEventListener('click', () => this.openPopDetached(a));
+        const act = a.resolved
+          ? h('button', { class: 'ib sm', type: 'button', 'aria-label': `Undo resolve of note ${i + 1}`, title: 'Undo resolve', 'data-unresolve': a.id }, icon('undo'))
+          : h('button', { class: 'ib sm', type: 'button', 'aria-label': `Resolve note ${i + 1}`, title: 'Resolve', 'data-resolve': a.id }, icon('check'));
+        act.addEventListener('click', (e) => {
+          e.stopPropagation();
+          a.resolved ? this.unresolveAnn(a) : this.resolveAnn(a);
+        });
+        return h('div', { class: 'irow', 'data-resolved': a.resolved ? '' : null }, item, act);
+      };
+      const idx = new Map(b.annotations.map((a, i) => [a, i]));
+      const active = b.annotations.filter((a) => !a.resolved && !a.detached);
+      const detached = b.annotations.filter((a) => !a.resolved && a.detached);
+      const resolved = b.annotations.filter((a) => a.resolved);
+      // Notes on other routes: a section per route (current route first, highlighted), else a flat list.
+      const routeOf = (a) => a.route || this.route;
+      const groups = new Map([[this.route, []]]);
+      for (const a of active) (groups.get(routeOf(a)) || groups.set(routeOf(a), []).get(routeOf(a))).push(a);
+      if (groups.size > 1 || b.annotations.some((a) => routeOf(a) !== this.route)) {
+        for (const [route, list] of groups) {
+          if (!list.length && route !== this.route) continue;
+          const here = route === this.route;
+          nodes.push(
+            h('div', { class: 'sec route', 'data-route': route, 'data-current': here ? '' : null, title: here ? 'This page' : `On ${route}: click a note to go there` }, h('span', { class: 'rt' }, route), h('span', { class: 'rc' }, String(list.length)), here ? h('span', { class: 'rh' }, 'here') : null),
+            ...list.map((a) => row(a, idx.get(a))),
+          );
+        }
+      } else nodes.push(...active.map((a) => row(a, idx.get(a))));
+      if (detached.length) nodes.push(h('div', { class: 'sec', 'data-sec': 'detached' }, `Detached · target not found (${detached.length})`), ...detached.map((a) => row(a, idx.get(a))));
+      if (resolved.length) nodes.push(h('div', { class: 'sec', 'data-sec': 'resolved' }, `Resolved (${resolved.length})`), ...resolved.map((a) => row(a, idx.get(a))));
+    }
+    this.lBody.replaceChildren(...nodes);
+  }
+
+  // Detached / resolved notes have no pin: open the popover centred so the note stays editable.
+  openPopDetached(ann) {
+    this.togglePanel(null);
+    this.openPop(ann);
+  }
+
+  renderHistory() {
+    if (!this.history.length) {
+      this.lBody.replaceChildren(h('div', { class: 'empty' }, h('b', null, 'No completed rounds yet'), 'Complete round archives the round here so you can copy it again later.'));
+      return;
+    }
+    const target = this.targets.get(this.ui.target);
+    this.lBody.replaceChildren(
+      ...this.history.map((hb) => {
+        const copies = hb.copies || [];
+        const last = copies[copies.length - 1];
+        const again = h('button', { class: 'btn', type: 'button', title: this.guest ? 'Preview this round' : `Run “${target.label}” on this batch` }, icon('resend'), this.guest ? 'Share feedback' : 'Copy');
+        again.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.primaryAction(hb);
+        });
+        const del = h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Delete from history' }, icon('trash'));
+        del.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          del.disabled = true;
+          try {
+            await this.store.deleteBatch(hb.id);
+          } catch (error) {
+            del.disabled = false;
+            if (!this.destroyed) this.showToast({ msg: 'Could not delete the round from History', detail: error?.message || 'Try again.', error: true });
+            return;
+          }
+          this.history = this.history.filter(({ id }) => id !== hb.id);
+          // Carried-over notes share blobs with the round they came from.
+          this.releaseBlobs(blobIds(hb));
+          if (!this.destroyed) this.renderList();
+        });
+        return h(
+          'div',
+          { class: 'item', tabindex: '0', 'data-id': hb.id },
+          h(
+            'span',
+            { class: 'meta' },
+            h('span', { class: 'n' }, `${hb.round ? `Round ${hb.round} · ` : ''}${plural(hb.annotations.length, 'note')} · ${plural(allAtts(hb).length, 'file')}`),
+            h('span', { class: 's' }, hb.page?.route || ''),
+            h(
+              'span',
+              { class: 'status' },
+              h('i'),
+              hb.completedAt
+                ? `Completed · ${fmtTime(hb.completedAt)}${copies.length ? ` · copied ${copies.length}×` : ' · never copied'}${hb.carried ? ` · ${hb.carried} carried` : ''}`
+                : `Copied ${last ? `· ${last.label}` : ''} · ${fmtTime(hb.copiedAt)}${copies.length > 1 ? ` · ${copies.length}×` : ''}`,
+            ),
+          ),
+          again,
+          del,
+        );
+      }),
+    );
+  }
+
+  focusAnn(ann) {
+    this.togglePanel(null);
+    const g = this.geom(ann);
+    const pageY = ann.kind === 'point' ? ann.point.y : ann.kind === 'area' ? ann.area.y : null;
+    const el = ON_ELEMENT(ann) ? this.elementsOf(ann)[0] : null;
+    const smooth = !prefersReducedMotion();
+    if (el) el.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
+    else if (pageY != null && (!g || g.y < 0 || g.y > innerHeight)) scrollTo({ top: pageY - innerHeight / 3, behavior: smooth ? 'smooth' : 'auto' });
+    this.after(() => this.openPop(ann), smooth ? 300 : 0);
+  }
+
+  async checkCompanion() {
+    // Companion turned off for this page: answer without any request.
+    if (!this.companionUrl) return (this.companion = { ok: false, disabled: true, at: Date.now() });
+    if (this.companion && Date.now() - this.companion.at < 5000) return this.companion;
+    let info = { ok: false, at: Date.now() };
+    const lifetime = this.lifetime.signal;
+    if (lifetime.aborted) return info;
+    const ac = new AbortController();
+    const abort = () => ac.abort();
+    lifetime.addEventListener('abort', abort, { once: true });
+    const t = this.after(abort, 1500);
+    try {
+      const r = await fetch(`${this.companionUrl}/api/health`, { signal: ac.signal });
+      info = { ...(await r.json()), ok: r.ok, at: Date.now() };
+    } catch {
+      /* offline */
+    } finally {
+      this.clearAfter(t);
+      lifetime.removeEventListener('abort', abort);
+    }
+    return (this.companion = info);
+  }
+
+  renderMenu(checked) {
+    const comp = this.companion;
+    const items = this.targets.list().map((t) => {
+      let note = t.description;
+      let disabled = false;
+      if (checked && t.requires) {
+        if (comp?.disabled) (note = 'Needs the local companion · not on this page'), (disabled = true);
+        else if (!comp?.ok) (note = 'Companion offline · npm run serve'), (disabled = true);
+        else if (t.requires === 'companion-mac' && comp.platform !== 'darwin') (note = 'macOS companion only'), (disabled = true);
+      }
+      const sel = t.id === this.ui.target;
+      const b = h(
+        'button',
+        { class: 'mi', type: 'button', role: 'menuitemradio', 'aria-checked': String(sel), disabled, 'data-target': t.id, title: note },
+        icon(t.icon),
+        h('span', { class: 'tx' }, h('span', { class: 't' }, t.label), h('span', { class: 'd' }, note)),
+        h('span', { class: 'ck' }, sel ? icon('check') : null),
+      );
+      b.addEventListener('click', () => {
+        if (t.finishes) {
+          this.ui.target = t.id;
+          this.store.saveUI(this.ui);
+          this.renderGo();
+        }
+        this.togglePanel(null);
+        this.runTarget(t);
+      });
+      return b;
+    });
+    const only = !!this.ui.routeOnly;
+    const scope = h(
+      'button',
+      { class: 'mi', type: 'button', role: 'menuitemcheckbox', 'aria-checked': String(only), 'data-scope': 'route', title: 'Copy only the notes on this route' },
+      icon('file'),
+      h('span', { class: 'tx' }, h('span', { class: 't' }, 'This route only'), h('span', { class: 'd' }, only ? `Copy just ${this.route}` : 'Off: Copy covers every route, grouped by route')),
+      h('span', { class: 'ck' }, only ? icon('check') : null),
+    );
+    scope.addEventListener('click', () => {
+      this.ui.routeOnly = !this.ui.routeOnly;
+      this.store.saveUI(this.ui);
+      this.renderMenu(checked);
+      this.menuList.querySelector('[data-scope="route"]')?.focus({ preventScroll: true });
+    });
+    items.push(h('div', { class: 'menu-sep', role: 'separator' }), scope);
+    const focused = this.shadow.activeElement?.dataset?.target;
+    this.menuList.replaceChildren(...items);
+    if (focused) this.menuList.querySelector(`[data-target="${focused}"]`)?.focus({ preventScroll: true });
+  }
+
+  // '⋯ More' (compact toolbar): the secondary toolbar actions as menu items, plus the theme row.
+  renderOverflow() {
+    const n = Number(this.listBadge.dataset.n || 0);
+    const hidden = !!this.ui.marksHidden;
+    const item = (attrs, ic, t, d, ck) =>
+      h('button', { class: 'mi', type: 'button', role: 'menuitem', ...attrs }, icon(ic), h('span', { class: 'tx' }, h('span', { class: 't' }, t), h('span', { class: 'd' }, d)), h('span', { class: 'ck' }, ck ? icon('check') : null));
+    const go = this.targets.get(this.ui.target) || this.targets.get('chat');
+    const items = [
+      [item({ 'data-more': 'list' }, 'list', 'Notes & history', n ? `${n} open in ${this.toolbar.dataset.round || 'this round'} · L` : `${this.toolbar.dataset.round || 'Round 1'} · L`), () => this.togglePanel('list')],
+      [item({ 'data-more': 'eye', role: 'menuitemcheckbox', 'aria-checked': String(hidden) }, hidden ? 'eyeOff' : 'eye', 'Hide annotations', hidden ? 'Pins and areas are hidden · H' : 'Pins and areas stay on the page · H', hidden), () => (this.setMarksHidden(!hidden), this.togglePanel(null))],
+      this.guest
+        ? [item({ 'data-more': 'share' }, 'file', 'Share feedback', 'Preview before downloading or sending'), () => this.primaryAction()]
+        : [item({ 'data-more': 'targets' }, 'chevron', 'Copy with…', `Now: ${go.label} · targets and Export .zip`), () => this.togglePanel('menu')],
+    ];
+    for (const [b, fn] of items) b.addEventListener('click', fn);
+    this.omenuList.replaceChildren(...items.slice(0, 2).map((x) => x[0]), h('div', { class: 'menu-sep', role: 'separator' }), items[2][0]);
+  }
+
+  renderGo() {
+    if (this.guest) {
+      this.goLabel.textContent = 'Share feedback';
+      this.go.setAttribute('aria-label', 'Share feedback');
+      this.go.setAttribute('aria-haspopup', 'dialog');
+      this.go.dataset.tip = 'Share feedback';
+      this.goIcon.firstChild.replaceWith(icon('file'));
+      this.placeToolbar();
+      return;
+    }
+    const t = this.targets.get(this.ui.target) || this.targets.get('chat');
+    this.goLabel.textContent = t.label;
+    this.go.setAttribute('aria-label', `${t.label} (${modKey} Shift C)`);
+    this.go.dataset.tip = t.description;
+    this.goIcon.firstChild.replaceWith(icon(t.icon));
+    this.placeToolbar();
+  }
+
+  // ================================================================ Notes from older builds
+  // Notes saved by an older version lack newer fields (HTML snippet, occurrences, overlaps, insertion
+  // context). On Copy, fill them from the live DOM when the target is still
+  // there (text edits: only while the page shows the 'before' or the live edited text); otherwise
+  // the note is marked legacy and the copy says its details are unavailable.
+  backfill(anns) {
+    let dirty = false;
+    for (const a of anns) {
+      if (a.v >= NOTE_VERSION && !a.legacy) continue;
+      let ok = false;
+      try {
+        ok = this.backfillOne(a);
+      } catch (e) {
+        console.warn('[hitmark] backfill failed', e);
+      }
+      a.v = NOTE_VERSION;
+      if (ok) delete a.legacy;
+      else a.legacy = true;
+      dirty = true;
+    }
+    if (dirty) this.persist();
+  }
+
+  backfillOne(a) {
+    if (a.kind === 'text') {
+      const e = a.edit;
+      if (!e) return false;
+      const loc = this.locateEdit(a);
+      if (!loc || !loc.el) return false;
+      const shows = (v) => v === e.nodeBefore || v === e.nodeAfter || norm(v) === norm(e.nodeBefore) || norm(v) === norm(e.nodeAfter);
+      if (!shows(loc.value)) return false;
+      if (!e.html) {
+        e.html = e.attr ? snippet(loc.el) : snippet(loc.el, { textFor: (n) => (n === loc.node ? e.nodeBefore : n.data) });
+        const p = loc.el.parentElement;
+        e.parent = p ? { tag: p.localName, selector: robustSelector(p) } : null;
+      }
+      if (!e.attr && !e.occurrences && loc.node) e.occurrences = this.occurrencesOf(a, loc.node);
+      return true;
+    }
+    if (a.kind === 'point') {
+      const el = this.anchorOf(a);
+      if (!el || !a.anchor) return false;
+      const r = el.getBoundingClientRect();
+      this.pointDetails(a, el, r.left + a.anchor.dx, r.top + a.anchor.dy);
+      return true;
+    }
+    if (a.kind === 'area') {
+      const el = a.anchor ? this.anchorOf(a) : null;
+      if (a.anchor && !el) return false;
+      const g = this.geom(a);
+      if (!g) return false;
+      this.areaDetails(a, el, { left: g.x, top: g.y, w: g.w, h: g.h });
+      return true;
+    }
+    return this.elementsOf(a).length > 0;
+  }
+
+  // ================================================================ Targets
+  makeContext(batch) {
+    const names = assignNames(batch);
+    const atts = allAtts(batch);
+    let filesP = null;
+    const ctx = {
+      batch,
+      names,
+      signal: this.lifetime.signal,
+      slug: slugFor(batch),
+      stamp: stamp(),
+      markdown: (o) => toMarkdown(batch, o),
+      html: (o) => toHTML(batch, o),
+      json: (o) => toJSON(batch, o),
+      files: () =>
+        (filesP ||= Promise.all(atts.map(async (att) => ({ name: names.get(att.id), type: att.type, att, blob: await this.store.getBlob(att.id) }))).then((fs) => fs.filter((f) => f.blob))),
+      getBlob: (att) => this.store.getBlob(att.id),
+      clipboard: { write: (map) => this.clipboardWrite(map) },
+      companion: { url: this.companionUrl, check: () => this.checkCompanion(), save: (o) => this.companionSave(batch, ctx, o) },
+      download: (blob, name) => { if (!this.destroyed) download(blob, name); },
+    };
+    return ctx;
+  }
+
+  // Must be called synchronously inside the user gesture; values may be promises.
+  clipboardWrite(map) {
+    const entries = Object.entries(map).map(([type, v]) => [type, Promise.resolve(v).then((x) => (x instanceof Blob ? x : new Blob([String(x)], { type })))]);
+    const text = entries.find(([t]) => t === 'text/plain');
+    const fallback = async (err) => {
+      if (!text) throw err;
+      const s = await (await text[1]).text();
+      if (navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(s);
+          return;
+        } catch {}
+      }
+      if (!execCopy(s, this.shadow)) throw err || new Error('Clipboard unavailable');
+    };
+    if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return fallback(new Error('Clipboard API unavailable'));
+    try {
+      const write = navigator.clipboard.write([new ClipboardItem(Object.fromEntries(entries))]);
+      return write.catch(async (e) => {
+        // If the payload itself failed (e.g. companion offline), surface that error.
+        for (const [, p] of entries) await p;
+        if (map['image/png']) throw e;
+        return fallback(e);
+      });
+    } catch (e) {
+      return fallback(e);
+    }
+  }
+
+  async companionSave(batch, ctx, { pasteboard = false } = {}) {
+    if (!this.companionUrl) throw new Error('This target needs the local companion, which is not available on this page. Use Copy for chat or Export .zip.');
+    const files = await ctx.files();
+    const fd = new FormData();
+    fd.append('batch', JSON.stringify(batch, (k, v) => (k.startsWith('_') ? undefined : v)));
+    if (pasteboard) fd.append('pasteboard', '1');
+    for (const f of files) fd.append('file', f.blob, f.name);
+    let res;
+    try {
+      res = await fetch(`${this.companionUrl}/api/save`, { method: 'POST', body: fd, signal: this.lifetime.signal });
+    } catch {
+      throw new Error(`Companion not running at ${this.companionUrl}. Start it with: npm run serve`);
+    }
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || !j.ok) throw new Error(j.error || `Companion error (HTTP ${res.status})`);
+    return j;
+  }
+
+  primaryAction(batch = this.batch) {
+    if (!this.guest) return this.runTarget(this.targets.get(this.ui.target), batch);
+    if (!this.loaded || this.destroyed) return;
+    this.closeActive(true, true);
+    this.togglePanel(null);
+    this.setMode(null);
+    this.guest.share(batch);
+  }
+
+  async runTarget(target, batch = this.batch, opts = {}) {
+    if (this.guest || !target || this.busy || !this.loaded || this.destroyed || this.archiving) return;
+    if (target.requires && !this.companionUrl) {
+      this.showToast({ msg: `${target.label} is unavailable here`, detail: 'It needs the local companion. Use Copy for chat or Export .zip.', error: true });
+      return;
+    }
+    const isDraft = batch === this.batch;
+    if (isDraft && this.active) this.closeActive(true, true);
+    let payload = batch;
+    let chosen = null;
+    if (isDraft) {
+      batch.page = pageMeta();
+      // A round copies its unresolved notes. After a copy, offer "only new" vs "all" when both exist.
+      // Copy covers every route (grouped by route in the output) unless "This route only" is on.
+      const open = batch.annotations.filter((a) => isOpen(a) && (!this.ui.routeOnly || this.isHere(a)));
+      const fresh = open.filter((a) => isNewSinceCopy(batch, a));
+      let scope = opts.scope || 'all';
+      if (target.finishes && !opts.scope && fresh.length && fresh.length < open.length) {
+        this.confirm({
+          title: `Copy Round ${batch.round || 1} again`,
+          body: `${plural(fresh.length, 'note')} added since the last copy.`,
+          options: [
+            { label: `Copy only new (${fresh.length})`, primary: true, fn: () => this.runTarget(target, batch, { ...opts, scope: 'new' }) },
+            { label: `Copy all (${open.length})`, fn: () => this.runTarget(target, batch, { ...opts, scope: 'all' }) },
+            { label: 'Cancel', ghost: true },
+          ],
+        });
+        return;
+      }
+      chosen = scope === 'new' ? fresh : open;
+      // A note with no words and nothing attached leaves the LLM guessing: say so before copying.
+      // Text edits carry a diff; any attachment (file, image, video) carries the intent.
+      const blank = target.finishes && !opts.allowBlank
+        ? chosen.filter((a) => a.kind !== 'text' && !(a.note || '').trim() && !(a.attachments || []).length)
+        : [];
+      if (blank.length) {
+        const n = blank.length;
+        this.showToast({
+          msg: `${plural(n, 'note')} ${n === 1 ? 'has' : 'have'} no description`,
+          detail: n === 1 ? `Note ${batch.annotations.indexOf(blank[0]) + 1}` : `Notes ${blank.map((a) => batch.annotations.indexOf(a) + 1).join(', ')}`,
+          actions: [
+            { label: 'Add', fn: () => this.focusAnn(blank[0]) },
+            { label: 'Copy anyway', fn: () => this.runTarget(target, batch, { ...opts, scope, allowBlank: true }) },
+          ],
+        });
+        return;
+      }
+      this.backfill(chosen);
+      const number = new Map(batch.annotations.map((a, i) => [a, i + 1]));
+      payload = { ...batch, scope, routeOnly: !!this.ui.routeOnly || undefined, annotations: chosen.map((a) => ({ ...a, route: a.route || this.route, number: number.get(a) })) };
+    }
+    if (target.finishes && !payload.annotations.length && !opts.force) {
+      this.showToast({ msg: 'This round has nothing to copy.', action: { label: 'Copy anyway', fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
+      return;
+    }
+    this.busy = true;
+    this.send.setAttribute('data-busy', '');
+    let res;
+    try {
+      res = await target.run(this.makeContext(payload));
+    } catch (e) {
+      if (!this.destroyed) this.showToast({ msg: `${target.label} failed`, detail: e.message || String(e), error: true });
+      return;
+    } finally {
+      this.busy = false;
+      this.send.removeAttribute('data-busy');
+    }
+    if (this.destroyed) return;
+    const entry = { target: target.id, label: target.label, at: Date.now(), detail: res?.detail || '', scope: payload.scope, n: payload.annotations.length };
+    let msg = res?.message || 'Done';
+    if (target.finishes) {
+      // Copying never clears the screen: mark the round and the notes that went out.
+      batch.copies = [...(batch.copies || []), entry];
+      batch.copiedAt = entry.at;
+      if (isDraft) {
+        for (const a of chosen) {
+          a.copiedAt = entry.at;
+          a.fp = this.fingerprint(a);
+          delete a.changed;
+          delete a.fixed;
+        }
+        delete batch.fixDismissed;
+        msg = `Copied · Round ${batch.round || 1}`;
+        this.persist();
+        await this.flush();
+        this.schedule();
+      } else {
+        await this.store.putBatch(batch);
+        msg = `Copied · Round ${batch.round || '?'} (History)`;
+      }
+      if (this.panel === 'list') this.renderList();
+    }
+    if (this.destroyed) return;
+    this.goIcon.setAttribute('data-done', '');
+    this.clearAfter(this.goT);
+    this.goT = this.after(() => this.goIcon.removeAttribute('data-done'), 1600);
+    this.lastResult = { target: target.id, ...res };
+    // Plain "Copied · Round N"; the target's own summary (files saved, image hint...) goes underneath.
+    const detail = target.finishes ? [res?.message, res?.detail].filter(Boolean).join(' · ') : res?.detail;
+    this.showToast({ msg, detail, ok: true });
+    return res;
+  }
+
+  // ================================================================ Layout loop
+  schedule() {
+    if (!this.raf) this.raf = this.frame(() => ((this.raf = 0), this.layout()));
+  }
+
+  layout() {
+    this.drawHighlight();
+    this.drawEdits();
+    this.drawOutlines();
+    this.drawPins();
+    if (this.active) this.placePop();
+  }
+
+  setChip(label, dims, left, top, bottom) {
+    this.chip.firstChild.textContent = label;
+    this.chip.lastChild.textContent = dims;
+    this.chip.setAttribute('data-on', '');
+    const cw = this.chip.offsetWidth;
+    const y = top - 28 >= 4 ? top - 28 : Math.min(bottom + 6, innerHeight - 28);
+    this.chip.style.transform = `translate(${clamp(left, 4, innerWidth - cw - 4)}px, ${Math.max(4, y)}px)`;
+  }
+
+  drawHighlight() {
+    if (this.drag?.area) return;
+    const el = this.mode && !this.drag && !this.editing ? this.hoverEl : null;
+    this.ehl.removeAttribute('data-on');
+    if (!el || !el.isConnected || this.active) {
+      this.hl.removeAttribute('data-on');
+      this.chip.removeAttribute('data-on');
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    if (this.mode === 'text') {
+      // Neutral outline + hint on text you can edit; nothing on elements without text of their own.
+      this.hl.removeAttribute('data-on');
+      const t = this.editTarget(el);
+      if (!t) return this.chip.removeAttribute('data-on');
+      const tr = t.getBoundingClientRect();
+      place(this.ehl, { x: tr.left - 3, y: tr.top - 2, w: tr.width + 6, h: tr.height + 4 });
+      this.ehl.setAttribute('data-on', '');
+      this.setChip(shortLabel(t), fieldAttr(t) === 'placeholder' ? 'Click to edit placeholder' : 'Click to edit', tr.left - 3, tr.top - 2, tr.bottom + 2);
+      return;
+    }
+    if (this.mode === 'point') {
+      this.hl.removeAttribute('data-on');
+      const p = this.pointer || { x: r.left, y: r.top };
+      this.setChip(shortLabel(el), `${Math.round(p.x + scrollX)}, ${Math.round(p.y + scrollY)}`, p.x + 14, p.y + 18, p.y + 18);
+      this.chip.style.transform = `translate(${clamp(p.x + 14, 4, innerWidth - this.chip.offsetWidth - 4)}px, ${clamp(p.y + 18, 4, innerHeight - 28)}px)`;
+      return;
+    }
+    const cs = getComputedStyle(el);
+    const n = (p) => Math.max(0, parseFloat(cs.getPropertyValue(p)) || 0);
+    const m = [n('margin-top'), n('margin-right'), n('margin-bottom'), n('margin-left')];
+    const b = [n('border-top-width'), n('border-right-width'), n('border-bottom-width'), n('border-left-width')];
+    const p = [n('padding-top'), n('padding-right'), n('padding-bottom'), n('padding-left')];
+    const M = this.hl.firstChild;
+    const B = M.firstChild;
+    const P = B.firstChild;
+    const C = P.firstChild;
+    const box = (node, w, hgt, widths) => {
+      Object.assign(node.style, { left: '0px', top: '0px', width: `${Math.max(0, w)}px`, height: `${Math.max(0, hgt)}px` });
+      if (widths) node.style.borderWidth = widths.map((x) => x + 'px').join(' ');
+    };
+    box(M, r.width + m[1] + m[3], r.height + m[0] + m[2], m);
+    box(B, r.width, r.height, b);
+    box(P, r.width - b[1] - b[3], r.height - b[0] - b[2], p);
+    box(C, r.width - b[1] - b[3] - p[1] - p[3], r.height - b[0] - b[2] - p[0] - p[2]);
+    this.hl.style.transform = `translate(${r.left - m[3]}px, ${r.top - m[0]}px)`;
+    this.hl.setAttribute('data-on', '');
+    this.setChip(shortLabel(el), `${Math.round(r.width)} × ${Math.round(r.height)}`, r.left, r.top - m[0], r.bottom + m[2]);
+  }
+
+  drawOutlines() {
+    // Persistent marks: area rectangles.
+    // Keyed by note id, never reused by index: a leaving area must not hand its element (mid-fade)
+    // to another area somewhere else on the page.
+    const want = new Map();
+    for (const a of this.batch.annotations.concat(this.active?.ann.draft ? [this.active.ann] : [])) {
+      if ((a.resolved && !a._leaving) || a.detached || a.kind !== 'area' || this.settling || !this.isHere(a)) continue;
+      const g = this.geom(a);
+      if (g) want.set(a.id, [a, g]);
+    }
+    for (const m of [...this.marks.children]) if (!want.has(m.dataset.id)) m.remove();
+    for (const [id, [a, g]] of want) {
+      let m = this.marks.querySelector(`[data-id="${id}"]`);
+      if (!m) {
+        m = h('div', { class: 'outline', 'data-mark': '', 'data-id': id });
+        this.bindMark(m);
+        this.marks.append(m);
+      }
+      place(m, g, this.active?.ann === a);
+      m.toggleAttribute('data-leaving', !!a._leaving);
+      m.toggleAttribute('data-hover', !a.draft && (this.hoverArea === id || this.hoverPin?.id === id || this.focusPin === id));
+    }
+
+    // Transient outlines: multi-selection, the element(s) of the open note, hovered pin.
+    const els = [...this.selection];
+    if (this.active && this.active.ann.kind === 'element') els.push(...this.elementsOf(this.active.ann));
+    if (this.hoverPin && this.hoverPin.kind !== 'area') els.push(...this.elementsOf(this.hoverPin));
+    const uniq = [...new Set(els)].filter((e) => e.isConnected);
+    sync(this.outlines, uniq.length, () => h('div', { class: 'outline' }));
+    uniq.forEach((el, i) => {
+      const r = el.getBoundingClientRect();
+      const o = this.outlines.children[i];
+      o.toggleAttribute('data-soft', !this.selection.includes(el));
+      place(o, { x: r.left, y: r.top, w: r.width, h: r.height });
+    });
+  }
+
+  drawPins() {
+    const anns = this.batch.annotations.slice();
+    if (this.active?.ann.draft) anns.push(this.active.ann);
+    // Numbers stay stable within a round: resolved and detached notes keep their slot, just no pin.
+    const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => (!a.resolved || a._leaving) && !a.detached && !this.settling && this.isHere(a)));
+    for (const pin of [...this.pins.children]) if (!want.has(pin.dataset.id)) pin.remove();
+    const todo = [];
+    for (const [id, [ann, i]] of want) {
+      let pin = this.pins.querySelector(`[data-id="${id}"]`);
+      if (!pin) {
+        pin = h('button', { class: 'pin', type: 'button', role: 'listitem', 'data-id': id, 'data-kind': ann.kind }, h('span'), h('span', { class: 'pc', 'aria-hidden': 'true' }, icon('check')), h('i', { class: 'cd', 'aria-hidden': 'true' }));
+        pin.addEventListener('keydown', (e) => {
+          if (e.code !== 'KeyR' || e.metaKey || e.ctrlKey || e.altKey) return;
+          e.preventDefault();
+          e.stopPropagation();
+          this.resolveAnn(this.batch.annotations.find((x) => x.id === id));
+        });
+        pin.addEventListener('pointerdown', (e) => e.stopPropagation());
+        pin.addEventListener('click', () => {
+          const a = this.batch.annotations.find((x) => x.id === id);
+          if (a) this.active?.ann === a ? this.closeActive(true) : this.openPop(a);
+        });
+        pin.addEventListener('pointerenter', () => ((this.hoverPin = this.batch.annotations.find((x) => x.id === id)), this.schedule()));
+        pin.addEventListener('focus', () => ((this.focusPin = id), this.schedule()));
+        pin.addEventListener('blur', () => ((this.focusPin = null), this.schedule()));
+        pin.addEventListener('pointerleave', () => ((this.hoverPin = null), this.schedule()));
+        this.pins.append(pin);
+      }
+      pin.firstChild.textContent = String(i + 1);
+      const copied = !!ann.copiedAt && !isNewSinceCopy(this.batch, ann);
+      pin.toggleAttribute('data-copied', copied);
+      pin.toggleAttribute('data-changed', !!ann.changed);
+      pin.toggleAttribute('data-new', isNewSinceCopy(this.batch, ann));
+      pin.toggleAttribute('data-leaving', !!ann._leaving);
+      pin.title = ann.changed ? 'Changed, check it' : copied ? 'Copied' : '';
+      pin.setAttribute('aria-label', `Note ${i + 1}${copied ? ' (copied)' : ''}${ann.changed ? ' (changed, check it)' : ''}${ann.note ? ': ' + ann.note.slice(0, 60) : ''}. Press R to resolve.`);
+      pin.toggleAttribute('data-active', this.active?.ann === ann);
+      const g = this.geom(ann);
+      const visible = g && g.y + g.h > -24 && g.y < innerHeight + 24 && g.x + g.w > -24 && g.x < innerWidth + 24;
+      pin.toggleAttribute('data-hidden', !visible || !!this.ui.collapsed);
+      if (visible && !this.ui.collapsed) todo.push([pin, ann, g]);
+    }
+    this.placePins(todo);
+  }
+
+  // Bodies go next to their anchor (tip dot / box corner), never over the text or controls it marks,
+  // and never on another pin. Writes only --x/--y (translate) and the tip offset: no transitions.
+  placePins(todo) {
+    const vw = innerWidth;
+    const vh = innerHeight;
+    // One layout read for every width, after all content writes above.
+    const sizes = todo.map(([pin]) => [pin.offsetWidth || 18, pin.offsetHeight || 18]);
+    const placed = [];
+    this.pinBoxes = new Map();
+    const cache = (this.obsCache ||= new Map());
+    const live = new Set();
+    todo.forEach(([pin, ann, g], i) => {
+      const [w, hh] = sizes[i];
+      const anchor = ann.kind === 'point' ? { kind: 'point', x: g.x, y: g.y } : { kind: 'box', box: { l: g.x, t: g.y, r: g.x + g.w, b: g.y + g.h } };
+      const { near, samples } = neighbourhood(anchor, w, hh);
+      const complete = near.l >= 0 && near.t >= 0 && near.r <= vw && near.b <= vh;
+      const key = [Math.round(g.x + scrollX), Math.round(g.y + scrollY), Math.round(g.w), Math.round(g.h), w, vw, vh, this.domVersion || 0, complete ? '' : `${scrollX},${scrollY}`].join(',');
+      live.add(ann.id);
+      let hit = cache.get(ann.id);
+      if (!hit || hit.key !== key) {
+        const o = measureObstacles(samples, near, (el) => el === this.host || el.localName === 'hitmark-overlay');
+        const toDoc = (r) => ({ l: r.l + scrollX, t: r.t + scrollY, r: r.r + scrollX, b: r.b + scrollY });
+        hit = { key, text: o.text.map(toDoc), inter: o.inter.map(toDoc) };
+        cache.set(ann.id, hit);
+      }
+      const toVp = (r) => ({ l: r.l - scrollX, t: r.t - scrollY, r: r.r - scrollX, b: r.b - scrollY });
+      const obs = { text: hit.text.map(toVp), inter: hit.inter.map(toVp) };
+      const { q, body, ax, ay } = choose(anchor, w, hh, obs, placed, vw, vh);
+      placed.push(body);
+      this.pinBoxes.set(ann.id, body);
+      const x = Math.round(body.l);
+      const y = Math.round(body.t);
+      pin.dataset.q = q;
+      pin.style.setProperty('--x', `${x}px`);
+      pin.style.setProperty('--y', `${y}px`);
+      // Anchor relative to the body: the tip dot's centre and the scale origin.
+      const tx = Math.round((ax - x) * 2) / 2;
+      const ty = Math.round((ay - y) * 2) / 2;
+      pin.style.setProperty('--tx', `${tx}px`);
+      pin.style.setProperty('--ty', `${ty}px`);
+      // Leader from the body's sharp corner to the tip, only when the body was pushed or clamped away.
+      const cx = q[1] === 'r' ? 0 : w;
+      const cy = q[0] === 'd' ? 0 : hh;
+      const len = Math.hypot(tx - cx, ty - cy);
+      const lead = ann.kind === 'point' && len > GAP * 1.5 + 2;
+      pin.toggleAttribute('data-lead', lead);
+      if (lead) {
+        pin.style.setProperty('--lx', `${cx}px`);
+        pin.style.setProperty('--ly', `${cy}px`);
+        pin.style.setProperty('--ll', `${Math.max(0, len - 3).toFixed(1)}px`);
+        pin.style.setProperty('--la', `${Math.atan2(ty - cy, tx - cx).toFixed(4)}rad`);
+      }
+    });
+    for (const id of cache.keys()) if (!live.has(id)) cache.delete(id);
+  }
+
+  // ================================================================ Toast
+  showToast({ msg, detail, ok, error, undo, undoLabel, action, actions, onExpire }) {
+    this.clearAfter(this.toastT);
+    this.hideTip();
+    if (this.pendingExpire) this.pendingExpire();
+    this.pendingExpire = onExpire || null;
+    const kids = [];
+    if (ok) kids.push(icon('check'));
+    if (error) kids.push(icon('close'));
+    kids.push(h('span', { class: 'msg' }, msg, detail ? h('small', null, detail) : null));
+    const addBtn = (label, ic, fn, keys) => {
+      const b = h('button', { class: 'btn', type: 'button', title: keys ? `${label} (${keys})` : null }, ic ? icon(ic) : null, label, keys ? h('kbd', null, keys) : null);
+      b.addEventListener('click', () => {
+        this.pendingExpire = null;
+        fn();
+        this.hideToast();
+      });
+      kids.push(b);
+    };
+    if (undo) addBtn(undoLabel || 'Undo', 'undo', undo, undoKeys);
+    if (action) addBtn(action.label, null, action.fn);
+    for (const a of actions || []) addBtn(a.label, null, a.fn);
+    this.toast.replaceChildren(...kids);
+    this.toast.toggleAttribute('data-tone', false);
+    if (error) this.toast.setAttribute('data-tone', 'error');
+    this.toast.setAttribute('data-open', '');
+    this.toast.setAttribute('role', error ? 'alert' : 'status');
+    const tw = this.toast.offsetWidth;
+    const th = this.toast.offsetHeight;
+    const { x, y, w, h: tbh, corner } = this.tb;
+    const tx = corner[1] === 'r' ? x + w - tw : x;
+    const ty = corner[0] === 'b' ? y - th - 8 : y + tbh + 8;
+    const covered = this.panel === 'list';
+    let y2 = covered ? (corner[0] === 'b' ? 8 : innerHeight - th - 8) : ty;
+    if (!covered && this.fixp.hasAttribute('data-open')) {
+      // Stack beside the fixed-items prompt, never over it.
+      const pr = this.fixp.getBoundingClientRect();
+      y2 = corner[0] === 'b' ? pr.top - th - 8 : pr.bottom + 8;
+    }
+    this.setXY(this.toast, clamp(tx, 8, innerWidth - tw - 8), y2);
+    this.toast.style.setProperty('--origin', corner[0] === 'b' ? 'bottom center' : 'top center');
+    this.toastT = this.after(() => this.hideToast(), undo || action || actions ? 6000 : error ? 6000 : 2600);
+  }
+  hideToast() {
+    this.clearAfter(this.toastT);
+    this.toast.removeAttribute('data-open');
+    if (this.pendingExpire) {
+      const f = this.pendingExpire;
+      this.pendingExpire = null;
+      f();
+    }
+  }
+
+  announce(msg) {
+    this.live.textContent = '';
+    this.after(() => (this.live.textContent = msg), 30);
+  }
+
+  after(fn, ms) {
+    if (this.destroyed) return 0;
+    const id = setTimeout(() => {
+      this.timers.delete(id);
+      fn();
+    }, ms);
+    this.timers.add(id);
+    return id;
+  }
+
+  clearAfter(id) {
+    clearTimeout(id);
+    this.timers.delete(id);
+  }
+
+  frame(fn) {
+    if (this.destroyed) return 0;
+    const id = requestAnimationFrame(() => {
+      this.frames.delete(id);
+      fn();
+    });
+    this.frames.add(id);
+    return id;
+  }
+
+  wait(ms) {
+    const { signal } = this.lifetime;
+    if (signal.aborted) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const abort = () => resolve(false);
+      this.after(() => {
+        signal.removeEventListener('abort', abort);
+        resolve(true);
+      }, ms);
+      signal.addEventListener('abort', abort, { once: true });
+    });
+  }
+
+  destroy() {
+    if (this.destroyed) return;
+    if (this.active) this.closeActive(true, true);
+    else if (this.saveT) this.flush();
+    this.destroyed = true;
+    this.lifetime.abort();
+    this.endDrag?.();
+    this.stopSettling?.();
+    if (this.editing) this.endEditDom(this.editing, false);
+    for (const ann of this.batch.annotations) this.unapplyEdit(ann);
+    this.gcBlobs(true);
+    (this.offs || []).forEach((f) => f());
+    this.mo.disconnect();
+    this.themeMo?.disconnect();
+    for (const id of this.timers) clearTimeout(id);
+    this.timers.clear();
+    for (const id of this.frames) cancelAnimationFrame(id);
+    this.frames.clear();
+    for (const u of this.urls.values()) URL.revokeObjectURL(u);
+    this.urls.clear();
+    this.host.remove();
+  }
+}
+
+function sync(container, n, make) {
+  while (container.children.length < n) container.append(make());
+  while (container.children.length > n) container.lastChild.remove();
+}
+function place(el, g, active) {
+  Object.assign(el.style, { width: `${g.w}px`, height: `${g.h}px`, transform: `translate(${g.x}px, ${g.y}px)` });
+  if (active !== undefined) el.toggleAttribute('data-active', !!active);
+}
+
+export function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}
+
+export async function toPNG(blobOrPromise) {
+  const blob = await blobOrPromise;
+  if (!blob) throw new Error('Image not found');
+  if (blob.type === 'image/png') return blob;
+  const bmp = await createImageBitmap(blob);
+  const c = document.createElement('canvas');
+  c.width = bmp.width;
+  c.height = bmp.height;
+  c.getContext('2d').drawImage(bmp, 0, 0);
+  return new Promise((r) => c.toBlob(r, 'image/png'));
+}
+
+function execCopy(text, shadow) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+    shadow.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
