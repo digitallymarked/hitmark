@@ -2,10 +2,27 @@ import { h } from './dom.js';
 import { button } from './review-ui.js';
 import { makeZip } from './zip.js';
 
-function previewType({ name, type }) {
+// Never create a navigable PDF URL based on packet metadata alone. Check
+// media headers too, before handing any bytes to a browser decoder.
+const signatures = {
+  'application/pdf': /^%PDF-(?:1\.[0-7]|2\.0)[\r\n]/,
+  'image/png': /^\x89PNG\r\n\x1a\n/,
+  'image/jpeg': /^\xff\xd8\xff/,
+  'image/gif': /^GIF8[79]a/,
+  'image/webp': /^RIFF.{4}WEBP/s,
+  'image/avif': /^.{4}ftypavi[fs]/s,
+  'image/bmp': /^BM/,
+  'video/mp4': /^.{4}ftyp/s,
+  'video/webm': /^\x1a\x45\xdf\xa3/,
+};
+
+async function previewType({ name, type }, file) {
   type = type.toLowerCase();
   if (/\.(?:svgz?|x?html?|xml|mhtml)$/i.test(name) || /html|xml|svg/.test(type)) return '';
-  if (/^(image\/(png|jpeg|gif|webp|avif|bmp)|video\/(mp4|webm)|application\/pdf)$/.test(type)) return type;
+  if (Object.hasOwn(signatures, type)) {
+    const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    return signatures[type].test(String.fromCharCode(...header)) ? type : '';
+  }
   if (/^(text\/(plain|markdown|csv)|application\/json)$/.test(type)
     || (type === 'application/octet-stream' && /\.(md|markdown|txt|csv|json)$/i.test(name))) return 'text/plain';
   return '';
@@ -34,8 +51,8 @@ export function attachments(items, read, signal, report) {
     list.append(card);
     try {
       const file = await read(item.sha256);
+      const type = await previewType(item, file);
       if (signal.aborted) return;
-      const type = previewType(item);
       const src = url(file.slice(0, file.size, 'application/octet-stream'));
       const info = h('span', { class: 'meta' }, file.size < 1048576 ? Math.ceil(file.size / 1024) + ' KB' : (file.size / 1048576).toFixed(1) + ' MB');
       const row = h('div', { class: 'line' }, info, h('a', { href: src, download: item.name }, 'Download'));

@@ -214,7 +214,11 @@ test('large attachments reach owner previews, unchecked file stays private', asy
   const chooser = page.waitForEvent('filechooser');
   await button(page, 'Attach').click();
   await (await chooser).setFiles([['flow.webm', 'video/webm'], ['design.pdf', 'application/pdf'], ['notes.md', 'text/markdown']]
-    .map(([name, mimeType], i) => ({ name, mimeType, buffer: Buffer.alloc(6 * 1048576, 65 + i) })));
+    .map(([name, mimeType], i) => {
+      const buffer = Buffer.alloc(6 * 1048576, 65 + i);
+      buffer.write(['\x1a\x45\xdf\xa3', '%PDF-1.7\n', '# Notes'][i], 'latin1');
+      return { name, mimeType, buffer };
+    }));
   await waitThumbs(page, 4);
   await shot(page, 'reviewer-attachments');
   await share(page);

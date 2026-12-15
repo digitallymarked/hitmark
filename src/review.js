@@ -224,7 +224,9 @@ export function mountGuestReview(options) {
       if (reactions.length) list.append(h('li', { class: 'card' }, 'Queued reactions · ' + reactions.map(r => r.emoji + ' ' + r.op).join(', ')));
       updateBudget();
       dialog.append(byline, list, budget, h('p', { class: 'meta' },
-        'Sent notes are visible to the owner and to other reviewers of this review (with your name and colour). Attachments go to the owner only.'),
+        !receiver ? 'Download saves a file on this device. Share it privately with the owner.'
+          : options.state ? 'Sent notes are visible to the owner and to other reviewers of this review (with your name and colour). Attachments go to the owner only.'
+            : 'Send uploads your notes, name, colour and included files to the configured receiver.'),
         h('div', { class: 'actions' }, save, send));
     } catch (error) {
       message.textContent = error.message;

@@ -159,29 +159,33 @@ test('v1 drop and keyboard file picker decode PNG and deduplicate', async ({ pag
   await expect(pin(page)).toHaveCount(2);
 });
 
-test('large media, sandboxed PDF, inert Markdown and download-only HTML and SVG', async ({ page, demo }) => {
+async function trackBlobs(page) {
   await page.evaluate(() => {
-    window.blobTypes = new Map();
+    window.blobs = new Map();
     const revoke = URL.revokeObjectURL;
     URL.revokeObjectURL = url => {
-      window.blobTypes.delete(url);
+      window.blobs.delete(url);
       revoke(url);
     };
     const create = URL.createObjectURL;
     URL.createObjectURL = blob => {
       const url = create(blob);
-      window.blobTypes.set(url, blob.type);
+      window.blobs.set(url, blob);
       return url;
     };
   });
+}
+
+test('large media, sandboxed PDF, inert Markdown and download-only HTML and SVG', async ({ page, demo }) => {
+  await trackBlobs(page);
   const value = packet('files');
   const files = new Map();
   for (const [name, type, content] of [
-    ['video.mp4', 'video/mp4', 'mp4'], ['video.webm', 'video/webm', 'webm'],
+    ['video.mp4', 'video/mp4', '\0\0\0\x18ftypisom'], ['video.webm', 'video/webm', '\x1a\x45\xdf\xa3'],
     ['pages.pdf', 'application/pdf', '%PDF-1.4\n/Type /Page\n'], ['notes.md', 'text/markdown', '# Title <img>'],
     ['bad.svg', 'image/svg+xml', '<svg onload="alert(1)"/>'], ['bad.html', 'text/html', '<iframe srcdoc="hi"></iframe>'],
   ]) {
-    const bytes = Buffer.from(content.padEnd(6 * 1024 * 1024));
+    const bytes = Buffer.from(content.padEnd(6 * 1024 * 1024), 'latin1');
     const hash = await sha256(bytes);
     files.set(hash, bytes);
     value.notes[0].attachments.push({ name, type, size: bytes.length, sha256: hash });
@@ -191,16 +195,48 @@ test('large media, sandboxed PDF, inert Markdown and download-only HTML and SVG'
   await expect(page.locator('video[controls][playsinline]')).toHaveCount(2);
   await expect(page.locator('iframe[sandbox]')).toHaveAttribute('sandbox', '');
   await expect(page.getByRole('link', { name: 'Open' })).toHaveAttribute('href', /^blob:/);
+  const open = page.getByRole('link', { name: 'Open' });
+  await expect(open).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(await open.evaluate(async el => {
+    const blob = window.blobs.get(el.href);
+    return [blob.type, await blob.slice(0, 8).text()];
+  })).toEqual(['application/pdf', '%PDF-1.4']);
   await button(page, 'Show text').click();
   await expect(page.locator('pre')).toContainText('# Title <img>');
   await expect(page.locator('hitmark-review svg, iframe[srcdoc], hitmark-review img, object, embed')).toHaveCount(0);
   const links = page.getByRole('link', { name: 'Download' });
   await expect(links).toHaveCount(6);
   for (const i of [4, 5]) {
-    expect(await links.nth(i).evaluate(el => window.blobTypes.get(el.href))).toBe('application/octet-stream');
+    expect(await links.nth(i).evaluate(el => window.blobs.get(el.href).type)).toBe('application/octet-stream');
   }
   await page.keyboard.press('Escape');
-  expect(await page.evaluate(() => window.blobTypes.size)).toBe(0);
+  expect(await page.evaluate(() => window.blobs.size)).toBe(0);
+});
+
+test('disguised HTML and SVG get only binary downloads, including the PDF fallback', async ({ page, demo }) => {
+  await trackBlobs(page);
+  const value = packet('disguised');
+  const files = new Map();
+  for (const [name, type, content] of [
+    ['report.pdf', 'application/pdf', '<script>alert(1)</script>'],
+    ['drawing.bin', 'application/pdf', '<svg onload="alert(1)"/>\n%PDF-1.7\n'],
+    ['broken.pdf', 'application/pdf', '%PDF-<script>alert(1)</script>'],
+    ['logo.png', 'image/png', '<svg onload="alert(1)"/>'],
+    ['clip.webm', 'video/webm', '<html><script>alert(1)</script></html>'],
+    ['active.svg', 'application/pdf', '%PDF-1.7\n<svg/>'],
+  ]) {
+    const bytes = Buffer.from(content);
+    const hash = await sha256(bytes);
+    files.set(hash, bytes);
+    value.notes[0].attachments.push({ name, type, size: bytes.length, sha256: hash });
+  }
+  await demo.send(value, files);
+  await pin(page).click();
+  const cards = page.locator('hitmark-review .attachments');
+  const downloads = cards.locator('a[download]');
+  await expect(downloads).toHaveCount(files.size);
+  await expect(cards.locator('a:not([download]), iframe, object, embed, img, video, svg, script')).toHaveCount(0);
+  expect(await downloads.evaluateAll(links => links.map(el => window.blobs.get(el.href).type))).toEqual(Array(files.size).fill('application/octet-stream'));
 });
 
 test('other routes, missing anchors and different builds stay in their trays', async ({ page, demo }) => {

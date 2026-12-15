@@ -39,12 +39,14 @@ npm ci
 npm run review
 ```
 
-1. Open the **Reviewer** link (`http://127.0.0.1:4998/`) in one browser window and the **Owner** link (`http://127.0.0.1:4996/`) in another. No account, companion, or pasted token is needed for this demo.
-2. In Reviewer, choose **Add feedback**. Press **C** to click a point or drag an area, **S** to pick an element, or **T** to suggest visible copy. Save a note, then choose **Share feedback**. Inspect the preview; your name and any attached PNG/JPEG references are optional.
-3. Choose **Download feedback** to save a portable `.hitmark` JSON file. In Owner, choose **Open feedback file** and pick it. Or choose **Send feedback** in Reviewer, then **Check inbox** in Owner to load the same packet via the temporary receiver. Importing both paths does not duplicate it.
-4. Choose **View on page** to inspect a mark, **Copy for agent** to copy just that note and its context, or **Resolve** / **Reopen** to change its state locally. Imported text suggestions are never applied to the app.
+Open the **Reviewer (shared link)** and **Owner** URLs printed by the CLI in separate windows on the same machine. No account or companion is required. Use a separate browser profile for each reviewer.
 
-Stop the demo with **Ctrl+C**. The temporary receiver is loopback-only, and expiry stops uploads; accepted files stay in the private session directory printed by the CLI until you remove them. See [Guest review](docs/guest-review.md) for receiver, retention, and revocation details.
+1. Choose **Add feedback**, enter a name and pick a colour. Press **C** for a point or area, **S** for an element or **T** for a text suggestion. Save a note, then choose **Share feedback**. Attachments are **included by default**. Uncheck any you want to keep private.
+2. **Send feedback** automatically shares notes, name and colour with the owner and other local reviewers. They see attachment counts, while only the owner receives the files. Reactions send immediately. Reviewers see counts and their own selections. The owner can see who reacted.
+3. For private handoff, choose **Download feedback** and give the owner the resulting v2 `.hitmark` ZIP. Drop it on the owner page or use **… → Open feedback file…**. File import also accepts v1 JSON and works without a receiver. Neither delivery path clears your browser draft.
+4. Sent notes appear automatically as pins. Open a pin to **Copy for agent**, react or **Resolve**. Open the note count for reviewer filters, **Show resolved** and notes that couldn't be placed. Press **H** to hide or show pins.
+
+The demo is loopback-only. A personal link or QR carries identity and cannot make the demo reachable from a phone. Keep links private. Uploads and personal links expire after 60 minutes by default. **Ctrl+C** stops the demo. Accepted files remain in the private directory printed by the CLI. See [Guest review](docs/guest-review.md) for revocation, preview limits, storage and tests.
 
 ### Add guest review to a preview build
 
@@ -66,9 +68,9 @@ const owner = mountReviewInbox(scope);
 await owner.ready;
 ```
 
-For temporary delivery, pass `receiver: { url, token }` to the guest and an owner-controlled `loadPackets: async () => rawPackets` callback to the inbox. The callback runs only on **Check inbox**. Keep the bearer out of URLs, logs, and committed code; don't expose the owner packet source to guests. Only explicitly opted-in PNG/JPEG files travel, each at most 5 MiB, with up to 100 notes and 20 MiB per packet. Do not include sensitive information in feedback or references you choose to share. Review does not capture screenshots.
+These mounts work independently with files alone. For automatic delivery, configure the guest's `receiver` and the owner's `loadIndex` and `loadPacket` callbacks. The demo also supplies guest `identity.verify` and `state`, plus owner `links` and `publishState`. See [the demo wiring](demo/review-client.js) and [review types](src/review.d.ts). Keep credentials out of code and logs.
 
-Drafts and inbox resolution use browser-local storage; moving browsers/origins does not move that state. Preview and replay use pathnames; query and fragment state do not travel, and hash-router and encoded paths aren't supported. Coordinate marks require the recorded viewport size; element and text marks require a unique selector on the same route/build. Different builds are kept apart without replay. Guest text suggestions do not edit form fields or export link text containing URLs.
+Each packet allows up to 100 notes, 20 files per note and 50 MiB per file, with a 250 MiB total including overhead. Review captures no screenshots. Use matching pathnames and builds. Query and fragment state do not travel. Coordinate pins require the recorded viewport and element or text pins need a unique matching target. Imported suggestions never edit the app.
 
 ## Install in another app
 
@@ -454,14 +456,14 @@ The handle exposes `open()`, `close()`, `toggle()`, `show()`, `hide()`, `setAnno
 
 ## Tests
 
-All tests are headless Chromium via Playwright, so no windows open. The companion runs on port **4997** with a throwaway home (`$TMPDIR/hitmark-test-home`). It never touches `~/.hitmark` or a companion already running on 4999.
+The browser tests use headless Chromium via Playwright. The test companion uses a throwaway home (`$TMPDIR/hitmark-test-home`) and defaults to port **4997** (override with `HITMARK_TEST_PORT`). It never touches `~/.hitmark` or a companion already running on 4999.
 
 The tests, `scripts/repro-mark-round.mjs`, `scripts/record-motion.mjs` and `scripts/record-clear-fixed.mjs` run against a frozen copy of the demo, `tests/fixtures/demo/` (served at `/demo/` via `HITMARK_DEMO_DIR`), so `demo/index.html` can change, e.g. by applying a feedback round, without moving their coordinates. Without a URL argument the two scripts start their own companion on the fixture (`scripts/fixture-companion.mjs`).
 
 ```bash
 npm test               # review protocol/receiver tests + build + all browser specs
 node --test tests/*.test.mjs              # protocol/receiver only (ephemeral ports)
-npx playwright test tests/review.spec.mjs # guest and inbox browser flows only
+npx playwright test tests/review*.spec.mjs # guest and inbox browser flows only
 npm run test:e2e       # flows + targets
 npm run test:leak      # style isolation (demo, hostile CSS, live tailwindcss.com)
 npm run screenshots    # light/dark screenshots -> screenshots/

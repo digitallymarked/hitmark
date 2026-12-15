@@ -1,68 +1,118 @@
-# Hitmark guest review
+# Guest review on the page
 
-Send feedback as a `.hitmark` file by default. It works without a Hitmark account, receiver, or shared database. The optional temporary receiver accepts the same file format and saves it to disk so the owner can check an inbox instead of opening each file. The standard SDK and its ZIP export are unchanged; guest review is an explicit opt-in.
+No Hitmark account, companion or shared database is required. Choose **Download feedback** for a private file handoff. In the local demo, **Send feedback** automatically publishes the notes to the owner **and everyone reviewing that session**. Use a trusted machine and a preview without sensitive data.
 
-## Run the two-person demo on this Mac
+## Try the local demo
 
-From the Hitmark checkout, with Node.js 18 or newer:
+From a checkout with dependencies installed and Node.js 18 or newer, run `npm run review` (equivalently `node bin/review.mjs demo`). Open the printed **Reviewer (shared link)** and **Owner** URLs in separate windows. Use another browser profile to try a second reviewer. Tabs in the same profile and origin can share identity and drafts.
 
-```sh
-npm run review
-# Same command without npm: node bin/review.mjs demo
-# From an installation: hitmark-review demo
-```
-
-| Role | Address | What it does |
+| Listener on `127.0.0.1` | Default port | Override |
 | --- | --- | --- |
-| Reviewer | [http://127.0.0.1:4998/](http://127.0.0.1:4998/) | Annotate the Acme billing page. Preview, download, or send feedback. |
-| Owner | [http://127.0.0.1:4996/](http://127.0.0.1:4996/) | Open a feedback file or use **Check inbox** to pull locally accepted packets. |
-| Upload receiver | `http://127.0.0.1:4995/upload` | Receives POSTs and CORS preflights only. Nothing to open here. |
+| Reviewer page | 4998 | `--guest-port` |
+| Owner page and private inbox | 4996 | `--owner-port` |
+| Upload URL, POST and preflight only | 4995 | `--receiver-port` |
 
-Both demo pages use the same path (`/`) and project/review/build (`acme` / `billing` / `demo-1`). The reviewer opens the demo link; the page gets a temporary upload capability without a login or copying a secret. The owner inbox is served only by the owner origin. These are local-only links, not invitations that will load on someone else's computer.
+Both pages show the Acme billing demo at `/` with project `acme`, review `billing` and build `demo-1`. The reviewer page obtains a temporary upload capability automatically. Anyone on this machine who can open the owner page can access the inbox. Keep all listeners local. Never proxy, tunnel or expose them or the companion.
 
-### Try both delivery paths
+### Leave feedback
 
-1. Open the reviewer link in two separate browser profiles, or use one regular window and one private window. Keep the owner link in a regular window. Verify each reviewer sees only their own browser draft.
-2. In the first reviewer window, add a point or area note, then open **Share feedback**. Review what will be included, optionally enter your name and select an image, and **Download feedback**. On the owner page, choose **Open feedback file** and open the `.hitmark` file. Open it again and verify it does not duplicate.
-3. In the second reviewer window, make a different note or a text suggestion and choose **Send feedback**. On the owner page, choose **Check inbox**. Verify that both submissions are visible, their notes show on the matching page, and resolve/reopen stays local to the owner. Refresh to test draft and inbox persistence.
-4. For a short test, stop the demo and use `npm run review -- --ttl-minutes 1`. Reload the reviewer page. After expiry, try sending: no more uploads are accepted. You can still download the feedback file and open it on the owner page. Relaunch the demo and reload the reviewer page for a fresh upload window.
+1. Choose **Add feedback**. On first use of the shared link, enter a name (1–80 characters after trimming) and choose blue (default), violet, teal, green, orange, pink, amber or slate. Typed names are self-reported. Use the identity chip or **Edit name and colour** in Share to change them.
+2. Use **C** to click a point or drag an area, **S** to select an element or **T** to suggest visible copy. Paste, drop or attach files of any type. Save your note.
+3. Open **Share feedback**. Check the notes, suggestions, filenames and size estimate. **Every attachment starts checked each time you open Share.** Untick **Include** to omit a file from this packet. The meter totals selected file sizes. Leave room for the manifest and ZIP overhead.
+4. Choose **Send feedback** or **Download feedback**. Both keep your draft. A download saves `<reviewId>-<first eight submission ID characters>.hitmark` locally. Give it to the owner over a private channel. Anyone with the file can read its contents.
 
-## Stop, relaunch, and clean up
+Unsent drafts stay in the browser. Review takes no automatic screenshots. A saved draft can contain private text and files even after you exclude them from a send. Changing identities in the same browser does not separate or erase those drafts.
 
-- Uploads expire after **60 minutes** by default. `--ttl-minutes` accepts `1`–`1440`. The terminal prints the expiry, and the reviewer page shows the deadline. The owner can still collect accepted feedback after expiry until you stop the process.
-- **Ctrl-C** stops all listeners and invalidates their capabilities. Relaunching makes a fresh receiver and a new packet directory; the new inbox does not scan older sessions. Open earlier `.hitmark` files manually if you haven't collected them. Browser drafts and owner state are separate from the receiver; relaunching on the same ports does not clear them.
-- Accepted files are private on disk, not auto-deleted. The CLI prints the exact session directory under `~/.local/share/hitmark/review/`. Archive or delete that session directory after collection, and clear the relevant browser site data if you want to reset the demo. This does not recall copies already downloaded or sent elsewhere.
-- Set `HITMARK_REVIEW_SPOOL` to use another directory outside the package. Use a real path you own and keep it private (mode `0700`). Each session gets a new private subdirectory; packet files are mode `0600`. If a port is busy, stop the process using it or pass `--guest-port`, `--owner-port`, and/or `--receiver-port` after `npm run review --`.
+### What gets shared
 
-## Use the upload-only receiver with a different local app
+| Action | Who sees what in the demo |
+| --- | --- |
+| Send feedback | The owner gets the packet. Other local reviewers automatically see sent notes, author names, colours, initials, locations, viewport, text suggestions, attachment counts and resolution state. Only the owner gets attachment names and bytes through the demo. |
+| React to a published note | Clicking an emoji immediately sends an add or remove action without drafts. Reviewers see counts per emoji and whether they reacted. Only the owner sees reactor names in the chip tooltip. A failed send rolls back the toggle. |
+| Resolve or reopen | The owner saves the change locally and publishes it to the session. Resolution hides the published pin. It does not erase the sent note, remove it from review state or delete a reviewer's editable draft. |
+| Download or import a file | Neither action publishes its notes to other reviewers. Importing the same packet again does not duplicate it. |
 
-The file-only workflow does not need this command. For an app running on `http://127.0.0.1:8080`, for example:
+The guest state uses a per-session alias for each author. It omits private reviewer IDs, devices, link tokens and lists of reactors. The viewer ID used to mark your own reactions is self-reported. Counts reflect distinct reactors per note and emoji, with the latest timestamp winning. Use **+** for quick reactions or **More…** for the searchable picker. ✅ is a reaction. Only **Resolve** closes a note.
+
+### Personal links and QR codes
+
+The demo creates no personal links by default. In Owner, open **… → Reviewers & links**, enter a name, choose a colour and select **Add personal link**. Use **Copy link** or **Show QR** privately. For manual testing, `npm run review -- --demo-links "Dana R.:blue,Sam K.:teal"` creates links and prints them to the terminal. Keep that output out of logs and source control.
+
+Anyone holding a personal link can post as that reviewer. Opening it verifies the token, removes the fragment from the address bar and remembers the identity and token in local storage. Editing the name or colour keeps the same ID. The owner groups devices by reviewer ID, so identical typed names alone do not merge. Device labels distinguish broad browser and device categories and can undercount devices.
+
+- **Continue on phone** offers a QR code or **Copy link instead**. A personal link carries the original signed identity. A typed handoff carries an unsigned ID, name and colour. Neither transfers drafts. **Scanning a loopback URL on a phone points to the phone itself.** It cannot reach the demo on your computer. Use a separate profile on the same machine to test handoff. Long links may require copying.
+- **Revoke** blocks future verification and sends using that personal link, including from already-open pages. It does not recall accepted packets, prevent file downloads or disable the shared link. Opening an invalid link prompts for a typed name. A remembered identity can still appear after revocation or restart. Choose **Not you?** to switch to a typed identity.
+- Personal links expire with the upload window. Stopping the demo discards the signing key. Files contain attribution without the signing token, so importing a file cannot prove the identity of its author.
+
+## Review as owner
+
+Leave the owner page open. The demo checks the receipt index on load, on focus or return to visibility and every 10 seconds while visible. It fetches unseen packets. Reviewer pages refresh published notes on the same schedule. New notes appear as coloured pins with an arrival message. Reaction-only updates are quiet. For files, drop a `.hitmark` anywhere or use **… → Open feedback file…**. Files still work if the inbox is offline.
+
+- Open a pin with a click or **Tab** and **Enter**. Use **J/K** or the arrows in the popover to step through placed notes. **Esc** closes it. **H** hides or shows pins and remembers the setting across reloads.
+- **Copy for agent** writes one note, reviewer name, review and build, route, viewport, location, suggestion and attachment names as plain text. It omits file contents and sends nothing to an agent. Inspect reviewer text before pasting it. Clipboard writes need browser permission and a secure context such as loopback or HTTPS. If blocked, select and copy the note text manually.
+- **Resolve** hides the pin. Use **Undo** or enable **Show resolved** and choose **Reopen** on a grey check pin. Open the note count to filter reviewers or inspect unplaced notes. Imported text suggestions never modify the page.
+- The owner keeps the original on a submission or note conflict and reports it. New notes in a later submission can still arrive. The shared reviewer view uses the latest sent version by timestamp. To avoid a discrepancy, add a new note for a correction.
+
+### When a pin cannot be placed
+
+Use matching project, review and build IDs. Files for another project or review are rejected. **Different build** lists older or alternate builds without replay. **Other pages** links to the recorded pathname. Queries and fragments do not travel. Hash routing and percent-encoded paths are unsupported. Sharing can fail for unsupported routes or URL-like text suggestions. Guest text editing excludes form fields.
+
+**Couldn't place** keeps the note readable and explains why. Points and areas require the recorded viewport width and height and coordinates on the page. Element and text anchors need one visible, matching target. Missing or ambiguous selectors, changed source text and unsupported targets such as elements inside a shadow root can prevent replay. Share warns when a target has no portable location. Reviewers see only placeable published pins.
+
+### Attachment previews
+
+Treat every file as untrusted. Signature checks cannot establish safety or even guarantee that a file will decode.
+
+- Supported raster images open at full size. MP4 and WebM use browser controls, with duration when available. Codec support varies. There is no separate video duration limit.
+- PDF preview requires `application/pdf` and a header at byte zero (`%PDF-1.0` through `%PDF-1.7` or `%PDF-2.0`, followed by a line break). The inline frame is sandboxed without scripts. Some browsers block the viewer or show a blank frame. **Open** uses the same checked PDF blob in a separate tab outside the frame sandbox. The browser may download it instead. Page counts are estimates for files up to 10 MiB. A failed signature check leaves **Download** only.
+- **Show text** displays up to 200 KiB of plain text, Markdown, CSV or JSON as literal text. HTML, SVG, XML and unknown formats are download-only. Individual downloads use `application/octet-stream`. **Download all attachments** creates a ZIP. Opening downloaded files outside Hitmark is outside these protections.
+
+## File format and receiver limits
+
+| Format | Limits |
+| --- | --- |
+| Current v2 `.hitmark` | STORE-only ZIP (`application/zip`), 250 MiB total, up to 512 entries including a UTF-8 `packet.json` of at most 2 MiB. Up to 100 notes and 500 reactions, with at least one note or reaction. |
+| V2 files | Up to 20 per note, 1 byte to 50 MiB each. Raw bytes are stored once per SHA-256 digest under `files/<sha256>`. Names are sanitized and limited to 120 characters. |
+| Legacy v1 import and upload | UTF-8 JSON (`application/json`), 20 MiB total, 1–100 notes, base64 PNG/JPEG up to 5 MiB decoded per image. Legacy pins use red. |
+
+Note text and each side of a text suggestion are limited to 8,000 characters. Selecting multiple elements can produce multiple notes.
+
+The receiver checks the exact origin, bearer capability and project/review/build. A capability allows multiple reviewer IDs. Personal-link uploads also require a live matching link token. The demo issues up to 32 capabilities per session, including page reloads. The receiver permits two concurrent uploads, 60 requests per minute per capability and up to 500 accepted packets or 2 GiB per window. Body timeouts start at 30 seconds plus one second per 2 MiB, capped at ten minutes. Identical retries return the same receipt. Reusing the submission ID for different feedback from that reviewer returns HTTP 409.
+
+### Expiry and cleanup
+
+Uploads last **60 minutes** by default. Use `npm run review -- --ttl-minutes 1` to test expiry (range 1–1440). After expiry you can still download files and the owner can collect accepted submissions while the server is running. **Ctrl+C** stops all listeners. Relaunch and reload for new grants. A fresh session does not scan earlier directories.
+
+Accepted packets remain on disk until you remove them. The CLI prints the session directory under `~/.local/share/hitmark/review/`. To change the parent, set `HITMARK_REVIEW_SPOOL` to a private, owned real directory outside the package, without symlink components. Session directories use mode `0700` and packets use `0600`. Archive or delete old sessions separately from browser site data. Drafts, imported notes, blobs, seen receipts and owner state can persist on the same origins across restarts. When owner storage is unavailable, notes may last only for the visit.
+
+## Integrate a preview
+
+The [independent SDK examples](../README.md#add-guest-review-to-a-preview-build) need only `projectKey`, `reviewId` and `buildId`. Use a new review ID for each round. Mount guest and owner on their respective pages after the body exists, await `ready` and call `destroy()` on teardown. Both work with files alone, without polling, a receiver or a companion. The regular Hitmark SDK and its ZIP export remain separate.
+
+For the optional callbacks see [review.d.ts](../src/review.d.ts) and [the demo client](../demo/review-client.js). Guest `receiver` enables Send, `identity.verify` verifies personal links and `state` supplies published pins. With state but no receiver, reactions queue in the page for download. Owner `loadIndex` and `loadPacket` enable polling, `publishState` shares resolutions and reactions, and `links` enables link management. Keep the owner source private.
+
+### Standalone upload-only receiver
+
+Use the exact loopback HTTP(S) origin of your trusted local app, without a trailing slash. This example assumes the app runs on port 8080.
 
 ```sh
 node bin/review.mjs receive \
   --origin http://127.0.0.1:8080 \
   --project acme --review billing --build demo-1 \
-  --port 4995 --ttl-minutes 60
+  --port 5018 --ttl-minutes 60
 ```
 
-Use the browser's exact loopback HTTP(S) origin (no trailing slash). The command prints only the upload URL, expiry and private file paths. `capability.json` contains `url`, `token`, and `expiresAt`; use `url` and `token` as the `receiver` option to `mountGuestReview` on your trusted local page. Keep the token out of URLs, logs, packets and checked-in code. Run one receiver per guest on its own port if you need separate standalone capabilities. A capability authorizes uploads for the review. Multiple reviewers can use it, and typed identities are self-reported. Remove its capability file to revoke it, or stop the process to invalidate the whole window. The file is removed on normal stop/expiry; after a crash, an old file is no longer usable and can be removed with that session directory.
+Pass the private `capability.json` file's `url` and `token` as the guest's `receiver` option. Keep the bearer out of URLs, logs and committed code. Delete the capability file to revoke uploads or stop the process. Normal stop and expiry remove the file. The standalone listener has no owner API, published state or personal-link key. It rejects `via: "link"` uploads. Use typed identities and open the saved files manually on the matching owner page.
 
-The standalone listener has no owner API or personal link key. It rejects v2 packets with `via: "link"`. Open the saved `.hitmark` files in `mountReviewInbox` on the matching app. The demo owner page instead uses a dedicated read endpoint (`GET /api/review-inbox`) on port `4996`. The demo reviewer page requests its ability to upload through `POST /api/review-capability` on port `4998`; neither endpoint exists on the upload listener.
+## Verify locally
 
-## Limits and trust model
-
-- The receiver accepts v1 UTF-8 JSON (`application/json`) and v2 STORE ZIPs (`application/zip`). The current browser UI uses v1. Keep the build ID fixed for a review, and use a new review ID for a new round. Treat names as self-reported. Check the preview and do not put credentials or sensitive data in free-text notes or screenshots.
-- The v1 packet limit is 20 MiB UTF-8 JSON, with 1–100 notes. Images are opt-in PNG/JPEG, up to 5 MiB decoded per image. Signature checks do not prove an image is safe or fully decodable. Anchors use safe relative paths only (no query, fragment, or percent-encoded segments). Feedback from an old build is not replayed on the current one.
-- V2 allows up to 250 MiB per container. Its `packet.json` manifest (2 MiB maximum) contains up to 100 notes and 500 reactions. Each note can reference up to 20 files of up to 50 MiB each, stored as `files/<sha256>`. Treat all attachments as untrusted.
-- The demo exposes sent notes, author names and colors, attachment counts, reaction totals and resolution to other reviewers through the guest state API. Files remain owner-only. Guest references use a per-window alias in place of the author ID. The reviewer header selects the viewer's own reactions and is self-reported.
-- Use `--demo-links "Dana R.:blue,Sam K.:teal"` to print private links when starting the demo. Anyone with a link can submit as that reviewer. Links expire with the upload window or on revocation through the owner API. The owner inbox lists receipts and serves each original packet separately.
-- Uploads require an expiring bearer, exact origin, and matching project/review/build. The receiver allows two active uploads and up to 60 requests per minute per capability, with up to 500 accepted packets or 2 GiB per window. Identical retries return the same receipt; a submission ID conflict returns `409`. No packet arrives retroactively after a shutdown or expiry: retry the send while the session is live, or use the file.
-- The owner port is a local trust boundary, not a user account. Other browser origins cannot read it through their scripts, but anyone with access to this Mac can open the owner link. Use a trusted machine. Do not proxy, tunnel, host, or expose any of these listeners, and never expose the companion. For another person's machine, use a sanitized preview with file handoff over your existing private channel.
-
-## Protocol tests
+These commands assume the project’s development dependencies and Playwright Chromium are available.
 
 ```sh
+export HITMARK_TEST_PORT=5017
 node --test tests/*.test.mjs
+npx playwright test tests/review*.spec.mjs
+npm test
 ```
 
-The tests use ephemeral loopback ports and isolated directories under the system temporary directory (`os.tmpdir()`). Set `HITMARK_REVIEW_TEST_SCRATCH` to an existing scratch parent to run them elsewhere. No companion or browser test port is used.
+Node tests cover QR, packets and receivers. The browser tests run headless. Review demo listeners use ephemeral ports. The test companion uses `HITMARK_TEST_PORT`. Fixtures resolve the real path of the system temp directory or an existing `HITMARK_REVIEW_TEST_SCRATCH` parent before creating private spools. Set `HITMARK_SCREENSHOTS_DIR` to a separate output directory for review screenshots. Use another directory for the full suite, which also builds the SDK and captures unrelated examples.

@@ -96,6 +96,8 @@ test('guest drafts survive reload and only export a previewed, pathname-only pac
   await expect(page.getByRole('dialog', { name: 'Share feedback' })).toBeVisible();
   await expect(page.getByText('Please clarify this heading', { exact: true })).toBeVisible();
 
+  await expect(page.getByRole('button', { name: 'Send feedback' })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toContainText('Download saves a file on this device.');
   await shot(page, 'guest-share');
   const packet = await downloadPacket(page);
   expect(downloads).toEqual([expect.stringMatching(/\.hitmark$/)]);
