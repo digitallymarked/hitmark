@@ -284,7 +284,7 @@ test('destroy during a toolbar drag releases the page dragstart handler', async 
     window.handle = (await import(url)).mountHitmark();
     await window.handle.ready;
   }, entryURL);
-  const { x, y } = await center(page, 'hitmark-overlay .grip');
+  const { x, y } = await center(page, 'hitmark-overlay .dot');
   await page.mouse.move(x, y);
   await page.mouse.down();
   const pageCanDrag = () => page.evaluate(() => document.querySelector('h1').dispatchEvent(new Event('dragstart', { bubbles: true, cancelable: true })));

@@ -85,18 +85,18 @@ test('floating surfaces never fly: first painted frame is already at the final p
   // Copy menu after snapping the toolbar to another corner.
   await ui(page, '.send .more').click();
   await page.keyboard.press('Escape');
-  await ui(page, '.grip').focus();
-  await page.keyboard.press('ArrowUp');
-  await page.keyboard.press('ArrowLeft');
+  await ui(page, '.dot').focus();
+  await page.keyboard.press('Shift+ArrowUp');
+  await page.keyboard.press('Shift+ArrowLeft');
   await page.waitForTimeout(400);
   f = await sampleDuring(page, '.menu', () => ui(page, '.send .more').click(), 24);
   expectNoTravel('menu after snap br -> tl', f);
   await page.keyboard.press('Escape');
 
   // List after snapping back, and after a collapse / move / expand.
-  await ui(page, '.grip').focus();
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowRight');
+  await ui(page, '.dot').focus();
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('Shift+ArrowRight');
   await page.waitForTimeout(400);
   f = await sampleDuring(page, '.panel', () => page.keyboard.press('l'), 24);
   expectNoTravel('list after snap tl -> br', f);

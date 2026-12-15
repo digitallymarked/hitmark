@@ -53,7 +53,7 @@ const geom = (page) =>
   page.evaluate(() => {
     const i = window.__hitmark.instance;
     const r = (el) => el.getBoundingClientRect();
-    return { box: r(i.toolbar).toJSON(), dot: r(i.dot).toJSON(), collapse: r(i.btn.collapse).toJSON() };
+    return { box: r(i.toolbar).toJSON(), dot: r(i.dot).toJSON() };
   });
 
 // Page-side stepper: every animation in the shadow root is adopted paused at the moment it starts (a
@@ -122,23 +122,23 @@ for (const scheme of ['light', 'dark']) {
     const click = async (r) => page.mouse.click(...at(r));
     const hover = async (r) => (await page.mouse.move(...at(r)), await page.waitForTimeout(400));
 
-    // Collapse from the hovered collapse button: ghost dot, spring shut, indicator pops.
-    await hover(g.collapse);
-    await sequence(page, `${tag}-collapse`, clip, () => click(g.collapse));
+    // Click the logo to collapse and show the indicator.
+    await hover(g.dot);
+    await sequence(page, `${tag}-collapse`, clip, () => click(g.dot));
 
     // Expand by clicking the circle: pill grows toward the interior, controls clip-revealed.
     await hover(g.dot);
     await sequence(page, `${tag}-expand`, clip, () => click(g.dot));
 
     // Interrupt: collapse, then click the circle again 4 frames (133 ms) in; it reverses from there.
-    await hover(g.collapse);
-    await sequence(page, `${tag}-interrupt`, clip, () => click(g.collapse), { onFrame: (f) => f === 4 && click(g.dot) });
+    await hover(g.dot);
+    await sequence(page, `${tag}-interrupt`, clip, () => click(g.dot), { onFrame: (f) => f === 4 && click(g.dot) });
 
     // Count change while collapsed: resolving a note rolls 2 -> 1 down with a blur.
     await page.mouse.move(640, 200);
     await page.mouse.click(640, 200);
-    await hover(g.collapse);
-    await click(g.collapse);
+    await hover(g.dot);
+    await click(g.dot);
     await page.mouse.move(640, 200);
     await page.waitForTimeout(800);
     const indClip = { x: g.dot.x - 20, y: g.box.y - 8, width: 76, height: 60 };
@@ -155,13 +155,13 @@ for (const scheme of ['light', 'dark']) {
   // Real-time (unstepped) video of the same flow on the right corner, as a sanity check of the stepped frames.
   const { context, page } = await setup(browser, scheme, 'br', true);
   const g = await geom(page);
-  await page.mouse.move(g.collapse.x + 16, g.collapse.y + 16);
+  await page.mouse.move(g.dot.x + 16, g.dot.y + 16);
   await page.waitForTimeout(400);
-  await page.mouse.click(g.collapse.x + 16, g.collapse.y + 16);
+  await page.mouse.click(g.dot.x + 16, g.dot.y + 16);
   await page.waitForTimeout(900);
   await page.mouse.click(g.dot.x + 16, g.dot.y + 16);
   await page.waitForTimeout(900);
-  await page.mouse.click(g.collapse.x + 16, g.collapse.y + 16);
+  await page.mouse.click(g.dot.x + 16, g.dot.y + 16);
   await page.waitForTimeout(120);
   await page.mouse.click(g.dot.x + 16, g.dot.y + 16);
   await page.waitForTimeout(900);

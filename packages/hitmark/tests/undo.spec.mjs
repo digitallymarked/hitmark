@@ -199,7 +199,9 @@ test('undo/redo: a text edit is undone off the page and redone onto it; Clear an
   expect(await anns(page)).toHaveLength(1);
 
   await addPoints(page, ['a point']);
-  await page.evaluate(() => window.__hitmark.instance.clearBatch());
+  await ui(page, '[data-action=list]').click();
+  await page.getByRole('button', { name: 'Clear round', exact: true }).click();
+  expect(await anns(page)).toHaveLength(0);
   await expect(h1).toHaveText('Billing');
   await page.keyboard.press('Meta+z');
   expect(await anns(page)).toHaveLength(2);

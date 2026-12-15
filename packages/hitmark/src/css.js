@@ -39,7 +39,6 @@ const CHROME_LIGHT = /* css */ `
   --primary: #171717;
   --primary-fg: #ffffff;
   --pressed: rgba(0, 0, 0, 0.11);
-  --ghost: rgba(0, 0, 0, 0.11);
   --ring-color: #737373;
   --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
   --danger: #b9272c;                       /* 5.39:1 surface, 4.77:1 on danger-soft */
@@ -69,7 +68,6 @@ const CHROME_DARK = /* css */ `
   --primary: #ededed;
   --primary-fg: #0a0a0a;
   --pressed: rgba(255, 255, 255, 0.14);
-  --ghost: rgba(255, 255, 255, 0.14);
   --ring-color: #8f8f8f;
   --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
   --danger: #ff6b6f;                       /* 5.63:1 surface, 4.72:1 on danger-soft */
@@ -268,14 +266,6 @@ kbd {
 .toolbar[data-collapsed]:has(.dot:focus-visible) .tbar-shell { box-shadow: var(--ring), var(--surface-rim), var(--shadow); }
 .toolbar[data-collapsed] .dot:focus-visible { box-shadow: none; }
 
-/* Ghost: the collapse button's hover circle, left behind while the pill springs shut. */
-.tbar-ghost {
-  position: absolute; left: var(--gx, 0px); top: var(--gy, 0px); width: 32px; height: 32px;
-  border-radius: 999px; background: var(--ghost); pointer-events: none; opacity: 0;
-}
-.tbar-ghost[data-on] { animation: hm-ghost 240ms ease forwards; }
-@keyframes hm-ghost { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(0.7); } }
-
 /* Indicator: unresolved notes in this round, on the collapsed circle's top-right. Annotation red. */
 .tbar-ind {
   position: absolute; top: 0; left: 27px; pointer-events: none;
@@ -293,8 +283,6 @@ kbd {
   box-shadow: 0 0 0 1.5px var(--bg-solid);
 }
 .sep { width: 1px; height: 18px; background: var(--line2); margin: 0 3px; flex: none; }
-.grip { width: 18px; height: 32px; display: grid; place-items: center; color: var(--fg3); cursor: grab; border-radius: 8px; }
-.grip:active { cursor: grabbing; }
 .tb {
   position: relative; width: 32px; height: 32px; border-radius: 9px;
   display: grid; place-items: center; color: var(--fg2);
@@ -302,7 +290,7 @@ kbd {
 }
 @media (hover: hover) and (pointer: fine) { .tb:hover { background: var(--row-hover); color: var(--fg); } }
 .tb:active { transform: scale(0.94); }
-.tb:focus-visible, .grip:focus-visible, .dot:focus-visible, .send > button:focus-visible { box-shadow: var(--ring); }
+.tb:focus-visible, .dot:focus-visible, .send > button:focus-visible { box-shadow: var(--ring); }
 .tb[aria-pressed="true"] { background: var(--pressed); color: var(--fg); }
 .badge {
   position: absolute; overflow: hidden; top: 1px; right: 1px; min-width: 15px; height: 15px; padding: 0 4px;
@@ -324,8 +312,9 @@ kbd {
 .toolbar:not([data-collapsed]) .dot .ic:last-child { display: inline-grid; }
 .dot::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; } /* fills the 36px circle */
 @media (hover: hover) and (pointer: fine) { .dot:hover { background: var(--row-hover); } }
+.dot { cursor: grab; }
+.toolbar[data-dragging] .dot { cursor: grabbing; }
 .dot:active { transform: scale(0.94); }
-.tb[data-action="collapse"] { border-radius: 999px; }
 .swap { position: relative; width: 16px; height: 16px; }
 .swap > .ic { position: absolute; inset: 0; transition: opacity 150ms ease, transform 200ms var(--ease-out); }
 .swap > .ic:last-child { opacity: 0; transform: scale(0.6); }
@@ -344,12 +333,12 @@ kbd {
 .send > button:active { transform: scale(0.97); }
 .send[data-busy] .go { opacity: 0.6; pointer-events: none; }
 
-/* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Element, Text, Copy (icon), More, collapse.
-   List, eye, clear, the copy-target chevron and the theme row live in the '⋯ More' menu. The spacing comes from
+/* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Element, Text, Copy (icon), More.
+   List, eye, the copy-target chevron and the theme row live in the '⋯ More' menu. The spacing comes from
    --hm-gap (JS shrinks it only if the bar would still overflow). Desktop (no data-compact) is untouched. */
 .tb-more { display: none; }
 .toolbar[data-compact] .tb-more { display: grid; }
-.toolbar[data-compact] :is(.sep, .tb[data-action="list"], .tb[data-action="eye"], .tb[data-action="clear"], .send .more, .send .go .tname) { display: none; }
+.toolbar[data-compact] :is(.sep, .tb[data-action="list"], .tb[data-action="eye"], .send .more, .send .go .tname) { display: none; }
 .toolbar[data-compact] .send { margin-left: 0; }
 .toolbar[data-compact] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
 @media (min-width: 352px) and (pointer: fine), (min-width: 400px) {
@@ -359,12 +348,14 @@ kbd {
 }
 .toolbar[data-compact] .tbar-clip, .toolbar[data-compact] .tbar-tools { gap: var(--hm-gap, 2px); }
 /* Coarse pointers: 44px hit areas. Visuals stay 32px; the gap makes room and an invisible ::before fills it
-   (6px above/below reaches the 44px bar edges; half the gap each side). The grip goes: the logo drags. */
-.toolbar[data-compact][data-coarse] .tbar-clip, .toolbar[data-compact][data-coarse] .tbar-tools { gap: var(--hm-gap, 12px); }
-.toolbar[data-compact][data-coarse] .grip { display: none; }
-.toolbar[data-compact][data-coarse] .send > .go { position: relative; }
-.toolbar[data-compact][data-coarse] :is(.tb, .send > .go)::before,
-.toolbar[data-compact][data-coarse] .dot::after { content: ""; position: absolute; top: -6px; bottom: -6px; left: calc(var(--hm-gap, 12px) / -2); right: calc(var(--hm-gap, 12px) / -2); border-radius: 0; }
+   (6px above/below reaches the 44px bar edges; half the gap each side). */
+.toolbar[data-coarse] .tbar-clip, .toolbar[data-coarse] .tbar-tools { gap: var(--hm-gap, 12px); }
+.toolbar[data-coarse] .send > button { position: relative; }
+.toolbar[data-coarse] .send .more { width: 44px; }
+.toolbar[data-coarse]:not([data-compact]) .send > button::before { content: ""; position: absolute; inset: -6px 0; }
+.toolbar[data-coarse] .tb::before,
+.toolbar[data-coarse][data-compact] .send > .go::before,
+.toolbar[data-coarse] .dot::after { content: ""; position: absolute; top: -6px; bottom: -6px; left: calc(var(--hm-gap, 12px) / -2); right: calc(var(--hm-gap, 12px) / -2); border-radius: 0; }
 .hm-safe {
   position: fixed; left: 0; top: 0; width: 0; height: 0; visibility: hidden; pointer-events: none;
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
@@ -720,7 +711,7 @@ kbd {
   .float[data-open] { transition: opacity 120ms ease, visibility 0s; }
   .toolbar[data-snapping] { transition: none; }
   .tbar-shell, .tbar-clip, .toolbar[data-collapsed] .tbar-shell, .toolbar[data-collapsed] .tbar-clip, .toolbar[data-collapsed][data-has-open] .tbar-ind { transition: none; }
-  .tbar-ghost[data-on], .badge .digit[data-out], .badge .digit[data-in] { animation: none; }
+  .badge .digit[data-out], .badge .digit[data-in] { animation: none; }
   .badge .digit[data-out] { display: none; }
   .dot { transition: none; }
   .dot:active { transform: none; }

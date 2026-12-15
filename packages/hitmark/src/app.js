@@ -234,11 +234,10 @@ export class Hitmark {
   }
 
   dotTip() {
-    if (!this.ui.collapsed) return 'Collapse';
+    if (!this.ui.collapsed) return 'Collapse · drag to move';
     const open = this.batch.annotations.filter(isOpen);
-    if (!open.length) return 'hitmark';
     const here = open.filter((a) => this.isHere(a)).length;
-    return here === open.length ? 'hitmark' : `${here} here · ${open.length - here} on other routes`;
+    return here === open.length ? 'Open hitmark · drag to move' : `${here} here · ${open.length - here} on other routes · drag to move`;
   }
 
   // ================================================================ DOM
@@ -336,8 +335,6 @@ export class Hitmark {
       text: tb('text', icon('text'), 'Edit text', 'T'),
       list: tb('list', [icon('list'), this.listBadge], 'Notes & history', 'L'),
       eye: tb('eye', [icon('eye'), icon('eyeOff')], 'Hide annotations', 'H'),
-      clear: tb('clear', icon('trash'), 'Clear batch', ''),
-      collapse: tb('collapse', icon('minimize'), 'Collapse', '⌥ D'),
     };
     for (const k of ['point', 'element', 'text', 'list', 'eye']) this.btn[k].setAttribute('aria-pressed', 'false');
     this.goIcon = h('span', { class: 'swap' }, icon('copy'), icon('check'));
@@ -345,7 +342,6 @@ export class Hitmark {
     this.go = h('button', { class: 'go', type: 'button', 'data-tip': 'Copy', 'data-keys': `${modKey} ⇧ C` }, this.goIcon, this.goLabel);
     this.more = h('button', { class: 'more', type: 'button', 'aria-label': 'Choose copy target', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, icon('chevron'));
     this.send = h('div', { class: 'send', 'data-guest': this.guest ? '' : null }, this.go, this.guest ? null : this.more);
-    this.grip = h('button', { class: 'grip', type: 'button', 'aria-label': 'Move toolbar (drag, or arrow keys)', 'data-tip': 'Drag to move' }, icon('grip'));
     // Narrow screens (compact toolbar): the secondary controls move into this '⋯ More' menu.
     this.moreBadge = h('span', { class: 'badge' });
     this.btn.overflow = h('button', { class: 'tb tb-more', type: 'button', 'aria-label': 'More', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'data-tip': 'More', 'data-action': 'overflow' }, icon('dots'), this.moreBadge);
@@ -354,27 +350,23 @@ export class Hitmark {
     // Collapse/expand (after the Next.js dev-tools badge): the glyph circle stays put at the snapped
     // corner; .shell (the surface) and .clip (clip-path over the controls) animate the same inset from
     // the circle to the full pill, so controls are revealed by the moving edge, never scaled or faded.
-    this.dot = h('button', { class: 'dot', type: 'button', 'aria-label': 'Open hitmark', 'aria-expanded': 'true', 'data-tip': 'hitmark', 'data-keys': '⌥ D' }, icon('logo'), icon('logoOpen'));
+    this.dot = h('button', { class: 'dot', type: 'button', 'aria-keyshortcuts': 'Alt+D', 'data-keys': '⌥ D' }, icon('logo'), icon('logoOpen'));
     this.tools = h(
       'div',
       { class: 'tbar-tools' },
-      this.grip,
       this.btn.point,
       this.btn.element,
       this.btn.text,
       h('span', { class: 'sep', role: 'separator' }),
       this.btn.list,
       this.btn.eye,
-      this.btn.clear,
       this.send,
       this.btn.overflow,
-      this.btn.collapse,
     );
     this.shell = h('div', { class: 'surface tbar-shell' });
     this.clipEl = h('div', { class: 'tbar-clip' }, this.dot, this.tools);
-    this.ghost = h('span', { class: 'tbar-ghost', 'aria-hidden': 'true' });
     this.ind = h('span', { class: 'tbar-ind', 'aria-hidden': 'true' }, this.dotBadge);
-    this.toolbar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'hitmark' }, this.shell, this.clipEl, this.ghost, this.ind);
+    this.toolbar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'hitmark' }, this.shell, this.clipEl, this.ind);
     this.tip = h('div', { class: 'tip', role: 'tooltip' });
     this.toast = h('div', { class: 'surface float toast', role: 'status', 'aria-live': 'polite' });
     // "Clear fixed items" prompt: one calm, non-modal surface near the toolbar after a fix lands.
@@ -505,29 +497,33 @@ export class Hitmark {
       if (a === 'point' || a === 'element' || a === 'text') this.toggleMode(a);
       else if (a === 'list') this.togglePanel('list');
       else if (a === 'eye') this.setMarksHidden(!this.ui.marksHidden);
-      else if (a === 'clear') this.clearBatch();
-      else if (a === 'collapse') this.setCollapsed(true, b);
       else if (a === 'overflow') this.togglePanel('overflow');
     });
     this.go.addEventListener('click', () => this.primaryAction());
     this.more.addEventListener('click', () => this.togglePanel('menu'));
-    this.dot.addEventListener('click', () => !this.dragMoved && this.setCollapsed(!this.ui.collapsed));
+    this.dot.addEventListener('click', (e) => {
+      // A touch click can arrive after pointerup in a later task. Consume it once.
+      // A fresh pointerdown resets the flag if no click followed the drag.
+      const dragged = this.dragMoved && e.detail !== 0;
+      this.dragMoved = false;
+      if (!dragged) this.setCollapsed(!this.ui.collapsed, { from: this.dot });
+    });
     this.toolbar.addEventListener('keydown', (e) => {
-      if (e.target === this.grip || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+      if ((e.target === this.dot && e.shiftKey) || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
       const items = [...this.toolbar.querySelectorAll('button')].filter((b) => b.offsetParent !== null && !b.closest('[inert]'));
       const i = items.indexOf(this.shadow.activeElement);
       if (i < 0) return;
       e.preventDefault();
       items[(i + (e.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length].focus();
     });
-    this.grip.addEventListener('keydown', (e) => {
+    this.dot.addEventListener('keydown', (e) => {
+      if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
       const m = { ArrowLeft: [null, 'l'], ArrowRight: [null, 'r'], ArrowUp: ['t', null], ArrowDown: ['b', null] }[e.key];
       if (!m) return;
       e.preventDefault();
       const c = this.ui.corner;
       this.setCorner((m[0] || c[0]) + (m[1] || c[1]));
     });
-    this.bindDrag(this.grip);
     this.bindDrag(this.dot);
 
     // A click means the user already knows the control: no tooltip until the pointer leaves.
@@ -681,7 +677,7 @@ export class Hitmark {
 
   bindDrag(handle) {
     handle.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
+      if (!e.isPrimary || e.button !== 0) return;
       this.endDrag?.();
       // Drag the visible shape (the circle when collapsed, the pill when open), not the layout box.
       const v = this.visRect();
@@ -726,7 +722,6 @@ export class Hitmark {
         this.toolbar.removeAttribute('data-dragging');
         const p = last || { x: start.vx, y: start.vy };
         this.setCorner((p.y + v.h / 2 < innerHeight / 2 ? 't' : 'b') + (p.x + v.w / 2 < innerWidth / 2 ? 'l' : 'r'));
-        this.after(() => (this.dragMoved = false), 0);
       };
       // On window, not the handle: flipping sides re-parents the glyph, which drops pointer capture.
       addEventListener('dragstart', noDrag, true);
@@ -753,14 +748,16 @@ export class Hitmark {
     this.placeToolbar();
   }
 
-  // The glyph sits at the corner end; the collapse button at the interior end (where the pill grows to).
+  // The glyph sits at the corner end.
   // DOM order follows, so Tab and arrow keys match what you see.
   setSide(side) {
     if (this.side === side) return;
     this.side = side;
     this.toolbar.dataset.side = side;
-    if (side === 'l') (this.clipEl.prepend(this.dot), this.tools.append(this.btn.collapse));
-    else (this.clipEl.append(this.dot), this.tools.prepend(this.btn.collapse));
+    const focused = this.shadow.activeElement === this.dot;
+    if (side === 'l') this.clipEl.prepend(this.dot);
+    else this.clipEl.append(this.dot);
+    if (focused) this.dot.focus({ preventScroll: true });
     this.instant();
   }
 
@@ -793,8 +790,8 @@ export class Hitmark {
   }
 
   // Full toolbar when it fits with the normal 16px margins; otherwise compact: secondary controls move into
-  // '⋯ More', Copy becomes an icon. On coarse pointers compact controls get 44px hit areas; if even those
-  // don't fit, the spacing between them shrinks (CSS var --hm-pitch) so the toolbar never overflows.
+  // '⋯ More', Copy becomes an icon. On coarse pointers controls get 44px hit areas; if even those
+  // don't fit, the spacing between them shrinks (CSS var --hm-gap) so the toolbar never overflows.
   // No transitions: the toggled properties (display, gap, padding) aren't transitioned and the shell/clip insets
   // are relative (calc(100% - 40px)), so a running collapse keeps going and nothing travels.
   fitToolbar(sa) {
@@ -802,13 +799,13 @@ export class Hitmark {
     const avail = innerWidth - sa.l - sa.r;
     const wasCompact = !!this.compact;
     tb.removeAttribute('data-compact');
-    tb.style.removeProperty('--hm-pitch');
+    tb.style.removeProperty('--hm-gap');
+    // Measure with touch spacing before deciding whether the full toolbar fits.
+    tb.toggleAttribute('data-coarse', typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
     const full = tb.offsetWidth;
     const compact = full + 2 * MARGIN > avail;
     if (compact) {
       tb.setAttribute('data-compact', '');
-      const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-      tb.toggleAttribute('data-coarse', coarse);
       const room = avail - 2 * EDGE;
       if (tb.offsetWidth > room) {
         // Shrink the per-control pitch (gap) until the bar fits; 32px visuals never shrink.
@@ -816,8 +813,8 @@ export class Hitmark {
         const over = tb.offsetWidth - room;
         const gap = parseFloat(getComputedStyle(this.tools).columnGap) || 0;
         tb.style.setProperty('--hm-gap', `${Math.max(0, gap - over / Math.max(1, n - 1))}px`);
-      } else tb.style.removeProperty('--hm-gap');
-    } else tb.style.removeProperty('--hm-gap');
+      }
+    }
     this.compact = compact;
     if (compact !== wasCompact) {
       // The theme override follows the menu that is reachable: More (compact) or the Copy menu (full).
@@ -1222,6 +1219,8 @@ export class Hitmark {
       return;
     }
     if (this.ui.hidden) return; // hidden: every other key belongs to the page
+    const path = e.composedPath();
+    if (path.includes(this.toolbar) && (e.key.startsWith('Arrow') || e.key === 'Enter')) return;
     if (this.editing) return this.onEditKey(e);
     if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') {
       e.preventDefault();
@@ -1251,10 +1250,8 @@ export class Hitmark {
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (this.guest && e.composedPath().includes(this.go) && ['Enter', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
     if (this.mode === 'text' && e.key === 'Enter' && this.editSelection()) return void stop();
     if ((this.mode === 'element' || this.mode === 'text') && this.navigatePick(e)) return;
-    const path = e.composedPath();
     if (path.includes(this.menu) || path.includes(this.pop)) return;
     if (e.key === '.') return void (stop(), e.repeat || this.setPeek(true));
     const k = e.code;
@@ -1316,7 +1313,7 @@ export class Hitmark {
     if (this.active && !this.mode) this.closeActive(true); // clicking the page keeps the note: the safer guess
   }
 
-  setCollapsed(c, from) {
+  setCollapsed(c, { from } = {}) {
     if (c === !!this.ui.collapsed) return;
     this.ui.collapsed = c;
     this.store.saveUI(this.ui);
@@ -1325,13 +1322,11 @@ export class Hitmark {
       this.togglePanel(null);
       this.setMode(null);
       this.hideTip();
-      // The collapse button's hover circle stays behind as a fading ghost while the pill springs shut.
-      if (from === this.btn.collapse && from.matches(':hover') && !prefersReducedMotion()) this.dropGhost(from);
     }
     this.applyCollapsed(c);
     this.placeToolbar();
     this.schedule();
-    (c ? this.dot : this.btn.point).focus({ preventScroll: true });
+    (c || from === this.dot ? this.dot : this.btn.point).focus({ preventScroll: true });
   }
 
   // ================================================================ Visibility
@@ -1388,21 +1383,9 @@ export class Hitmark {
     this.root?.toggleAttribute('data-collapsed', c);
     this.tools.inert = c;
     this.dot.setAttribute('aria-expanded', String(!c));
-    this.dot.setAttribute('aria-label', c ? 'Open hitmark' : 'Collapse hitmark');
-    this.dot.dataset.tip = c ? this.dotTip() : 'Collapse';
+    this.dot.setAttribute('aria-label', `${c ? 'Open' : 'Collapse'} hitmark · drag or Shift+arrow keys to move`);
+    this.dot.dataset.tip = this.dotTip();
     if (instant) this.instant();
-  }
-
-  dropGhost(btn) {
-    const r = btn.getBoundingClientRect();
-    const t = this.toolbar.getBoundingClientRect();
-    const g = this.ghost;
-    g.style.setProperty('--gx', `${r.left - t.left}px`);
-    g.style.setProperty('--gy', `${r.top - t.top}px`);
-    g.removeAttribute('data-on');
-    void g.offsetWidth; // restart the animation
-    g.setAttribute('data-on', '');
-    g.addEventListener('animationend', () => g.removeAttribute('data-on'), { once: true });
   }
 
   // Counts roll vertically with a blur: the old value leaves upward, the new one rises from below
@@ -3061,13 +3044,12 @@ export class Hitmark {
     const items = [
       [item({ 'data-more': 'list' }, 'list', 'Notes & history', n ? `${n} open in ${this.toolbar.dataset.round || 'this round'} · L` : `${this.toolbar.dataset.round || 'Round 1'} · L`), () => this.togglePanel('list')],
       [item({ 'data-more': 'eye', role: 'menuitemcheckbox', 'aria-checked': String(hidden) }, hidden ? 'eyeOff' : 'eye', 'Hide annotations', hidden ? 'Pins and areas are hidden · H' : 'Pins and areas stay on the page · H', hidden), () => (this.setMarksHidden(!hidden), this.togglePanel(null))],
-      [item({ 'data-more': 'clear', disabled: !this.batch.annotations.length }, 'trash', 'Clear batch', this.batch.annotations.length ? 'Remove every note in this round' : 'No notes in this round'), () => (this.togglePanel(null), this.clearBatch())],
       this.guest
         ? [item({ 'data-more': 'share' }, 'file', 'Share feedback', 'Preview before downloading or sending'), () => this.primaryAction()]
         : [item({ 'data-more': 'targets' }, 'chevron', 'Copy with…', `Now: ${go.label} · targets and Export .zip`), () => this.togglePanel('menu')],
     ];
     for (const [b, fn] of items) b.addEventListener('click', fn);
-    this.omenuList.replaceChildren(...items.slice(0, 3).map((x) => x[0]), h('div', { class: 'menu-sep', role: 'separator' }), items[3][0]);
+    this.omenuList.replaceChildren(...items.slice(0, 2).map((x) => x[0]), h('div', { class: 'menu-sep', role: 'separator' }), items[2][0]);
   }
 
   renderGo() {

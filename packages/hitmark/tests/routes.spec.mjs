@@ -68,7 +68,7 @@ test('SPA: pins swap on pushState / popstate navigation and notes are saved to t
   // Collapsed: the count covers the whole site; the tooltip splits it.
   await page.keyboard.press('Alt+KeyD');
   await expect(ui(page, '.tbar-ind .badge')).toHaveText('3');
-  await expect(ui(page, '.dot')).toHaveAttribute('data-tip', '1 here · 2 on other routes');
+  await expect(ui(page, '.dot')).toHaveAttribute('data-tip', '1 here · 2 on other routes · drag to move');
 
   // One round per site: a reload on another route shows the same round.
   await page.goto('/spa/pricing');

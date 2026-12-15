@@ -1,10 +1,10 @@
 // Narrow viewports: the toolbar always fits (compact mode + '⋯ More'), popovers fit, coarse pointers get
-// 44px hit areas, and the desktop toolbar is unchanged.
+// 44px hit areas, and the desktop toolbar stays anchored.
 import { test, expect } from '@playwright/test';
 import { ui, ready, writeNote } from './helpers.mjs';
 
 const KEY = 'hitmark:v2:ui';
-const DESKTOP_W = 456.71875; // full toolbar width at 1440 before compact mode existed (49a0b05)
+const DESKTOP_W = 368.71875;
 
 async function open(page, { corner = 'br', collapsed = false, ui: extra = {} } = {}) {
   await page.addInitScript(([k, v]) => sessionStorage.getItem('seeded') || (localStorage.setItem(k, v), sessionStorage.setItem('seeded', '1')), [KEY, JSON.stringify({ corner, collapsed, target: 'chat', ...extra })]);
@@ -36,7 +36,7 @@ const inside = (q, vw, vh, m = 8) => {
   expect(q.b).toBeLessThanOrEqual(vh - m + 0.5);
 };
 
-const ESSENTIAL = ['dot', 'point', 'element', 'text', 'go', 'collapse'];
+const ESSENTIAL = ['dot', 'point', 'element', 'text', 'go'];
 const has = (controls, key) => controls.find((c) => c.action === key || c.action.split(' ').includes(key));
 
 for (const width of [320, 375, 414, 768]) {
@@ -45,7 +45,7 @@ for (const width of [320, 375, 414, 768]) {
       await page.setViewportSize({ width, height: 720 });
       await open(page, { corner });
       const o = await bar(page);
-      expect(o.compact).toBe(width < 500);
+      expect(o.compact).toBe(width < DESKTOP_W + 32);
       inside(o.box, width, 720);
       for (const key of ESSENTIAL) {
         const c = has(o.controls, key);
@@ -65,8 +65,8 @@ for (const width of [320, 375, 414, 768]) {
       await expect(ui(page, '[data-action=point]')).toHaveAttribute('aria-pressed', 'true');
       await page.keyboard.press('Escape');
 
-      // Collapse with the button, then check the circle and box.
-      const col = has(o.controls, 'collapse');
+      // Collapse with the logo, then check the circle and box.
+      const col = has(o.controls, 'dot');
       await page.mouse.click(col.l + col.w / 2, col.t + col.h / 2);
       await expect(ui(page, '.toolbar')).toHaveAttribute('data-collapsed', '');
       await page.waitForTimeout(450);
@@ -82,7 +82,7 @@ for (const width of [320, 375, 414, 768]) {
   }
 }
 
-test('desktop 1440: full toolbar, same width and spot as before', async ({ page }) => {
+test('desktop 1440: full toolbar, width and placement', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   const o = await bar(page);
@@ -90,7 +90,7 @@ test('desktop 1440: full toolbar, same width and spot as before', async ({ page 
   expect(Math.abs(o.box.w - DESKTOP_W)).toBeLessThan(0.5);
   expect(o.box.l).toBe(Math.round(1440 - 16 - DESKTOP_W)); // x is rounded to whole px, as before
   expect(o.box.b).toBe(900 - 16);
-  for (const key of [...ESSENTIAL, 'list', 'eye', 'clear', 'more']) expect(has(o.controls, key)?.hit, key).toBe(true);
+  for (const key of [...ESSENTIAL, 'list', 'eye', 'more']) expect(has(o.controls, key)?.hit, key).toBe(true);
   expect(has(o.controls, 'overflow')).toBeFalsy();
   await expect(ui(page, '.go .tname')).toHaveText('Copy for chat');
 });
@@ -117,7 +117,7 @@ test('resize: desktop -> 375 -> desktop refits at once, nothing travels, More cl
   expect(await page.evaluate(() => window.__hitmark.instance.menu.contains(window.__hitmark.instance.themeSwitch))).toBe(true);
 });
 
-test('More menu (375): holds list, annotation visibility, clear, copy targets and theme; actions work', async ({ page }) => {
+test('More menu (375): holds list, annotation visibility, copy targets and theme; actions work', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 720 });
   await open(page, { corner: 'bl' });
   // One note, so the list has something and the More badge counts it.
@@ -139,7 +139,7 @@ test('More menu (375): holds list, annotation visibility, clear, copy targets an
     inside(r, 375, 720);
   };
   await openMore();
-  await expect(ui(page, '.omenu [data-more]')).toHaveText([/Notes & history/, /Hide annotations/, /Clear batch/, /Copy with/]);
+  await expect(ui(page, '.omenu [data-more]')).toHaveText([/Notes & history/, /Hide annotations/, /Copy with/]);
   await expect(ui(page, '.omenu .theme-row')).toBeVisible();
   await expect(ui(page, '.omenu [data-more=list]')).toBeFocused();
 
@@ -182,11 +182,12 @@ test('More menu (375): holds list, annotation visibility, clear, copy targets an
   await page.waitForTimeout(350);
   inside(rect(await ui(page, '.menu').evaluate((el) => el.getBoundingClientRect())), 375, 720);
   await page.keyboard.press('Escape');
-
-  // Clear batch from More asks for confirmation (the existing flow).
   await openMore();
-  await ui(page, '.omenu [data-more=clear]').click();
-  await expect(ui(page, '.omenu')).not.toHaveAttribute('data-open', '');
+  await expect(ui(page, '.omenu [data-more=clear]')).toHaveCount(0);
+  await ui(page, '.omenu [data-more=list]').click();
+  await page.getByRole('button', { name: 'Clear round' }).click();
+  await expect(ui(page, '.panel')).not.toHaveAttribute('data-open', '');
+  expect(await page.evaluate(() => window.__hitmark.batch().annotations)).toHaveLength(0);
 });
 
 for (const width of [320, 375]) {
@@ -217,13 +218,13 @@ for (const width of [320, 375]) {
 
 test.describe('coarse pointer', () => {
   test.use({ hasTouch: true });
-  for (const width of [320, 375, 414]) {
-    test(`compact controls have 44px hit areas at ${width}px (spacing shrinks only if they can't fit)`, async ({ page }) => {
+  for (const width of [320, 375, 414, 768]) {
+    test(`controls have 44px hit areas at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 720 });
       await open(page);
       expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
       const o = await bar(page);
-      expect(o.compact).toBe(true);
+      expect(o.compact).toBe(width < 768);
       inside(o.box, width, 720);
       // Probe the hit area of every control: points ±(min/2 - 0.5) px from its centre must still hit it.
       const min = await page.evaluate(() => {
@@ -243,12 +244,10 @@ test.describe('coarse pointer', () => {
           while (hits(axis === 'x' ? cx + hi + 0.5 : cx, axis === 'y' ? cy + hi + 0.5 : cy) && hi < 40) hi += 0.5;
           return lo + hi + 1;
         };
-        return { labels: btns.map((b) => b.getAttribute('aria-label')), w: Math.min(...btns.map((b) => span(b, 'x'))), h: Math.min(...btns.map((b) => span(b, 'y'))) };
+        return { w: Math.min(...btns.map((b) => span(b, 'x'))), h: Math.min(...btns.map((b) => span(b, 'y'))) };
       });
-      expect(min.labels).not.toContain('Move toolbar (drag, or arrow keys)'); // the logo drags on touch
       expect(min.h).toBeGreaterThanOrEqual(44);
-      // 7 controls x 44px need 308px; at 320 there are 304 (8px margins), so the pitch drops to ~43.4px there.
-      expect(min.w).toBeGreaterThanOrEqual(width >= 375 ? 44 : 43);
+      expect(min.w).toBeGreaterThanOrEqual(44);
     });
   }
 });

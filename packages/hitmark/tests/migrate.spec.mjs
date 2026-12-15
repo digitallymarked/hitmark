@@ -126,7 +126,7 @@ test('overlay: IndexedDB + localStorage from dial-notes are copied to hitmark on
   const after = await summary(page);
   console.log('[migrate] overlay before/after:', JSON.stringify(before), JSON.stringify(after));
   expect(after).toEqual(before);
-  await expect(ui(page, '.dot')).toHaveAttribute('data-tip', 'hitmark');
+  await expect(ui(page, '.dot')).toHaveAttribute('data-tip', 'Open hitmark · drag to move');
   expect(await dbNames(page)).toEqual(['dial-notes', 'hitmark']);
   expect(await page.evaluate(() => [localStorage.getItem('hitmark:v2:migrated'), !!localStorage.getItem('dial-notes:v2:ui')])).toEqual(['1', true]);
 

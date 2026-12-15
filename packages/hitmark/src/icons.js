@@ -10,9 +10,7 @@ const P = {
   check: '<path d="m3.25 8.5 3 3 6.5-7"/>',
   trash: '<path d="M2.75 4.5h10.5M6.25 4.5V3.25h3.5V4.5M4.25 4.5l.6 8.25a1 1 0 0 0 1 .95h4.3a1 1 0 0 0 1-.95l.6-8.25"/>',
   close: '<path d="m4.25 4.25 7.5 7.5M11.75 4.25l-7.5 7.5"/>',
-  grip: '<circle cx="6" cy="4" r=".6"/><circle cx="10" cy="4" r=".6"/><circle cx="6" cy="8" r=".6"/><circle cx="10" cy="8" r=".6"/><circle cx="6" cy="12" r=".6"/><circle cx="10" cy="12" r=".6"/>',
   chevron: '<path d="m4.5 6.25 3.5 3.5 3.5-3.5"/>',
-  minimize: '<path d="M4 8h8"/>',
   // hitmark glyph v2 'pin on the mark' (glyph 1: sharp pin on a tape chip; hitmark-final-v2/icons-snippet.js). Solid marks: the path
   // overrides icon()'s stroke. logo -> collapsed circle (10-unit pin + 3-px tape chip, top-right clear for the badge), logoOpen -> open toolbar (8-unit pin + 2-px chip).
   logo: '<path fill="currentColor" stroke="none" d="M5 5A5 5 0 1 1 10 10L4.25 10.75ZM0 12H7V15H0Z"/>',
@@ -38,7 +36,7 @@ export function icon(name, size = 16) {
   const span = document.createElement('span');
   span.className = 'ic';
   span.setAttribute('aria-hidden', 'true');
-  const filled = name === 'grip' || name === 'dots';
+  const filled = name === 'dots';
   span.innerHTML =
     `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="${filled ? 'currentColor' : 'none'}" ` +
     `stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${P[name] || ''}</svg>`;

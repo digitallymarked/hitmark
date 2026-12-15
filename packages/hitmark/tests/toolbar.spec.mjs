@@ -42,16 +42,26 @@ async function addNote(page, x, y, text) {
   await page.keyboard.press('Escape');
 }
 
-test('collapse/expand: circle, ⌥D and the collapse button toggle; state persists; glyph never moves', async ({ page }) => {
+test('collapse/expand: logo and ⌥D toggle; state persists; glyph never moves', async ({ page }) => {
   await open(page);
   const tb = ui(page, '.toolbar');
+  const dot = ui(page, '.dot');
+  await expect(tb.locator('.grip, [data-action=collapse], [data-action=clear], .tbar-ghost')).toHaveCount(0);
+  await expect(tb.locator('button')).toHaveCount(9);
+  await expect(dot).toHaveAttribute('aria-keyshortcuts', 'Alt+D');
+  await expect(dot).toHaveAttribute('data-keys', '⌥ D');
+  await expect(dot).toHaveAccessibleName('Collapse hitmark · drag or Shift+arrow keys to move');
+  await expect(dot).toHaveAttribute('data-tip', 'Collapse · drag to move');
   const open0 = await geo(page);
   expect(open0.collapsed).toBe(false);
   await expect(ui(page, '.dot')).toHaveAttribute('aria-expanded', 'true');
 
-  await ui(page, '[data-action=collapse]').click();
+  await ui(page, '.dot').click();
   await expect(tb).toHaveAttribute('data-collapsed', '');
   await expect(ui(page, '.dot')).toHaveAttribute('aria-expanded', 'false');
+  await expect(dot).toBeFocused();
+  await expect(dot).toHaveAccessibleName('Open hitmark · drag or Shift+arrow keys to move');
+  await expect(dot).toHaveAttribute('data-tip', 'Open hitmark · drag to move');
   expect(await ui(page, '.tbar-tools').evaluate((el) => el.inert)).toBe(true);
   await settle(page);
   const closed = await geo(page);
@@ -68,6 +78,7 @@ test('collapse/expand: circle, ⌥D and the collapse button toggle; state persis
   const c = await geo(page);
   await page.mouse.click(c.dot.l + 16, c.dot.t + 16);
   await expect(tb).not.toHaveAttribute('data-collapsed', '');
+  await expect(dot).toBeFocused();
   await page.keyboard.press('Alt+KeyD');
   await expect(tb).toHaveAttribute('data-collapsed', '');
   await page.keyboard.press('Alt+KeyD');
@@ -161,7 +172,7 @@ for (const [corner, side] of [['br', 'r'], ['bl', 'l'], ['tr', 'r'], ['tl', 'l']
 test('interruptible: re-clicking mid-collapse reverses from the current width, no jump', async ({ page }) => {
   await open(page);
   const o = await geo(page);
-  await ui(page, '[data-action=collapse]').click();
+  await ui(page, '.dot').click();
   await pauseAt(page, 60);
   const mid = await geo(page);
   expect(mid.shell.w).toBeLessThan(o.shell.w - 40);
@@ -178,24 +189,88 @@ test('interruptible: re-clicking mid-collapse reverses from the current width, n
   expect((await geo(page)).shell.w).toBe(o.shell.w);
 });
 
-test('ghost: collapsing from a hovered collapse button leaves its hover circle behind, then removes it', async ({ page }) => {
-  await open(page);
-  const b = await ui(page, '[data-action=collapse]').boundingBox();
-  await page.mouse.move(b.x + 16, b.y + 16);
+test('the logo ignores a 4px drag but toggles on 2px pointer jitter', async ({ page }) => {
+  await open(page, { reduced: true });
+  const { dot } = await geo(page);
+  await page.mouse.move(dot.l + 16, dot.t + 16);
   await page.mouse.down();
+  await page.mouse.move(dot.l + 12, dot.t + 16);
+  await expect(ui(page, '.toolbar')).toHaveAttribute('data-dragging', '');
   await page.mouse.up();
-  const ghost = ui(page, '.tbar-ghost');
-  await expect(ghost).toHaveAttribute('data-on', '');
-  const g = await ghost.boundingBox();
-  expect(Math.round(g.x)).toBe(Math.round(b.x));
-  expect(Math.round(g.width)).toBe(32);
-  await expect(ghost).not.toHaveAttribute('data-on', '', { timeout: 2000 });
+  await expect(ui(page, '.dot')).toHaveAttribute('aria-expanded', 'true');
+  expect(await page.evaluate(() => window.__hitmark.instance.dragMoved)).toBe(false);
+
+  await page.mouse.move(dot.l + 16, dot.t + 16);
+  await page.mouse.down();
+  await page.mouse.move(dot.l + 18, dot.t + 16);
+  await page.mouse.up();
+  await expect(ui(page, '.dot')).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('reduced motion: state changes are instant, no transitions or ghost', async ({ page }) => {
+test('logo keyboard movement, roving focus and activation during element picking and while collapsed', async ({ page }) => {
+  await open(page);
+  const dot = ui(page, '.dot');
+  await page.keyboard.press('s');
+  await dot.focus();
+  const move = async (direction, corner) => {
+    await page.keyboard.press('Shift+Arrow' + direction);
+    expect(await page.evaluate(() => window.__hitmark.instance.ui.corner)).toBe(corner);
+    await expect(dot).toBeFocused();
+  };
+  await move('Left', 'bl');
+  await move('Up', 'tl');
+  await page.keyboard.press('ArrowDown');
+  await expect(dot).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(ui(page, '[data-action=point]')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(dot).toBeFocused();
+  await expect(ui(page, '[data-action=element]')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Enter');
+  await expect(dot).toHaveAttribute('aria-expanded', 'false');
+  await expect(dot).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dot).toHaveAttribute('aria-expanded', 'true');
+  await expect(dot).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(dot).toHaveAttribute('aria-expanded', 'false');
+  await expect(dot).toBeFocused();
+  await move('Right', 'tr');
+  await move('Down', 'br');
+  await page.keyboard.press('Space');
+  await expect(dot).toHaveAttribute('aria-expanded', 'true');
+  await expect(dot).toBeFocused();
+  await page.keyboard.press('Alt+KeyD');
+  await expect(dot).toHaveAttribute('aria-expanded', 'false');
+  await expect(dot).toBeFocused();
+  await page.keyboard.press('Alt+KeyD');
+  await expect(dot).toHaveAttribute('aria-expanded', 'true');
+  await expect(ui(page, '[data-action=point]')).toBeFocused();
+});
+
+test.describe('touch logo', () => {
+  test.use({ hasTouch: true });
+  test('a drag without a click leaves the next tap usable in either state', async ({ page }) => {
+    await open(page, { reduced: true });
+    const touch = await page.context().newCDPSession(page);
+    const send = (type, ...touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+    for (const [collapsed, x, y, corner] of [[false, 60, 60, 'tl'], [true, 1200, 700, 'br']]) {
+      const { dot } = await geo(page);
+      await send('touchStart', { x: dot.l + 16, y: dot.t + 16 });
+      await send('touchMove', { x, y });
+      await send('touchEnd');
+      expect(await page.evaluate(() => window.__hitmark.instance.ui.corner)).toBe(corner);
+      expect((await geo(page)).collapsed).toBe(collapsed);
+      await ui(page, '.dot').tap();
+      expect((await geo(page)).collapsed).toBe(!collapsed);
+    }
+  });
+});
+
+test('reduced motion: state changes are instant, no transitions', async ({ page }) => {
   await open(page, { reduced: true });
   const o = await geo(page);
-  const b = await ui(page, '[data-action=collapse]').boundingBox();
+  const b = await ui(page, '.dot').boundingBox();
   await page.mouse.move(b.x + 16, b.y + 16);
   await page.mouse.down();
   await page.mouse.up();
@@ -206,10 +281,9 @@ test('reduced motion: state changes are instant, no transitions or ghost', async
       shellW: i.shell.getBoundingClientRect().width,
       dur: getComputedStyle(i.shell).transitionDuration,
       clipDur: getComputedStyle(i.clipEl).transitionDuration,
-      ghost: i.ghost.hasAttribute('data-on'),
     };
   });
-  expect(now).toEqual({ running: 0, shellW: 36, dur: '0s', clipDur: '0s', ghost: false });
+  expect(now).toEqual({ running: 0, shellW: 36, dur: '0s', clipDur: '0s' });
   await ui(page, '.dot').click();
   expect((await geo(page)).shell.w).toBe(o.shell.w);
 });
@@ -248,21 +322,21 @@ test('drag + snap: collapsed circle and open pill snap to corners; hit area is t
   // The open pill's gaps between controls still belong to the toolbar.
   expect(await host(g.shell.r - 4, g.shell.t + 22)).toBe('hitmark-overlay');
 
-  // Drag the open pill by its grip to the bottom-right.
-  const grip = await ui(page, '.grip').boundingBox();
-  await page.mouse.move(grip.x + 9, grip.y + 16);
+  // Drag the open pill by the logo to the bottom-right.
+  await page.mouse.move(g.dot.l + 16, g.dot.t + 16);
   await page.mouse.down();
   await page.mouse.move(900, 700, { steps: 8 });
   await page.mouse.up();
   await settle(page);
   g = await geo(page);
+  expect(g.collapsed).toBe(false);
   expect(g.side).toBe('r');
   expect(await page.evaluate(() => window.__hitmark.instance.ui.corner)).toBe('br');
   await expect.poll(async () => ((g = await geo(page)), [Math.round(1280 - g.shell.r), Math.round(800 - g.shell.b)]), { timeout: 3000 }).toEqual([16, 16]);
-  // The glyph moved to the corner end, the collapse button to the interior end (DOM order too).
+  // The glyph moved to the corner end, with Point still first among the tools.
   const order = await page.evaluate(() => {
     const i = window.__hitmark.instance;
-    return [i.clipEl.lastElementChild === i.dot, i.tools.firstElementChild === i.btn.collapse];
+    return [i.clipEl.lastElementChild === i.dot, i.tools.firstElementChild === i.btn.point];
   });
   expect(order).toEqual([true, true]);
 });
