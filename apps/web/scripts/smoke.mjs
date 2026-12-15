@@ -41,6 +41,30 @@ async function overlayReady(page) {
 }
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+async function checkHeader(page, width, label) {
+  const nav = page.getByRole('navigation', { name: 'Primary' });
+  const github = nav.getByRole('link', { name: 'GitHub', exact: true });
+  const visible = await github.count() === 1 && await github.isVisible();
+  check(visible && (await github.innerText()).trim() === 'GitHub' &&
+    await github.getAttribute('href') === 'https://github.com/digitallymarked/hitmark' &&
+    [null, '', '_self'].includes(await github.getAttribute('target')),
+    `${label}: visible GitHub link to the repository in the same tab`);
+
+  if (width > 640) return;
+  const items = [
+    page.getByRole('link', { name: 'hitmark home', exact: true }),
+    nav.getByRole('link', { name: 'Agent', exact: true }),
+    github,
+    page.getByRole('group', { name: 'Theme', exact: true }),
+  ];
+  const boxes = await Promise.all(items.map(async (item) => await item.isVisible() ? item.boundingBox() : null));
+  const fits = boxes.every((box, i) => box && box.x >= 0 && box.x + box.width <= width &&
+    boxes.slice(0, i).every((other) =>
+      box.x >= other.x + other.width || other.x >= box.x + box.width ||
+      box.y >= other.y + other.height || other.y >= box.y + box.height));
+  check(fits, `${label}: brand, Agent, GitHub and theme fit without overlap`, fits ? '' : JSON.stringify(boxes));
+}
+
 // 1. Routes and titles.
 for (const [path, title] of [['/', 'hitmark: point at your UI'], ['/agent', 'hitmark: agent guide'], ['/review', 'hitmark: guest review demo']]) {
   const { context, page, response } = await open(path);
@@ -61,6 +85,7 @@ for (const scheme of ['light', 'dark']) {
       const { context, page, errors } = await open(path, { width, height: width > 800 ? 900 : 812, scheme });
       if (path === '/review') await page.waitForFunction(() => document.querySelector('hitmark-review')?.shadowRoot, null, { timeout: 15_000 });
       else await overlayReady(page);
+      await checkHeader(page, width, `${path} ${width}px ${scheme}`);
       const over = await overflow(page);
       check(over <= 0, `${path} ${width}px ${scheme}: no horizontal overflow`, `${over}px`);
       check(errors.length === 0, `${path} ${width}px ${scheme}: no console errors`, errors.join(' | '));

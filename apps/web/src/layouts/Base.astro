@@ -15,7 +15,8 @@ const nav = [
   { href: '/#try', label: 'Try it' },
   { href: '/#tour', label: 'Tour' },
   { href: '/#dev-flow', label: 'Dev flow' },
-  { href: '/agent', label: 'Agent' },
+  { href: '/agent', label: 'Agent', keep: true },
+  { href: 'https://github.com/digitallymarked/hitmark', label: 'GitHub', keep: true },
 ];
 ---
 <!doctype html>
@@ -61,7 +62,7 @@ const nav = [
     <nav aria-label="Primary" class="nav">
       <ul>
         {nav.map((item) => (
-          <li class={item.href === '/agent' ? 'nav-keep' : ''}>
+          <li class:list={{ 'nav-keep': item.keep }}>
             <a href={item.href} aria-current={path === item.href ? 'page' : undefined}>{item.label}</a>
           </li>
         ))}
@@ -83,3 +84,10 @@ const nav = [
 <script src="../scripts/site.ts"></script>
 </body>
 </html>
+
+<style>
+  .header-row {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
+</style>
