@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { pasteImage, save, writeNote, waitThumbs } from './helpers.mjs';
 
+const origin = 'http://127.0.0.1:' + (process.env.HITMARK_TEST_PORT || 4997);
 const scope = { projectKey: 'acme', reviewId: 'billing', buildId: 'test-1' };
 const moduleURL = '/review-source/review.js';
 
@@ -35,7 +36,11 @@ async function mount(page, mode, options = {}) {
   await page.evaluate(async ({ moduleURL, mode, scope, options }) => {
     const review = await import(moduleURL);
     const { inbox, ...config } = options;
-    if (inbox) config.loadPackets = async () => window.inbox;
+    if (inbox) {
+      config.pollMs = 100;
+      config.loadIndex = async () => (window.inbox || []).map((_, i) => ({ receipt: String(i) }));
+      config.loadPacket = async id => new TextEncoder().encode(JSON.stringify(window.inbox[id]));
+    }
     window.handle = review[mode]({ ...scope, ...config });
     await window.handle.ready;
   }, { moduleURL, mode, scope, options });
@@ -124,50 +129,50 @@ test('owner imports read-only feedback, reports conflicts, and remembers resolut
   ] };
   const owner = () => mount(page, 'mountReviewInbox', { inbox: true });
   await owner();
-  const openFile = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Open feedback file' }).press('Enter');
-  await (await openFile).setFiles({ name: 'notes.hitmark', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(packet)) });
+  await openPacket(page, packet);
+  await page.locator('.pin').press('Enter');
   await expect(page.getByText('Taylor <img src=nope>', { exact: true })).toBeVisible();
   await expect(page.getByText('<script>never run</script>', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'View on page' }).press('Enter');
-  await expect(page.locator('hitmark-review .mark')).toBeVisible();
+  await expect(page.locator('hitmark-review img, hitmark-review script')).toHaveCount(0);
   await expect(page.locator('h1')).toHaveText('Billing page heading');
   await shot(page, 'owner-replay');
   await page.getByRole('button', { name: 'Copy for agent' }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('New heading');
   await page.getByRole('button', { name: 'Resolve', exact: true }).click();
-  await expect(page.locator('hitmark-review .mark')).toBeHidden();
+  await expect(page.locator('.pin')).toHaveCount(0);
   await page.reload();
   await owner();
-  await expect(page.getByRole('button', { name: 'Reopen' })).toBeVisible();
+  await revealResolved(page);
+  await expect(page.locator('.pin')).toHaveText('✓');
   await page.evaluate((packet) => { window.inbox = [packet, { ...packet, name: 'Conflicting reviewer' }, { ...packet, submissionId: 'other', projectKey: 'other' }, { ...packet, buildId: 'old-build', name: 'Earlier reviewer' }, { ...packet, submissionId: 'route', name: 'Other page reviewer', notes: [{ ...packet.notes[0], id: 'text-2', route: '/elsewhere', note: 'Other page note' }] }]; }, packet);
-  await page.getByRole('button', { name: 'Check inbox' }).click();
-  await expect(page.getByRole('status')).toContainText('1 already imported');
-  await expect(page.getByRole('status')).toContainText('1 conflict');
-  await expect(page.getByRole('status')).toContainText('1 rejected');
-  await expect(page.getByText('Different build', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'View on page' })).toHaveCount(0);
-  await expect(page.getByText('Open /elsewhere in the app to view this mark.')).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('Submission conflict');
+  await expect(page.getByRole('status')).toContainText('This file is for other/billing');
+  await expect(page.getByRole('status')).toContainText('Other page reviewer sent 1 note');
+  await page.getByRole('button', { name: /hitmark ·/ }).click();
+  await expect(page.getByText(/Different build/)).toBeVisible();
+  await page.getByText(/Other pages/).click();
+  await expect(page.getByRole('link', { name: 'Open /elsewhere' })).toBeVisible();
   await expect(page).toHaveURL(/\/billing$/);
+  await page.locator('.pin').click();
   await page.getByRole('button', { name: 'Reopen' }).click();
-  await expect(page.getByRole('button', { name: 'View on page' })).toHaveCount(1);
+  await expect(page.locator('.pin')).toHaveCount(1);
+  await expect(page.locator('.pin')).not.toHaveText('✓');
   await page.evaluate(() => { window.handle.destroy(); window.handle.destroy(); });
   await expect(page.locator('hitmark-review')).toHaveCount(0);
 });
 
 test('extended guest sends keep the original note resolved across inbox checks and reloads', async ({ page, browser }) => {
-  const receiver = { url: 'http://127.0.0.1:4997/review-upload', token: 'test-bearer-token' };
+  const receiver = { url: origin + '/review-upload', token: 'test-bearer-token' };
   const packets = [];
   await page.route(receiver.url, async (route) => {
     packets.push(route.request().postDataJSON());
     await route.fulfill({ status: 201, json: { ok: true, receipt: 'receipt' } });
   });
-  const owner = await browser.newPage({ baseURL: 'http://127.0.0.1:4997' });
+  const owner = await browser.newPage({ baseURL: origin });
   const mountOwner = () => mount(owner, 'mountReviewInbox', { inbox: true });
   const check = async () => {
     await owner.evaluate((packets) => { window.inbox = packets; }, packets);
-    await owner.getByRole('button', { name: 'Check inbox' }).click();
-    await expect(owner.getByRole('status')).toContainText('rejected');
+    await expect(owner.locator('.pin')).toHaveCount(1);
   };
   const send = async (text, name) => {
     await point(page, text);
@@ -183,8 +188,9 @@ test('extended guest sends keep the original note resolved across inbox checks a
   await page.getByRole('button', { name: 'Add feedback' }).click();
   await send('First guest note', 'Morgan');
   await check();
+  await owner.locator('.pin').click();
   await owner.getByRole('button', { name: 'Resolve', exact: true }).click();
-  await expect(owner.getByRole('button', { name: 'Reopen' })).toBeVisible();
+  await expect(owner.locator('.pin')).toHaveCount(0);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.reload();
@@ -195,12 +201,11 @@ test('extended guest sends keep the original note resolved across inbox checks a
   expect(packets[1].notes[0]).toEqual(packets[0].notes[0]);
   expect(packets[1].submissionId).not.toBe(packets[0].submissionId);
   const assertCards = async () => {
-    const first = owner.getByRole('listitem').filter({ hasText: 'First guest note' });
-    const second = owner.getByRole('listitem').filter({ hasText: 'Second guest note' });
-    await expect(first).toHaveCount(1);
-    await expect(first.getByRole('button', { name: 'Reopen' })).toBeVisible();
-    await expect(second).toHaveCount(1);
-    await expect(second.getByRole('button', { name: 'Resolve', exact: true })).toBeVisible();
+    await expect(owner.getByRole('button', { name: /First guest note/ })).toHaveCount(0);
+    await expect(owner.getByRole('button', { name: /Second guest note/ })).toHaveCount(1);
+    await owner.getByRole('button', { name: /hitmark ·/ }).click();
+    await expect(owner.getByLabel('Show resolved (1)')).toBeVisible();
+    await owner.keyboard.press('Escape');
   };
   await check();
   await assertCards();
@@ -214,7 +219,14 @@ test('extended guest sends keep the original note resolved across inbox checks a
 const inboxNote = (id, note) => ({ id, note, kind: 'point', route: '/billing', viewport: { width: 1280, height: 800 }, point: { x: 100, y: 25 }, attachments: [] });
 const inboxPacket = (submissionId, notes) => ({ version: 1, ...scope, guestId: 'guest-1', submissionId, name: 'Morgan', notes });
 
+async function revealResolved(page) {
+  await page.getByRole('button', { name: /hitmark ·/ }).click();
+  await page.getByLabel('Show resolved (1)').check();
+  await page.keyboard.press('Escape');
+}
+
 async function openPacket(page, packet) {
+  await page.getByRole('button', { name: 'More options' }).click();
   const pending = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Open feedback file' }).click();
   await (await pending).setFiles({ name: 'notes.hitmark', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(packet)) });
@@ -228,35 +240,35 @@ test('amended submissions report changed notes without replacing the original or
   const packet = inboxPacket('z-first', [original]);
   const amended = inboxPacket('a-amended', [{ ...original, note: 'Changed feedback' }, inboxNote('b', 'New feedback')]);
   const status = page.getByRole('status');
-  const originalCard = page.getByRole('listitem').filter({ hasText: 'Original feedback' });
+  const originalPin = page.getByRole('button', { name: /Original feedback/ });
   await openPacket(page, packet);
-  await originalCard.getByRole('button', { name: 'Resolve', exact: true }).click();
-  await expect(originalCard.getByRole('button', { name: 'Reopen' })).toBeVisible();
-
+  await originalPin.click();
+  await page.getByRole('button', { name: 'Resolve', exact: true }).click();
+  await expect(originalPin).toHaveCount(0);
   await openPacket(page, amended);
   await expect(status).toContainText('Note conflict');
-  await expect(page.getByText('Changed feedback', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('New feedback', { exact: true })).toHaveCount(1);
-  await expect(originalCard.getByRole('button', { name: 'Reopen' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Changed feedback/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /New feedback/ })).toHaveCount(1);
+  await expect(originalPin).toHaveCount(0);
   await openPacket(page, amended);
-  await expect(status).toContainText('already imported');
+  await expect(status).toContainText('Already on this page');
   await openPacket(page, { ...amended, notes: [...amended.notes, inboxNote('c', 'Conflicting submission note')] });
   await expect(status).toContainText('Submission conflict');
-  await expect(page.getByText('Conflicting submission note', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Conflicting submission note/ })).toHaveCount(0);
 
   const fromAnotherGuest = { ...packet, guestId: 'guest-2', notes: [{ ...original, note: 'Another guest’s feedback' }] };
   const anotherAmendment = inboxPacket('b-amended', [{ ...original, note: 'Other changed feedback' }, inboxNote('d', 'New inbox feedback')]);
   await page.evaluate((packets) => { window.inbox = packets; }, [fromAnotherGuest, anotherAmendment]);
-  await page.getByRole('button', { name: 'Check inbox' }).click();
-  await expect(status).toContainText('1 conflict');
-  await expect(page.getByText('Another guest’s feedback', { exact: true })).toBeVisible();
-  await expect(page.getByText('New inbox feedback', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Another guest’s feedback/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /New inbox feedback/ })).toBeVisible();
   await page.reload();
   await owner();
-  await expect(originalCard.getByRole('button', { name: 'Reopen' })).toBeVisible();
-  await expect(page.getByText(/^Note conflict:/)).toHaveCount(2);
-  await expect(page.getByRole('listitem').filter({ hasText: /changed feedback/i })).toHaveCount(0);
-  await expect(page.getByRole('listitem')).toHaveCount(4);
+  await revealResolved(page);
+  await expect(originalPin).toHaveText('✓');
+  await page.getByRole('button', { name: /hitmark ·/ }).click();
+  await expect(page.getByText(/^Note conflict/)).toHaveCount(2);
+  await expect(page.getByRole('button', { name: /changed feedback/i })).toHaveCount(0);
+  await expect(page.locator('.pin')).toHaveCount(4);
 });
 
 test('older inboxes collapse repeated notes without losing resolutions or hiding conflicts', async ({ page }) => {
@@ -279,27 +291,29 @@ test('older inboxes collapse repeated notes without losing resolutions or hiding
   }), { scope, packets: [[first, ['a']], [extended, []], [amended, []]] });
 
   const owner = () => mount(page, 'mountReviewInbox');
-  const card = page.getByRole('listitem').filter({ hasText: 'Original legacy note' });
+  const originalPin = page.getByRole('button', { name: /Original legacy note/ });
   await owner();
-  await expect(card).toHaveCount(1);
-  await expect(card.getByRole('button', { name: 'Reopen' })).toBeVisible();
-  await expect(page.getByText('Another legacy note', { exact: true })).toBeVisible();
-  await expect(page.getByText('Changed legacy note', { exact: true })).toHaveCount(0);
-  await expect(page.getByText(/^Note conflict:/)).toHaveCount(1);
+  await expect(originalPin).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Another legacy note/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Changed legacy note/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /hitmark ·/ }).click();
+  await expect(page.getByText(/^Note conflict/)).toHaveCount(1);
+  await page.keyboard.press('Escape');
   await openPacket(page, extended);
-  await expect(page.getByRole('status')).toContainText('already imported');
-  await card.getByRole('button', { name: 'Reopen' }).click();
-  await expect(card.getByRole('button', { name: 'Resolve', exact: true })).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('Already on this page');
+  await revealResolved(page);
+  await expect(originalPin).toHaveText('✓');
+  await originalPin.click();
+  await page.getByRole('button', { name: 'Reopen' }).click();
   await page.reload();
   await owner();
-  await expect(card).toHaveCount(1);
-  await expect(card.getByRole('button', { name: 'Resolve', exact: true })).toBeVisible();
-  await expect(page.getByRole('listitem')).toHaveCount(2);
+  await expect(originalPin).toHaveCount(1);
+  await expect(page.locator('.pin')).toHaveCount(2);
 });
 
 test('only an explicit send includes opted-in images and requires a receipt', async ({ page }) => {
   await openPage(page);
-  const receiver = { url: 'http://127.0.0.1:4997/review-upload', token: 'test-bearer-token' };
+  const receiver = { url: origin + '/review-upload', token: 'test-bearer-token' };
   const requests = [];
   await page.context().addCookies([{ name: 'auth', value: 'do-not-send', url: receiver.url }]);
   await page.route(receiver.url, async (route) => {

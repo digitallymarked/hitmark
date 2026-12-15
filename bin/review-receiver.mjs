@@ -271,7 +271,7 @@ export async function startReceiver({
     const at = new Date().toISOString();
     stored.set(receipt, { fingerprint, size, at, path, type: value.version === 2 ? 'application/zip' : 'application/json' });
     bytes += size;
-    if (demo) onPacket?.(value, at);
+    if (demo) stored.get(receipt).alias = onPacket?.(value, at);
     return { status: 201, receipt };
   }
 

@@ -89,6 +89,7 @@ export async function startDemo({ guestPort = 4998, ownerPort = 4996, receiverPo
         const packet = receiver.packet(item[1]);
         if (!packet) throw new RequestError(404, 'Unknown receipt');
         res.writeHead(200, { 'Content-Type': packet.type, 'Content-Length': packet.size,
+          'X-Hitmark-Alias': packet.alias,
           'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
         return pipeline(createReadStream(packet.path), res);
       }

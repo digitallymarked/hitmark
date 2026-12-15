@@ -18,7 +18,7 @@ function reviewScope({ projectKey, reviewId, buildId } = {}) {
 }
 
 export function mountReviewInbox(options) {
-  return createInbox(reviewScope(options), options.loadPackets);
+  return createInbox(reviewScope(options), options);
 }
 
 function selectorFor(el) {

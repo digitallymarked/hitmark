@@ -32,18 +32,26 @@ if (role === 'guest') {
   }
   mountGuestReview({ ...scope, receiver });
 } else {
+  async function request(path, method = 'GET', body) {
+    const response = await fetch('/api/review-' + path, { ...options, method,
+      headers: { ...options.headers, ...(body && { 'Content-Type': 'application/json' }) },
+      body: JSON.stringify(body) });
+    if (!response.ok) throw new Error('Review request failed.');
+    return response;
+  }
+
   mountReviewInbox({
     ...scope,
-    async loadPackets() {
-      const response = await fetch('/api/review-inbox', options);
-      if (!response.ok) throw new Error('Could not check the local inbox. Import a .hitmark file or try again.');
-      const packets = [];
-      for (const { receipt } of await response.json()) {
-        const file = await fetch('/api/review-inbox/' + receipt, options);
-        if (!file.ok) throw new Error('Could not load feedback.');
-        if (file.headers.get('content-type')?.startsWith('application/json')) packets.push(await file.json());
-      }
-      return packets;
+    loadIndex: async () => (await request('inbox')).json(),
+    async loadPacket(receipt) {
+      const file = await request('inbox/' + encodeURIComponent(receipt));
+      return { bytes: await file.arrayBuffer(), alias: file.headers.get('X-Hitmark-Alias') };
+    },
+    publishState: async state => { await request('state', 'PUT', state); },
+    links: {
+      list: async () => (await request('links')).json(),
+      create: async input => (await request('links', 'POST', input)).json(),
+      revoke: async lid => { await request('links/' + encodeURIComponent(lid) + '/revoke', 'POST'); },
     },
   });
 }

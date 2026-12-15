@@ -76,7 +76,7 @@ export function validatePacket(value) {
   return value;
 }
 
-function validateNotes(value) {
+export function validateNotes(value) {
   const seen = new Set();
   let attachmentSize = 0;
   for (const [index, note] of value.notes.entries()) {

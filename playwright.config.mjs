@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 // Tests run the companion on its own port and a throwaway home, so they never touch
 // ~/.hitmark or a companion you already have running on 4999.
-export const PORT = 4997;
+export const PORT = Number(process.env.HITMARK_TEST_PORT || 4997);
 export const TEST_HOME = process.env.HITMARK_TEST_HOME || join(tmpdir(), 'hitmark-test-home');
 process.env.HITMARK_TEST_HOME = TEST_HOME;
 

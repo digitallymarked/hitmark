@@ -105,6 +105,7 @@ export function publishedState() {
       }
       apply(guestVotes, rid, packet.reactions ?? []);
       updatedAt = at;
+      return author.alias;
     },
     publish(input) {
       try { validateOwnerState(input); } catch (error) { throw new RequestError(422, error.message); }
