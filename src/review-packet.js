@@ -194,6 +194,14 @@ export function validatePacketV2(value) {
   return value;
 }
 
+// Stable key order for submission IDs and comparisons after storage.
+export function canonical(value) {
+  return JSON.stringify(value, (key, node) => {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return node;
+    return Object.fromEntries(Object.keys(node).sort().map((name) => [name, node[name]]));
+  });
+}
+
 export async function sha256(bytes) {
   // Node 18 may lack global Web Crypto. Keep the fallback out of browser bundles.
   const nodeCrypto = 'node:crypto';

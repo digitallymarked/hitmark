@@ -1,9 +1,8 @@
 // Copy output as the LLM reads it: areas that only partly overlap elements, ambiguous text edits,
 // attachments (all references; old capture attachments still copy). Reproduces the boxes from Mark's real paste on the demo at 1920×963.
 import { test, expect } from '@playwright/test';
-import { ui, ready, writeNote, save, dropImage, pasteImage, waitThumbs, clipboard } from './helpers.mjs';
+import { ORIGIN, ui, ready, writeNote, save, dropImage, pasteImage, waitThumbs, clipboard } from './helpers.mjs';
 
-const ORIGIN = 'http://127.0.0.1:4997';
 const log = (...a) => console.log('   ', ...a);
 
 async function open(browser, opts = {}) {

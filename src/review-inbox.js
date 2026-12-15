@@ -1,8 +1,8 @@
-import { h, isEditableEvent, clamp } from './dom.js';
-import { surface, button, noteContext } from './review-ui.js';
+import { h, isEditableEvent } from './dom.js';
+import { surface, button } from './review-ui.js';
 import { parseHitmark } from './review-packet.js';
 import { inboxStore, matchesScope, visibleNotes } from './review-store.js';
-import { createPin, placeFor } from './review-pins.js';
+import { placeFor, layOutPins, notePanel, positionPanel, noteHeader } from './review-pins.js';
 import { avatar, linkPanel } from './review-links.js';
 import { attachments } from './review-files.js';
 import { reactionIndex, reactionRow } from './review-reactions.js';
@@ -43,7 +43,7 @@ export function createInbox(scope, { loadIndex, loadPacket, publishState, links,
   const excluded = new Set(), authors = new Map(), items = new Map();
   const pins = h('div', { class: 'pins' });
   const panel = h('section', { class: 'panel rows', hidden: true, 'aria-label': 'Review options' });
-  const pop = h('section', { class: 'panel pop', role: 'dialog', 'aria-label': 'Feedback note', tabindex: '-1', hidden: true });
+  const pop = notePanel();
   const notices = h('div', { class: 'notices', role: 'status', 'aria-live': 'polite' });
   const launch = button('', () => showPanel(view === 'main' ? null : 'main'), { 'aria-expanded': 'false' });
   const menu = button('…', () => showPanel(view === 'menu' ? null : 'menu'), { 'aria-label': 'More options', 'aria-expanded': 'false' });
@@ -256,19 +256,7 @@ export function createInbox(scope, { loadIndex, loadPacket, publishState, links,
       if (!item.group && !hidden && !excluded.has(item.author.id) && (!item.resolved || showResolved)) placed.push(item);
       else item.pin?.node.remove();
     }
-    placed.sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
-    const bodies = [];
-    placed.forEach((item, index) => {
-      item.pin ??= createPin(() => openNote(item));
-      const { pin } = item;
-      if (!pin.node.isConnected) pins.append(pin.node);
-      if (measure || item.number !== index + 1 || item.total !== placed.length) {
-        item.number = index + 1;
-        item.total = placed.length;
-        pin.update(item.author, item.note, item.number, item.total, item.resolved, item.reactions);
-      }
-      pin.place(item.position, bodies, measure);
-    });
+    layOutPins(pins, placed, measure, openNote);
     if (counter && !placed.includes(selected)) closeNote();
     if (selected && counter) counter.textContent = selected.number + ' of ' + placed.length;
     const label = hidden ? 'Pins hidden' : items.size ? open + ' open note' + (open === 1 ? '' : 's') : 'No feedback yet';
@@ -386,19 +374,7 @@ export function createInbox(scope, { loadIndex, loadPacket, publishState, links,
 
   function positionPop() {
     if (!selected) return;
-    const { offsetWidth: w, offsetHeight: height } = pop;
-    const anchor = selected.pin?.node.isConnected ? selected.pin.control : launch;
-    const rect = anchor.getBoundingClientRect();
-    const gap = selected.reactions.length ? 34 : 14;
-    const right = rect.right + w + gap + 10 <= innerWidth;
-    const x = right ? rect.right + gap : rect.left - w - 14;
-    let top = rect.top - 12;
-    if (!right && x < 10) {
-      // On narrow screens prefer a free vertical side of the pin.
-      top = rect.bottom + height + gap + 10 <= innerHeight ? rect.bottom + gap : rect.top - height - 14;
-    }
-    pop.style.left = clamp(x, 10, innerWidth - w - 10) + 'px';
-    pop.style.top = clamp(top, 10, innerHeight - height - 12) + 'px';
+    positionPanel(pop, selected, launch);
   }
 
   function openNote(item) {
@@ -420,13 +396,8 @@ export function createInbox(scope, { loadIndex, loadPacket, publishState, links,
       counter = h('span', { class: 'meta' }, item.number + ' of ' + placed.length);
     }
     const meta = [packet.device && 'from ' + packet.device, age(Date.parse(packet.sentAt) || record.imported)].filter(Boolean);
-    const context = noteContext(note);
-    context[0].append(' · Build ' + packet.buildId);
     if (!item.stale) row = reactionRow(emoji => react(item, emoji));
-    pop.append(h('div', { class: 'line byline' }, avatar(author),
-      h('div', { class: 'grow' }, h('strong', { dir: 'auto' }, author.name), h('p', { class: 'meta' }, meta.join(' · '))),
-      counter, button('×', () => closeNote(true), { 'aria-label': 'Close note' })),
-      context[1], context[0], ...context.slice(2).filter(Boolean));
+    pop.append(...noteHeader(item, () => closeNote(true), counter, meta.join(' · '), packet.buildId));
     if (note.attachments.length) pop.append(attachments(note.attachments, store.file, session.signal, error));
     if (row) { pop.append(row.node); row.update(item.reactions, authors); }
     pop.append(h('div', { class: 'actions' },

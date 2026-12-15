@@ -42,12 +42,19 @@ export function reactionRow(toggle) {
   }, { 'aria-label': 'Add reaction', 'aria-expanded': 'false' });
   const node = h('div', { class: 'reactions' }, chips, tooltip, tray);
 
+  let previous;
   function update(reactions, authors) {
+    // Background guest polls should preserve focus and any open picker.
+    if (!authors) {
+      const signature = JSON.stringify(reactions);
+      if (previous === signature) return;
+      previous = signature;
+    }
     const focused = node.getRootNode().activeElement;
     const restore = focused?.dataset.emoji;
     const controls = reactions.map(({ emoji, count, ids, mine }) => {
-      const names = ids.map(id => id === null ? 'you' : authors.get(id).name).join(', ');
-      const show = () => { tooltip.hidden = false; tooltip.textContent = names; };
+      const names = authors && ids.map(id => id === null ? 'you' : authors.get(id).name).join(', ');
+      const show = () => { if (!names) return; tooltip.hidden = false; tooltip.textContent = names; };
       const hide = () => { tooltip.hidden = true; };
       return button(emoji + ' ' + count, () => toggle(emoji), {
         'data-emoji': emoji, 'aria-pressed': String(mine), title: names,

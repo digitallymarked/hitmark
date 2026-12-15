@@ -2,9 +2,8 @@
 // toolbar offers Review / Resolve all, then Complete round. The demo source is changed the way an
 // LLM would change it, by serving an edited copy of demo/index.html on reload.
 import { test, expect } from '@playwright/test';
-import { ui, ready, writeNote, save, toastText } from './helpers.mjs';
+import { ORIGIN, ui, ready, writeNote, save, toastText } from './helpers.mjs';
 
-const ORIGIN = 'http://127.0.0.1:4997';
 const log = (...a) => console.log('   ', ...a);
 const anns = (page) => page.evaluate(() => window.__hitmark.batch().annotations.map((a) => ({ n: a.note, kind: a.kind, resolved: !!a.resolved, fixed: a.fixed?.level || null })));
 

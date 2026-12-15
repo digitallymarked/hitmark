@@ -1,10 +1,10 @@
+import { parseHitmark } from '../src/review-packet.js';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { pasteImage, save, writeNote, waitThumbs } from './helpers.mjs';
+import { ORIGIN as origin, pasteImage, save, writeNote, waitThumbs } from './helpers.mjs';
 
-const origin = 'http://127.0.0.1:' + (process.env.HITMARK_TEST_PORT || 4997);
 const scope = { projectKey: 'acme', reviewId: 'billing', buildId: 'test-1' };
 const moduleURL = '/review-source/review.js';
 
@@ -39,11 +39,24 @@ async function mount(page, mode, options = {}) {
     if (inbox) {
       config.pollMs = 100;
       config.loadIndex = async () => (window.inbox || []).map((_, i) => ({ receipt: String(i) }));
-      config.loadPacket = async id => new TextEncoder().encode(JSON.stringify(window.inbox[id]));
+      config.loadPacket = async id => {
+        const packet = window.inbox[id];
+        return packet.version === 2 ? (await import('/review-source/review-packet.js')).buildHitmark(packet)
+          : new TextEncoder().encode(JSON.stringify(packet));
+      };
     }
     window.handle = review[mode]({ ...scope, ...config });
     await window.handle.ready;
   }, { moduleURL, mode, scope, options });
+}
+
+async function launchGuest(page) {
+  await page.getByRole('button', { name: 'Add feedback' }).press('Enter');
+  const prompt = page.getByRole('dialog', { name: "Who's reviewing?" });
+  if (await prompt.isVisible()) {
+    await prompt.getByLabel('Name').fill('Morgan');
+    await prompt.getByRole('button', { name: 'Continue' }).click();
+  }
 }
 
 async function point(page, note) {
@@ -59,7 +72,7 @@ async function downloadPacket(page) {
   await page.getByRole('button', { name: 'Download feedback' }).click();
   const download = await pending;
   expect(download.suggestedFilename()).toMatch(/\.hitmark$/);
-  return JSON.parse(await readFile(await download.path(), 'utf8'));
+  return (await parseHitmark(await readFile(await download.path()))).packet;
 }
 
 async function shot(page, name) {
@@ -70,11 +83,11 @@ test('guest drafts survive reload and only export a previewed, pathname-only pac
   await openPage(page);
   const guest = () => mount(page, 'mountGuestReview');
   await guest();
-  await page.getByRole('button', { name: 'Add feedback' }).press('Enter');
+  await launchGuest(page);
   await point(page, 'Please clarify this heading');
   await page.reload();
   await guest();
-  await page.getByRole('button', { name: 'Add feedback' }).click();
+  await launchGuest(page);
   const downloads = [];
   page.on('download', (d) => downloads.push(d.suggestedFilename()));
   await page.keyboard.press('e');
@@ -82,11 +95,11 @@ test('guest drafts survive reload and only export a previewed, pathname-only pac
   await page.keyboard.press('ControlOrMeta+Shift+C');
   await expect(page.getByRole('dialog', { name: 'Share feedback' })).toBeVisible();
   await expect(page.getByText('Please clarify this heading', { exact: true })).toBeVisible();
-  await page.getByLabel('Name (optional)').fill('Morgan');
+
   await shot(page, 'guest-share');
   const packet = await downloadPacket(page);
   expect(downloads).toEqual([expect.stringMatching(/\.hitmark$/)]);
-  expect(packet).toMatchObject({ version: 1, ...scope, name: 'Morgan', notes: [{ kind: 'point', route: '/billing', note: 'Please clarify this heading', viewport: { width: 1280, height: 800 }, point: { x: 100, y: 25 }, attachments: [] }] });
+  expect(packet).toMatchObject({ version: 2, ...scope, reviewer: { name: 'Morgan' }, notes: [{ kind: 'point', route: '/billing', note: 'Please clarify this heading', viewport: { width: 1280, height: 800 }, point: { x: 100, y: 25 }, attachments: [] }] });
   expect(JSON.stringify(packet)).not.toMatch(/SECRET|anchor|hidden-field|Billing page heading|http/);
   expect((await downloadPacket(page)).submissionId).toBe(packet.submissionId);
   await page.evaluate(() => { window.handle.destroy(); window.handle.destroy(); });
@@ -100,7 +113,7 @@ test('guest text suggestions stay dormant until Add feedback and restore on dest
   const launch = page.getByRole('button', { name: 'Add feedback' });
   const heading = page.locator('h1');
   await guest();
-  await launch.click();
+  await launchGuest(page);
   await page.keyboard.press('t');
   await page.mouse.click(26, 39);
   await page.keyboard.insertText('Account');
@@ -112,7 +125,7 @@ test('guest text suggestions stay dormant until Add feedback and restore on dest
   await expect(launch).toBeEnabled();
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   expect(await heading.textContent()).toBe('Billing page heading');
-  await launch.click();
+  await launchGuest(page);
   await expect(heading).toHaveText('Account page heading');
   await page.getByRole('button', { name: 'Share feedback' }).click();
   expect((await downloadPacket(page)).notes[0].edit).toEqual({ before: 'Billing page heading', after: 'Account page heading' });
@@ -165,7 +178,7 @@ test('extended guest sends keep the original note resolved across inbox checks a
   const receiver = { url: origin + '/review-upload', token: 'test-bearer-token' };
   const packets = [];
   await page.route(receiver.url, async (route) => {
-    packets.push(route.request().postDataJSON());
+    packets.push((await parseHitmark(route.request().postDataBuffer())).packet);
     await route.fulfill({ status: 201, json: { ok: true, receipt: 'receipt' } });
   });
   const owner = await browser.newPage({ baseURL: origin });
@@ -177,7 +190,9 @@ test('extended guest sends keep the original note resolved across inbox checks a
   const send = async (text, name) => {
     await point(page, text);
     await page.getByRole('button', { name: 'Share feedback' }).click();
-    await page.getByLabel('Name (optional)').fill(name);
+    await page.getByRole('button', { name: 'Edit name and colour', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Name' }).fill(name);
+    await page.getByRole('button', { name: 'Save changes' }).click();
     await page.getByRole('button', { name: 'Send feedback' }).click();
     await expect(page.getByRole('dialog').getByRole('status')).toContainText('Feedback sent');
   };
@@ -185,7 +200,7 @@ test('extended guest sends keep the original note resolved across inbox checks a
   await mountOwner();
   await openPage(page, '/billing');
   await mount(page, 'mountGuestReview', { receiver });
-  await page.getByRole('button', { name: 'Add feedback' }).click();
+  await launchGuest(page);
   await send('First guest note', 'Morgan');
   await check();
   await owner.locator('.pin').click();
@@ -195,7 +210,7 @@ test('extended guest sends keep the original note resolved across inbox checks a
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.reload();
   await mount(page, 'mountGuestReview', { receiver });
-  await page.getByRole('button', { name: 'Add feedback' }).click();
+  await launchGuest(page);
   await send('Second guest note', 'New display name');
   expect(packets[1].notes).toHaveLength(2);
   expect(packets[1].notes[0]).toEqual(packets[0].notes[0]);
@@ -311,20 +326,20 @@ test('older inboxes collapse repeated notes without losing resolutions or hiding
   await expect(page.locator('.pin')).toHaveCount(2);
 });
 
-test('only an explicit send includes opted-in images and requires a receipt', async ({ page }) => {
+test('only an explicit send uploads included images and requires a receipt', async ({ page }) => {
   await openPage(page);
   const receiver = { url: origin + '/review-upload', token: 'test-bearer-token' };
   const requests = [];
   await page.context().addCookies([{ name: 'auth', value: 'do-not-send', url: receiver.url }]);
   await page.route(receiver.url, async (route) => {
     const request = route.request();
-    requests.push({ ...await request.allHeaders(), packet: request.postDataJSON() });
+    requests.push({ ...await request.allHeaders(), packet: (await parseHitmark(request.postDataBuffer())).packet });
     if (requests.length === 1) return route.fulfill({ status: 201, body: 'not a receipt' });
     if (requests.length === 2) return route.fulfill({ status: 410, json: { ok: false } });
     return route.fulfill({ status: 201, json: { ok: true, receipt: 'receipt-1' } });
   });
   await mount(page, 'mountGuestReview', { receiver });
-  await page.getByRole('button', { name: 'Add feedback' }).click();
+  await launchGuest(page);
   await page.keyboard.press('c');
   await page.mouse.click(100, 25);
   await writeNote(page, 'With reference');
@@ -333,10 +348,13 @@ test('only an explicit send includes opted-in images and requires a receipt', as
   await save(page);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Share feedback' }).click();
+  const include = page.getByRole('checkbox', { name: /Include .*png/ });
+  await expect(include).toBeChecked();
+  await include.uncheck();
   const withoutImage = await downloadPacket(page);
   expect(withoutImage.notes[0].attachments).toEqual([]);
   expect(requests).toEqual([]);
-  await page.getByRole('checkbox', { name: 'Include reference 1 (PNG)' }).check();
+  await include.check();
   const send = page.getByRole('button', { name: 'Send feedback' });
   await send.press('Enter');
   await expect(page.getByRole('dialog').getByRole('status')).toContainText('did not confirm delivery');
@@ -344,17 +362,17 @@ test('only an explicit send includes opted-in images and requires a receipt', as
   await expect(page.getByRole('dialog').getByRole('status')).toContainText('expired or been revoked');
   const withImage = await downloadPacket(page);
   expect(withImage.submissionId).not.toBe(withoutImage.submissionId);
-  expect(withImage.notes[0].attachments[0]).toMatchObject({ name: 'reference-1.png', type: 'image/png', data: expect.stringMatching(/^iVBOR/) });
+  expect(withImage.notes[0].attachments[0]).toMatchObject({ name: 'private-original-filename.png', type: 'image/png', sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
   await send.click();
   await expect(page.getByRole('dialog').getByRole('status')).toContainText('Feedback sent');
   expect(requests).toHaveLength(3);
   for (const request of requests) {
     expect(request.authorization).toBe('Bearer test-bearer-token');
-    expect(request['content-type']).toBe('application/json');
+    expect(request['content-type']).toBe('application/zip');
     expect(request.cookie).toBeUndefined();
     expect(request.referer).toBeUndefined();
     expect(request.packet).toEqual(withImage);
-    expect(JSON.stringify(request.packet)).not.toMatch(/test-bearer-token|private-original|SECRET/);
+    expect(JSON.stringify(request.packet)).not.toMatch(/test-bearer-token|SECRET/);
   }
 });
 
@@ -362,7 +380,7 @@ test('narrow guest can share an area, element and text suggestion without export
   await page.setViewportSize({ width: 360, height: 720 });
   await openPage(page, '/billing');
   await mount(page, 'mountGuestReview');
-  await page.getByRole('button', { name: 'Add feedback' }).click();
+  await launchGuest(page);
   await page.keyboard.press('c');
   await page.mouse.move(20, 200);
   await page.mouse.down();
@@ -410,7 +428,7 @@ test('guest element notes on matching selectors keep their own routes', async ({
   for (const [route, text] of [['/billing', 'Billing note'], ['/billing/history', 'History note']]) {
     if (route !== '/billing') await page.goto(route);
     await mount(page, 'mountGuestReview');
-    await page.getByRole('button', { name: 'Add feedback' }).click();
+    await launchGuest(page);
     await page.keyboard.press('s');
     await page.mouse.click(26, 39);
     await writeNote(page, text);
@@ -425,7 +443,7 @@ test('guest element notes on matching selectors keep their own routes', async ({
 test('guest retains a note on an unsupported encoded pathname without sharing it', async ({ page }) => {
   await openPage(page, '/billing%2Ftest');
   await mount(page, 'mountGuestReview');
-  await page.getByRole('button', { name: 'Add feedback' }).click();
+  await launchGuest(page);
   await point(page, 'Still here locally');
   await page.getByRole('button', { name: 'Share feedback' }).click();
   await expect(page.getByRole('dialog').getByRole('status')).toContainText('relative pathname');
@@ -438,7 +456,7 @@ test('guest retains a note on an unsupported encoded pathname without sharing it
 test('keyboard opens Share feedback while the element tool is active', async ({ page }) => {
   await openPage(page);
   await mount(page, 'mountGuestReview');
-  await page.getByRole('button', { name: 'Add feedback' }).press('Enter');
+  await launchGuest(page);
   await point(page, 'First note');
   await page.keyboard.press('s');
   await page.mouse.move(30, 120);

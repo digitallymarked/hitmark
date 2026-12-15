@@ -1,7 +1,7 @@
 // Visual QA screenshots in light and dark. Output: screenshots/<scheme>-<surface>.png
 import { test, expect } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center } from './helpers.mjs';
+import { ORIGIN, ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center } from './helpers.mjs';
 
 // Full Chromium, not the headless shell: the shell draws page text behind backdrop-filter partly
 // unblurred, so glass surfaces would look wrong in the images (design spec, chrome-tokens-spec.md).
@@ -13,7 +13,7 @@ mkdirSync(SHOTS, { recursive: true });
 for (const scheme of ['light', 'dark']) {
   test(`screenshots (${scheme})`, async ({ browser }) => {
     const context = await browser.newContext({ colorScheme: scheme, viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4997' });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
     const page = await context.newPage();
     await page.goto('/demo/');
     await ready(page);
@@ -174,7 +174,7 @@ for (const scheme of ['light', 'dark']) {
 
   test(`screenshots: clear fixed items (${scheme})`, async ({ browser }) => {
     const context = await browser.newContext({ colorScheme: scheme, viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4997' });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
     const page = await context.newPage();
     await page.goto('/demo/');
     await ready(page);

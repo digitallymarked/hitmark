@@ -3,9 +3,7 @@
 // shows the companion targets as unavailable, and keeps Copy for chat / Export .zip working.
 // Also pins down the default offline behaviour: no polling, one cached health check per 5 s.
 import { test, expect } from '@playwright/test';
-import { ui, ready, pasteImage, waitThumbs, writeNote, save, center, clipboard, toastText } from './helpers.mjs';
-
-const ORIGIN = 'http://127.0.0.1:4997';
+import { ORIGIN, ui, ready, pasteImage, waitThumbs, writeNote, save, center, clipboard, toastText } from './helpers.mjs';
 
 function watch(page) {
   const api = [];

@@ -4,7 +4,36 @@ export interface ReviewScope {
   buildId: string;
 }
 
+export interface PublishedNote {
+  ref: string;
+  /** True when the viewer is the author. Used to keep the local draft pin. */
+  mine?: boolean;
+  author: { alias: string; name: string; initials: string; color: ReviewColor | null };
+  kind: 'point' | 'area' | 'element' | 'text';
+  route: string;
+  note: string;
+  viewport: { width: number; height: number };
+  point?: { x: number; y: number };
+  area?: { x: number; y: number; w: number; h: number };
+  selector?: string;
+  edit?: { before: string; after: string };
+  attachmentCount: number;
+}
+
+export interface PublishedReviewState {
+  updatedAt: string;
+  notes: PublishedNote[];
+  reactions: Record<string, { emoji: string; count: number; mine: boolean }[]>;
+  resolved: string[];
+}
+
 export interface GuestReviewOptions extends ReviewScope {
+  identity?: {
+    verify(token: string): Promise<{ rid: string; name: string; color: ReviewColor; exp: string }>;
+  };
+  state?: (reviewerId: string) => Promise<PublishedReviewState>;
+  /** Poll while visible. Defaults to 10000 milliseconds. */
+  pollMs?: number;
   receiver?: {
     /** Exact upload URL. HTTPS or loopback HTTP. */
     url: string;

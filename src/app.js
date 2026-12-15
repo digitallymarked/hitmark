@@ -258,16 +258,16 @@ export class Hitmark {
     this.ering = h('div', { class: 'ering' });
     this.chip = h('div', { class: 'chip' }, h('span', { class: 'sel' }), h('span', { class: 'dim' }));
     this.pins = h('div', { class: 'pins', role: 'list', 'aria-label': 'Annotation pins' });
-    this.fileInput = h('input', { type: 'file', multiple: true, hidden: true, tabindex: '-1', accept: this.guest ? 'image/png,image/jpeg' : null });
+    this.fileInput = h('input', { type: 'file', multiple: true, hidden: true, tabindex: '-1' });
 
     // ---- Note popover
     this.popNum = h('span', { class: 'num' });
     this.popTitle = h('b');
     this.popSub = h('span');
-    this.popNote = h('textarea', { class: 'note', rows: '3', placeholder: this.guest ? 'What should change? You can attach a PNG or JPEG.' : 'What should change? Paste or drop images, videos or files here.', maxlength: this.guest ? 8000 : null, spellcheck: 'true', 'aria-label': 'Note' });
+    this.popNote = h('textarea', { class: 'note', rows: '3', placeholder: this.guest ? 'Paste, drop or attach files (up to 50 MB each)' : 'What should change? Paste or drop images, videos or files here.', maxlength: this.guest ? 8000 : null, spellcheck: 'true', 'aria-label': 'Note' });
     this.popDrop = h('div', { class: 'drop' }, this.popNote);
     this.popThumbs = h('div', { class: 'thumbs', 'aria-label': 'Attachments' });
-    this.actAttach = h('button', { class: 'act', type: 'button', title: this.guest ? 'Attach PNG or JPEG (up to 5 MiB)' : 'Attach images, videos or files (max 50 MB each)' }, icon('clip'), 'Attach');
+    this.actAttach = h('button', { class: 'act', type: 'button', title: this.guest ? 'Paste, drop or attach files (up to 50 MB each)' : 'Attach images, videos or files (max 50 MB each)' }, icon('clip'), 'Attach');
     this.popDelete = h('button', { class: 'btn danger', type: 'button', title: `Delete note (undo: ${undoKeys})` }, icon('trash'), 'Delete');
     this.popRevert = h('button', { class: 'btn', type: 'button', title: `Put the original text back and drop this edit (undo: ${undoKeys})` }, icon('undo'), 'Revert');
     this.popDiff = h('div', { class: 'pdiff', 'aria-label': 'Text change' });
@@ -1307,6 +1307,7 @@ export class Hitmark {
   onOutside(e) {
     if (this.ui.hidden) return;
     const path = e.composedPath();
+    if (this.guest?.isDialogOpen() && path.some(node => node.localName === 'hitmark-review')) return;
     if (path.includes(this.host)) {
       if (this.panel === 'menu' && !path.includes(this.menu) && !path.includes(this.more)) this.togglePanel(null);
       if (this.panel === 'overflow' && !path.includes(this.omenu) && !path.includes(this.btn.overflow)) this.togglePanel(null);
@@ -2014,10 +2015,6 @@ export class Hitmark {
     for (const f of files) {
       if (this.destroyed) return;
       const name = f.name || 'file';
-      if (this.guest && (!['image/png', 'image/jpeg'].includes(f.type) || f.size > 5 * 1024 * 1024)) {
-        problems.push('Attach a PNG or JPEG up to 5 MiB.');
-        continue;
-      }
       if (f.size > MAX_FILE) {
         problems.push(`${name} is over 50 MB (${fmtSize(f.size)}) · not attached`);
         continue;
@@ -2025,8 +2022,10 @@ export class Hitmark {
       const att = { id: uid(), type: f.type || TYPE_BY_EXT[extOf(name)] || 'application/octet-stream', size: f.size, name, source };
       try {
         await f.slice(0, 1).arrayBuffer(); // folders and unreadable files fail here, not later in a copy
-        await this.readDocument(att, f);
-        await this.measure(att, f);
+        if (!this.guest) {
+          await this.readDocument(att, f);
+          await this.measure(att, f);
+        }
         if (this.destroyed) return;
         await this.store.putBlob(att.id, f);
         if (this.destroyed) {
@@ -2037,7 +2036,7 @@ export class Hitmark {
         problems.push(`Could not read ${name} · not attached${e?.message ? ` (${e.message})` : ''}`);
         continue;
       }
-      this.urls.set(att.id, URL.createObjectURL(f));
+      if (!this.guest) this.urls.set(att.id, URL.createObjectURL(f));
       ann.attachments.push(att);
       added++;
     }
@@ -2119,7 +2118,7 @@ export class Hitmark {
   thumb(att, { onRemove, onCopy, small } = {}) {
     const isVideo = att.type.startsWith('video/');
     const isImage = att.type.startsWith('image/');
-    const doc = !isMedia(att);
+    const doc = this.guest || !isMedia(att);
     const media = doc ? null : isVideo ? h('video', { muted: true, preload: 'metadata', playsinline: true }) : h('img', { alt: '' });
     if (media) this.urlFor(att).then((u) => u && (media.src = u));
     const tools = h('span', { class: 'tools' });
@@ -2136,7 +2135,7 @@ export class Hitmark {
     const label = isVideo ? (att.duration ? `${att.duration.toFixed(0)}s` : 'VID') : (att.type.split('/')[1] || 'IMG').toUpperCase().slice(0, 4);
     if (doc) {
       // Documents: a compact card (icon, name, extension · size) instead of a preview.
-      const ext = (extOf(att.name) || extFor(att.type, att.name)).toUpperCase();
+      const ext = this.guest ? this.guest.fileTag(att) : (extOf(att.name) || extFor(att.type, att.name)).toUpperCase();
       const sub = `${ext} · ${fmtSize(att.size)}`;
       return h(
         'span',
@@ -2679,7 +2678,8 @@ export class Hitmark {
     this.popResolve.style.display = ann.draft || ann.resolved ? 'none' : '';
     this.renderDiff(ann);
     this.renderReview(ann);
-    this.popNote.placeholder = isText ? 'Optional note: why this wording? Paste or drop images or files here.' : 'What should change? Paste or drop images, videos or files here.';
+    this.guest?.showReactions(ann);
+    this.popNote.placeholder = this.guest ? this.actAttach.title : isText ? 'Optional note: why this wording? Paste or drop images or files here.' : 'What should change? Paste or drop images, videos or files here.';
     // Opening a flagged note counts as "checked it": clear the flag and re-fingerprint.
     if (ann.changed) {
       delete ann.changed;
@@ -2834,7 +2834,7 @@ export class Hitmark {
             'div',
             { class: 'steps' },
             h('div', { class: 'row' }, h('span', { class: 'n' }, '1'), 'Point at a spot or drag an area', h('kbd', null, 'C')),
-            h('div', { class: 'row' }, h('span', { class: 'n' }, '2'), this.guest ? 'Describe it, optionally attach an image' : 'Describe it, paste or drop files', h('kbd', null, `${modKey}V`)),
+            h('div', { class: 'row' }, h('span', { class: 'n' }, '2'), this.guest ? 'Describe it, optionally attach files' : 'Describe it, paste or drop files', h('kbd', null, `${modKey}V`)),
             h('div', { class: 'row' }, h('span', { class: 'n' }, '3'), this.guest ? 'Preview and share feedback' : 'Copy the round for chat', h('kbd', null, `${modKey}⇧C`)),
           ),
         ),

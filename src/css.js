@@ -525,6 +525,7 @@ kbd {
   display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; white-space: nowrap;
   transition: background-color 120ms ease, transform 160ms var(--ease-out);
 }
+.act[hidden] { display: none; }
 .act .ic { color: var(--fg2); }
 @media (hover: hover) and (pointer: fine) { .act:hover { background: var(--row-hover); } }
 .act:active { transform: scale(0.97); }

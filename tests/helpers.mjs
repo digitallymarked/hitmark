@@ -1,6 +1,15 @@
 // Shared helpers for the headless suite. Playwright locators pierce open shadow roots,
 // so `ui(page, '.pop textarea')` finds elements inside <hitmark-overlay>.
+import { join } from 'node:path';
 import { expect } from '@playwright/test';
+
+export const ORIGIN = 'http://127.0.0.1:' + (process.env.HITMARK_TEST_PORT || 4997);
+
+export async function reviewShot(page, name) {
+  if (!process.env.HITMARK_SCREENSHOTS_DIR) return;
+  await page.waitForTimeout(400);
+  await page.screenshot({ fullPage: true, path: join(process.env.HITMARK_SCREENSHOTS_DIR, name + '.png') });
+}
 
 export const ui = (page, sel) => page.locator(`hitmark-overlay ${sel}`);
 

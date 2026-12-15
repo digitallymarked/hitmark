@@ -14,7 +14,9 @@ const packet = () => ({ version: 1, ...scope, guestId: 'guest-1', submissionId: 
 }] });
 
 async function scratch(t) {
-  const root = await mkdtemp(join(await realpath(process.env.HITMARK_REVIEW_TEST_SCRATCH ?? tmpdir()), 'hitmark-receiver-'));
+  // macOS tmpdir() often starts with /var, a symlink rejected by the spool guard.
+  const parent = await realpath(process.env.HITMARK_REVIEW_TEST_SCRATCH ?? tmpdir());
+  const root = await mkdtemp(join(parent, 'hitmark-receiver-'));
   t.after(() => rm(root, { force: true, recursive: true }));
   return root;
 }

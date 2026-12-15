@@ -3,9 +3,8 @@
 // drafts/history are merged once.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { ui, ready, writeNote, save, center, clipboard } from './helpers.mjs';
+import { ORIGIN, ui, ready, writeNote, save, center, clipboard } from './helpers.mjs';
 
-const ORIGIN = 'http://127.0.0.1:4997';
 const SPA = readFileSync(new URL('./fixtures/spa/index.html', import.meta.url), 'utf8');
 const MPA = (n) => readFileSync(new URL(`./fixtures/mpa/${n}`, import.meta.url), 'utf8');
 

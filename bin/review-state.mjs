@@ -1,17 +1,10 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { initials, validIdentity } from '../src/review-identity.js';
+import { deviceLabel, initials, validIdentity } from '../src/review-identity.js';
 import { validateOwnerState } from '../src/review-packet.js';
 import { RequestError } from './review-receiver.mjs';
 
 const id = () => randomBytes(16).toString('hex');
 const now = () => new Date().toISOString();
-
-function device(agent) {
-  const platform = /Mobile|Android|iPhone/i.test(agent) ? 'phone' : 'desktop';
-  const browser = /Firefox|FxiOS/.test(agent) ? 'Firefox' : /Edg/.test(agent) ? 'Edge'
-    : /Chrome|CriOS/.test(agent) ? 'Chrome' : /Safari/.test(agent) ? 'Safari' : 'other';
-  return platform + ' · ' + browser;
-}
 
 export function linkRegistry({ projectKey, reviewId }, origin, exp) {
   const key = randomBytes(32);
@@ -52,7 +45,7 @@ export function linkRegistry({ projectKey, reviewId }, origin, exp) {
       const link = verify(token);
       if (!link) throw new RequestError(Date.now() >= Date.parse(exp) ? 410 : 401, 'Personal link revoked or invalid');
       link.lastSeenAt = now();
-      link.devices.add(device(agent));
+      link.devices.add(deviceLabel(agent));
       const { rid, name, color } = link;
       return { rid, name, color, exp };
     },
@@ -118,7 +111,7 @@ export function publishedState() {
       const result = { updatedAt, notes: [], reactions: {}, resolved: [] };
       const hidden = new Set(resolved);
       for (const [key, { note, author: { alias, name, color, initials } }] of notes) {
-        result.notes.push({ ...note, author: { alias, name, color, initials } });
+        result.notes.push({ ...note, mine: key.startsWith(viewer + ':'), author: { alias, name, color, initials } });
         if (hidden.has(key)) result.resolved.push(note.ref);
         const counts = new Map();
         for (const votes of [guestVotes, ownerVotes]) {

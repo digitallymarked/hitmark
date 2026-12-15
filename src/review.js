@@ -1,6 +1,12 @@
+import { profile } from './review-profile.js';
+import { publishedNotes } from './review-published.js';
+import { manifest, pack, deliver } from './review-delivery.js';
+import { ownerStyles } from './review-owner-styles.js';
+import { avatar } from './review-links.js';
+import { fmtSize } from './format.js';
 import { Hitmark, download } from './app.js';
 import { h } from './dom.js';
-import { validatePacket, MAX_PACKET_BYTES } from './review-packet.js';
+import { validatePacketV2, attachmentName, attachmentType, sha256, MAX_CONTAINER_BYTES } from './review-packet.js';
 import { surface, button, status, noteContext } from './review-ui.js';
 import { createInbox } from './review-inbox.js';
 
@@ -90,41 +96,67 @@ function localGuestId(scope) {
   }
 }
 
-async function encodeReference(blob, index) {
-  if (!blob) throw new Error('A reference is missing. Uncheck it to share the other feedback.');
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = '';
-  for (let offset = 0; offset < bytes.length; offset += 16384) binary += String.fromCharCode(...bytes.subarray(offset, offset + 16384));
-  return { name: `reference-${index + 1}.${blob.type === 'image/png' ? 'png' : 'jpg'}`, type: blob.type, data: btoa(binary) };
+function fileTag({ type, name }) {
+  if (/svg|xml|html/i.test(type)) return 'FILE';
+  if (type.startsWith('image/')) return 'IMG';
+  if (type.startsWith('video/')) return 'VID';
+  if (type === 'application/pdf' || /\.pdf$/i.test(name)) return 'PDF';
+  if (type === 'text/markdown' || /\.(md|markdown)$/i.test(name)) return 'MD';
+  return /^(text\/|application\/json)/.test(type) || /\.(txt|csv|json)$/i.test(name) ? 'TXT' : 'FILE';
 }
 
-function previewReference(att, index, instance) {
-  const include = h('input', { type: 'checkbox' });
-  const img = h('img', { alt: `Reference ${index + 1}`, hidden: true });
-  instance.urlFor(att).then((src) => { if (src) img.src = src, img.hidden = false; }).catch(() => {});
-  return { include, node: h('div', null, h('label', { class: 'opt-in' }, include, `Include reference ${index + 1} (${att.type === 'image/png' ? 'PNG' : 'JPEG'})`), img) };
-}
+const guestStyles = `
+.guest .profile { top:12px; bottom:auto; padding:4px; gap:0; max-width:calc(100vw - 32px); flex-wrap:wrap; }
+@media (max-width:600px) { .guest .profile { top:auto; bottom:84px; } }
+.profile button { background:transparent; border:none; min-width:0; }
+.profile button span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.guest .identity { width:min(340px, calc(100vw - 24px)); }
+.identity svg { width:100%; display:block; margin:12px auto; }
+.identity .primary { width:100%; margin-top:8px; min-height:36px; }
+.guest .opt-in { background:var(--surface); padding:6px 8px; border-radius:7px; cursor:pointer; }
+.opt-in strong { font-size:11px; }
+.opt-in input { flex:none; }
+.guest .launch:not(.profile) { min-height:42px; padding-inline:16px; }
+`;
 
 export function mountGuestReview(options) {
   const scope = reviewScope(options);
   const receiver = receiverConfig(options.receiver);
   window[activeGuest]?.destroy();
-  const guestId = localGuestId(scope);
-  const ui = surface();
   const life = new AbortController();
+  const { signal } = life;
   const launch = button('Add feedback', start, { class: 'launch', disabled: true });
-  let preview, previousBody, previousId;
+  let published, preview;
   const instance = new Hitmark({ projectKey: scope.projectKey, guest: {
-    scope, selector: selectorFor, share: openShare, isIdle: () => !launch.hidden, isDialogOpen: () => !!preview?.open,
+    scope, selector: selectorFor, share: openShare, fileTag, isIdle: () => !launch.hidden,
+    isDialogOpen: () => published?.open || !!ui.shell.querySelector('dialog[open]'),
+    showReactions: ann => published?.showReactions(ann),
   } });
   instance.host.setAttribute('data-review-idle', '');
-  ui.shell.append(launch);
+  const ui = surface();
+  const user = profile(ui.shell, scope, localGuestId(scope), options.identity, signal, () => {
+    published?.identityChanged();
+    if (!user.current && launch.hidden) {
+      instance.closeActive(true, true);
+      instance.setMode(null);
+      instance.host.setAttribute('data-review-idle', '');
+      launch.hidden = false;
+      for (const ann of instance.batch.annotations) instance.unapplyEdit(ann);
+      published?.layout(true);
+    }
+  });
+  ui.shell.classList.add('owner', 'guest');
+  ui.shell.append(h('style', null, ownerStyles + guestStyles), launch, user.bar);
   const handle = {
-    ready: instance.ready.then(() => { if (!life.signal.aborted) launch.disabled = false; }),
+    ready: Promise.all([instance.ready, user.restore()]).then(() => {
+      if (signal.aborted) return;
+      launch.disabled = false;
+      if (options.state) published = publishedNotes(ui.shell, instance, user, scope, options, signal);
+    }),
     destroy() {
-      if (life.signal.aborted) return;
+      if (signal.aborted) return;
       life.abort();
-      preview?.close();
+      for (const dialog of ui.shell.querySelectorAll('dialog[open]')) dialog.close();
       instance.destroy();
       ui.destroy();
       if (window[activeGuest] === handle) delete window[activeGuest];
@@ -134,117 +166,117 @@ export function mountGuestReview(options) {
   return handle;
 
   function start() {
+    if (!user.current) return user.edit(start);
     launch.hidden = true;
     instance.host.removeAttribute('data-review-idle');
     instance.setHiddenAll(false);
     instance.setCollapsed(false);
     instance.applyEdits();
+    published?.layout(true);
     instance.btn.point.focus({ preventScroll: true });
-  }
-
-  async function submissionId(packet) {
-    const body = JSON.stringify(packet);
-    if (crypto.subtle) {
-      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)));
-      return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
-    }
-    if (body !== previousBody) previousBody = body, previousId = newId();
-    return previousId;
   }
 
   function openShare(batch) {
     if (preview?.open) return;
-    const title = h('h2', { id: 'hitmark-share-title' }, 'Share feedback');
-    const input = h('input', { type: 'text', maxlength: 80, autocomplete: 'off' });
+    if (!user.current) return user.edit(() => openShare(batch));
     const message = status();
     const list = h('ol', { class: 'list' });
-    const intro = h('p', { class: 'meta' }, 'Only what’s listed here is shared. Images are excluded unless you include them.');
     const close = button('Close', () => dialog.close(), { autofocus: true });
-    const header = h('div', { class: 'header' }, title, close);
-    const dialog = h('dialog', { 'aria-labelledby': 'hitmark-share-title' }, header, intro);
+    const header = h('div', { class: 'header' }, h('h2', { id: 'hitmark-share-title' }, 'Share feedback'), close);
+    const dialog = h('dialog', { 'aria-labelledby': 'hitmark-share-title' }, header);
     const save = button('Download feedback', () => finish(false), { class: receiver ? null : 'primary' });
     const send = receiver ? button('Send feedback', () => finish(true), { class: 'primary' }) : null;
-    const body = (notes) => ({ version: 1, ...scope, guestId, submissionId: 'preview', name: input.value.trim(), notes });
-    let entries;
-    let pending = false;
-    let request;
+    const byline = h('div', { class: 'line', style: { flexWrap: 'wrap' } });
+    const switchUser = button('Not you?', () => { dialog.close(); user.forget(); }, { hidden: user.current.via !== 'link' });
+    const edit = button('Edit name and colour', () => user.edit(identify));
+    const reactions = published?.queued() || [];
+    const budget = h('p', { class: 'meta', 'aria-live': 'polite' });
+    const sentAt = new Date().toISOString();
+    const request = new AbortController();
+    const choices = [];
+    let entries, pending = false;
+    function identify() {
+      byline.replaceChildren(avatar(user.current), h('span', { class: 'grow' }, 'Reviewing as ' + user.current.name), switchUser, edit);
+    }
+    function total() {
+      return choices.reduce((sum, { att, include }) => sum + (include.checked ? att.size : 0), 0);
+    }
+    function updateBudget() {
+      budget.textContent = (total() / 1048576).toFixed(1) + ' MB of 250 MB';
+    }
     try {
       entries = draftEntries(batch);
-      if (!entries.length) throw new Error('Add a note first. It will appear here before you share.');
-      validatePacket(body(entries.map(({ note }) => note)));
+      if (!entries.length && !reactions.length) throw new Error('Add a note first. It will appear here before you share.');
+      validatePacketV2({ ...manifest(scope, user.current, entries.map(e => e.note), reactions, sentAt), submissionId: 'preview' });
+      identify();
       for (const entry of entries) {
-        entry.options = entry.refs.map((att, index) => ({ att, ...previewReference(att, index, instance) }));
-        list.append(h('li', { class: 'card' }, noteContext(entry.note),
-          !entry.note.selector && ['element', 'text'].includes(entry.note.kind) ? h('p', { class: 'meta' }, 'This target has no portable location. The owner can read the note but cannot replay its mark.') : null,
-          entry.options.map(({ node }) => node)));
+        const card = h('li', { class: 'card' }, noteContext(entry.note),
+          !entry.note.selector && ['element', 'text'].includes(entry.note.kind) ? h('p', { class: 'meta' }, 'This target has no portable location. The owner can read the note but cannot replay its mark.') : null);
+        for (const att of entry.refs) {
+          const name = attachmentName(att.name);
+          const include = h('input', { type: 'checkbox', checked: true, 'aria-label': 'Include ' + name, onchange: updateBudget });
+          choices.push({ att, include, entry });
+          card.append(h('label', { class: 'opt-in' }, include, h('strong', null, fileTag(att)),
+            h('span', { class: 'grow', dir: 'auto' }, name), h('span', { class: 'meta' }, fmtSize(att.size))));
+        }
+        list.append(card);
       }
-      dialog.append(list, h('label', { class: 'field' }, 'Name (optional)', input), h('div', { class: 'actions' }, save, send));
+      if (reactions.length) list.append(h('li', { class: 'card' }, 'Queued reactions · ' + reactions.map(r => r.emoji + ' ' + r.op).join(', ')));
+      updateBudget();
+      dialog.append(byline, list, budget, h('p', { class: 'meta' },
+        'Sent notes are visible to the owner and to other reviewers of this review (with your name and colour). Attachments go to the owner only.'),
+        h('div', { class: 'actions' }, save, send));
     } catch (error) {
-      intro.hidden = true;
       message.textContent = error.message;
     }
     dialog.append(message);
     preview = dialog;
     ui.shell.append(dialog);
-    dialog.addEventListener('close', () => {
-      request?.abort();
+    signal.addEventListener('abort', () => request.abort(), { signal: request.signal });
+    dialog.onclose = () => {
+      request.abort();
       dialog.remove();
-      if (!life.signal.aborted && preview === dialog) instance.go.focus({ preventScroll: true });
-    }, { once: true });
+      if (!signal.aborted && preview === dialog && launch.hidden) instance.go.focus({ preventScroll: true });
+    };
     dialog.showModal();
 
     async function finish(upload) {
       if (pending) return;
       pending = true;
-      request = new AbortController();
-      const disabled = [save, send, input, ...entries.flatMap(({ options }) => options.map(({ include }) => include))].filter(Boolean);
-      disabled.forEach((element) => { element.disabled = true; });
-      message.textContent = upload ? 'Sending feedback…' : 'Preparing feedback file…';
+      const disabled = [save, send, edit, switchUser, ...choices.map(c => c.include)].filter(Boolean);
+      disabled.forEach(element => { element.disabled = true; });
+      message.textContent = 'Preparing feedback file…';
       try {
-        let total = 0;
-        let referenceIndex = 0;
-        const notes = [];
-        for (const entry of entries) {
-          const attachments = [];
-          for (const { include, att } of entry.options) {
-            if (!include.checked) continue;
-            total += Math.ceil(att.size / 3) * 4;
-            if (total > MAX_PACKET_BYTES) throw new Error('The packet exceeds 20 MiB. Uncheck some references.');
-            attachments.push(await encodeReference(await instance.store.getBlob(att.id), referenceIndex++));
-          }
-          notes.push({ ...entry.note, attachments });
+        if (total() > MAX_CONTAINER_BYTES) throw new Error('Feedback exceeds 250 MB. Uncheck some files.');
+        const files = new Map();
+        const notes = new Map(entries.map(entry => [entry, { ...entry.note, attachments: [] }]));
+        const included = choices.filter(c => c.include.checked);
+        for (const [i, { att, entry }] of included.entries()) {
+          request.signal.throwIfAborted();
+          message.textContent = 'Preparing file ' + (i + 1) + ' of ' + included.length + '…';
+          const blob = await instance.store.getBlob(att.id);
+          if (!blob) throw new Error('A file is missing. Uncheck it to share the other feedback.');
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          const hash = await sha256(bytes);
+          files.set(hash, bytes);
+          notes.get(entry).attachments.push({ name: attachmentName(att.name), type: attachmentType(att.type), size: bytes.length, sha256: hash });
         }
-        const packet = validatePacket(body(notes));
-        packet.submissionId = await submissionId(packet);
-        validatePacket(packet);
-        if (life.signal.aborted || request.signal.aborted || !dialog.open) return;
-        const json = JSON.stringify(packet);
+        const packet = manifest(scope, user.current, [...notes.values()], reactions, sentAt);
+        const { zip, submissionId } = await pack(packet, files);
+        if (!dialog.open || request.signal.aborted) return;
         if (!upload) {
-          download(new Blob([json], { type: 'application/json' }), `${scope.reviewId}-${packet.submissionId.slice(0, 8)}.hitmark`);
+          download(zip, scope.reviewId + '-' + submissionId.slice(0, 8) + '.hitmark');
           message.textContent = 'Feedback file downloaded. Your draft is still here.';
           return;
         }
-        let response, result;
-        const timeout = setTimeout(() => request.abort(), 15000);
-        try {
-          response = await fetch(receiver.url, {
-            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${receiver.token}` }, body: json,
-            credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: request.signal,
-          });
-          if (response.ok) result = await response.json().catch(() => null);
-        } catch {
-          throw new Error('Couldn’t reach the receiver. Try again or download the file.');
-        } finally {
-          clearTimeout(timeout);
-        }
-        if (!response.ok || result?.ok !== true || typeof result.receipt !== 'string' || !result.receipt.trim()) {
-          throw new Error([401, 403, 410].includes(response.status) ? 'This send link has expired or been revoked. Download the file instead.' : 'The receiver did not confirm delivery. Try again or download the file.');
-        }
+        message.textContent = 'Sending feedback · ' + fmtSize(zip.size) + '…';
+        await deliver(receiver, user.current, zip, request.signal);
         message.textContent = 'Feedback sent. Your draft is still here.';
+        published?.poll();
       } catch (error) {
         if (dialog.open) message.textContent = error.message;
       } finally {
-        if (dialog.open) disabled.forEach((element) => { element.disabled = false; });
+        if (dialog.open) disabled.forEach(element => { element.disabled = false; });
         pending = false;
       }
     }

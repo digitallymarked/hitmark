@@ -30,7 +30,22 @@ if (role === 'guest') {
   } else {
     status(unavailable);
   }
-  mountGuestReview({ ...scope, receiver });
+  mountGuestReview({
+    ...scope, receiver,
+    identity: {
+      async verify(token) {
+        const response = await fetch('/api/review-identity', { ...options, method: 'POST',
+          headers: { ...options.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+        if (!response.ok) throw new Error('Invalid personal link.');
+        return response.json();
+      },
+    },
+    async state(id) {
+      const response = await fetch('/api/review-state', { ...options, headers: { ...options.headers, 'X-Hitmark-Reviewer': id } });
+      if (!response.ok) throw new Error('Review state unavailable.');
+      return response.json();
+    },
+  });
 } else {
   async function request(path, method = 'GET', body) {
     const response = await fetch('/api/review-' + path, { ...options, method,

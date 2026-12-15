@@ -14,3 +14,10 @@ export function validIdentity(name, color) {
   return typeof name === 'string' && name.length >= 1 && name.length <= 80 && name === name.trim()
     && typeof color === 'string' && Object.hasOwn(REVIEWER_COLORS, color);
 }
+
+export function deviceLabel(agent) {
+  const platform = /Mobile|Android|iPhone/i.test(agent) ? 'phone' : 'desktop';
+  const browser = /Firefox|FxiOS/.test(agent) ? 'Firefox' : /Edg/.test(agent) ? 'Edge'
+    : /Chrome|CriOS/.test(agent) ? 'Chrome' : /Safari/.test(agent) ? 'Safari' : 'other';
+  return platform + ' · ' + browser;
+}

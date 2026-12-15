@@ -1,4 +1,4 @@
-import { parseHitmark, validatePacket, validatePacketV2, validateNotes } from './review-packet.js';
+import { canonical, parseHitmark, validatePacket, validatePacketV2, validateNotes } from './review-packet.js';
 
 function openStore(scope) {
   return new Promise((resolve, reject) => {
@@ -27,13 +27,6 @@ function transact(db, mode, operation) {
     tx.oncomplete = () => resolve(value);
     tx.onabort = () => reject(tx.error);
     tx.onerror = () => reject(tx.error);
-  });
-}
-
-function canonical(value) {
-  return JSON.stringify(value, (key, node) => {
-    if (!node || typeof node !== 'object' || Array.isArray(node)) return node;
-    return Object.fromEntries(Object.keys(node).sort().map((name) => [name, node[name]]));
   });
 }
 

@@ -1,5 +1,6 @@
-import { h } from './dom.js';
-import { button } from './review-ui.js';
+import { h, clamp } from './dom.js';
+import { avatar } from './review-links.js';
+import { button, noteContext } from './review-ui.js';
 import { initials, REVIEWER_COLORS, OWNER_COLOR } from './review-identity.js';
 import { choose, neighbourhood, measureObstacles } from './pinplace.js';
 
@@ -66,4 +67,49 @@ export function createPin(open) {
     Object.assign(outline.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
   }
   return { node, control, update, place };
+}
+
+export function layOutPins(pins, placed, measure, openNote) {
+  placed.sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
+  const bodies = [];
+  placed.forEach((item, index) => {
+    item.pin ??= createPin(() => openNote(item));
+    const { pin } = item;
+    if (!pin.node.isConnected) pins.append(pin.node);
+    if (measure || item.number !== index + 1 || item.total !== placed.length) {
+      item.number = index + 1;
+      item.total = placed.length;
+      pin.update(item.author, item.note, item.number, item.total, item.resolved, item.reactions);
+    }
+    pin.place(item.position, bodies, measure);
+  });
+}
+
+export function positionPanel(pop, selected, launch) {
+  const { offsetWidth: w, offsetHeight: height } = pop;
+  const anchor = selected.pin?.node.isConnected ? selected.pin.control : launch;
+  const rect = anchor.getBoundingClientRect();
+  const gap = selected.reactions.length ? 34 : 14;
+  const right = rect.right + w + gap + 10 <= innerWidth;
+  const x = right ? rect.right + gap : rect.left - w - 14;
+  let top = rect.top - 12;
+  if (!right && x < 10) {
+    // On narrow screens prefer a free vertical side of the pin.
+    top = rect.bottom + height + gap + 10 <= innerHeight ? rect.bottom + gap : rect.top - height - 14;
+  }
+  pop.style.left = clamp(x, 10, innerWidth - w - 10) + 'px';
+  pop.style.top = clamp(top, 10, innerHeight - height - 12) + 'px';
+}
+
+export function notePanel() {
+  return h('section', { class: 'panel pop', role: 'dialog', 'aria-label': 'Feedback note', tabindex: '-1', hidden: true });
+}
+
+export function noteHeader({ author, note }, close, counter, detail, build) {
+  const context = noteContext(note);
+  if (build) context[0].append(' · Build ' + build);
+  return [h('div', { class: 'line byline' }, avatar(author),
+    h('div', { class: 'grow' }, h('strong', { dir: 'auto' }, author.name), detail && h('p', { class: 'meta' }, detail)),
+    counter, button('×', close, { 'aria-label': 'Close note' })),
+    context[1], context[0], ...context.slice(2).filter(Boolean)];
 }

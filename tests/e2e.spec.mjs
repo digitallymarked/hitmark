@@ -8,9 +8,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { platform } from 'node:os';
-import { ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastText, idbSummary } from './helpers.mjs';
+import { ORIGIN as COMPANION, ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastText, idbSummary } from './helpers.mjs';
 
-const COMPANION = 'http://127.0.0.1:4997';
 const TEST_HOME = process.env.HITMARK_TEST_HOME;
 const OUT = join(TEST_HOME, 'test-output');
 const log = (...a) => console.log('   ', ...a);
@@ -160,7 +159,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     }
     expect(md).not.toMatch(/`attachments\//);
     expect(md).not.toContain('Attachments not included');
-    expect(md).toMatch(/^- Page: `http:\/\/127\.0\.0\.1:4997\/demo\/`$/m);
+    expect(md.split('\n')).toContain('- Page: `' + COMPANION + '/demo/`');
     expect(md).toMatch(/Computed style: color #[0-9a-f]{6} · background #[0-9a-f]{6}/);
     expect(clip['text/html']).toContain(`${dirname(dirname(abs[0]))}/attachments/`);
     for (const s of [

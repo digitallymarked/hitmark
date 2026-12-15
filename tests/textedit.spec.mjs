@@ -4,10 +4,9 @@ import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
-import { ui, ready, writeNote, save, center, clipboard, toastText } from './helpers.mjs';
+import { ORIGIN, ui, ready, writeNote, save, center, clipboard, toastText } from './helpers.mjs';
 import { changedSegment } from '../src/textedit.js';
 
-const ORIGIN = 'http://127.0.0.1:4997';
 const OUT = join(process.env.HITMARK_TEST_HOME, 'test-output');
 const log = (...a) => console.log('   ', ...a);
 const anns = (page) => page.evaluate(() => window.__hitmark.batch().annotations.map((a) => ({ id: a.id, kind: a.kind, note: a.note, changed: !!a.changed, edit: a.edit })));

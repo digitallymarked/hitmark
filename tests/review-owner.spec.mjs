@@ -2,6 +2,7 @@ import { test as base, expect } from '@playwright/test';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { reviewShot as shot } from './helpers.mjs';
 import { startDemo } from '../bin/review.mjs';
 import { buildHitmark, sha256 } from '../src/review-packet.js';
 
@@ -46,10 +47,6 @@ const test = base.extend({
 const button = (page, name) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const toolbar = page => button(page, /^hitmark ·/);
 const pin = page => page.locator('hitmark-review .pin');
-async function shot(page, name) {
-  if (process.env.HITMARK_SCREENSHOTS_DIR) await page.screenshot({ path: join(process.env.HITMARK_SCREENSHOTS_DIR, name + '.png') });
-}
-
 test('poll lays out arrivals, merges devices and filters by reviewer', async ({ page, demo }) => {
   await demo.send({ ...packet('first'), device: 'desktop · Chrome' });
   await expect(page.getByText('Dana R. sent 1 note')).toBeVisible();

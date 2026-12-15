@@ -3,7 +3,7 @@ import { button } from './review-ui.js';
 import { REVIEWER_COLORS, initials } from './review-identity.js';
 import { encodeQR } from './qr.js';
 
-export function showQR(parent, url) {
+export function qrImage(url) {
   const rows = encodeQR(url);
   const size = rows.length + 8;
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -13,6 +13,11 @@ export function showQR(parent, url) {
   const path = document.createElementNS(svg.namespaceURI, 'path');
   path.setAttribute('d', rows.map((row, y) => row.map((dark, x) => dark ? `M${x + 4} ${y + 4}h1v1h-1z` : '').join('')).join(''));
   svg.append(path);
+  return svg;
+}
+
+export function showQR(parent, url) {
+  const svg = qrImage(url);
   const dialog = h('dialog', { 'aria-label': 'Personal link QR code' }, svg, button('Done', () => dialog.close()));
   parent.append(dialog);
   dialog.onclose = () => dialog.remove();
@@ -23,12 +28,16 @@ export function avatar({ name, color }) {
   return h('span', { class: 'avatar', style: { backgroundColor: REVIEWER_COLORS[color] || '#dc2626' }, 'aria-hidden': 'true' }, initials(name));
 }
 
+export function swatches(selected = 'blue') {
+  return Object.entries(REVIEWER_COLORS).map(([key, color]) =>
+    h('input', { type: 'radio', name: 'color', value: key, checked: key === selected, style: { backgroundColor: color },
+      'aria-label': key[0].toUpperCase() + key.slice(1) }));
+}
+
 export function linkPanel(api, report) {
   const list = h('div');
   const name = h('input', { type: 'text', required: true, maxlength: 80, placeholder: 'Name', 'aria-label': 'Name' });
-  const colors = Object.entries(REVIEWER_COLORS).map(([key, color], i) =>
-    h('input', { type: 'radio', name: 'color', value: key, checked: i === 0, style: { backgroundColor: color },
-      'aria-label': key[0].toUpperCase() + key.slice(1) }));
+  const colors = swatches();
   const add = h('button', { type: 'submit', class: 'primary' }, 'Add personal link');
   const form = h('form', { class: 'card', onsubmit: async event => {
     event.preventDefault();

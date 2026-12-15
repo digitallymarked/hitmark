@@ -5,9 +5,8 @@ import { test, expect } from '@playwright/test';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ui, ready, writeNote, save, clipboard, toastText, waitThumbs } from './helpers.mjs';
+import { ORIGIN, ui, ready, writeNote, save, clipboard, toastText, waitThumbs } from './helpers.mjs';
 
-const ORIGIN = 'http://127.0.0.1:4997';
 const FILES = fileURLToPath(new URL('./fixtures/attachments/', import.meta.url));
 const log = (...a) => console.log('   ', ...a);
 const anns = (page) => page.evaluate(() => window.__hitmark.batch().annotations);
