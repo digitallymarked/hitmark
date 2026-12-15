@@ -1,48 +1,23 @@
 {
-  "name": "hitmark",
-  "version": "0.4.0",
-  "description": "Point at UI, describe it, attach images, copy one batch for an LLM. Drop-in overlay + optional local companion.",
-  "type": "module",
+  "name": "hitmark-monorepo",
   "private": true,
+  "description": "hitmark: the SDK (packages/hitmark) and its website, hitmark.dev (apps/web).",
   "license": "MIT",
-  "main": "src/index.js",
-  "types": "src/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./src/index.d.ts",
-      "default": "./src/index.js"
-    },
-    "./review": {
-      "types": "./src/review.d.ts",
-      "default": "./src/review.js"
-    },
-    "./dist/hitmark.js": "./dist/hitmark.js",
-    "./dist/hitmark.min.js": "./dist/hitmark.min.js"
-  },
-  "sideEffects": ["./dist/hitmark.js", "./dist/hitmark.min.js", "./src/legacy.js"],
-  "files": ["src/", "dist/hitmark.js", "dist/hitmark.min.js", "bin/", "demo/", "assets/brand/", "docs/guest-review.md"],
-  "bin": {
-    "hitmark": "bin/hitmark.mjs",
-    "hitmark-review": "bin/review.mjs"
-  },
-  "engines": {
-    "node": ">=18"
-  },
+  "type": "module",
+  "workspaces": [
+    "packages/hitmark",
+    "apps/web"
+  ],
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "dev": "node scripts/build.mjs --watch",
-    "serve": "node bin/hitmark.mjs serve",
-    "review": "node bin/review.mjs demo",
-    "test": "node --test tests/*.test.mjs && node scripts/build.mjs && playwright test",
-    "test:e2e": "node scripts/build.mjs && playwright test tests/e2e.spec.mjs",
-    "test:leak": "node scripts/build.mjs && playwright test tests/leak.spec.mjs",
-    "screenshots": "node scripts/build.mjs && playwright test tests/screenshots.spec.mjs",
-    "motion": "node scripts/build.mjs && node scripts/record-motion.mjs",
-    "motion:clear-fixed": "node scripts/build.mjs && node scripts/record-clear-fixed.mjs",
-    "repro:mark-round": "node scripts/build.mjs && node scripts/repro-mark-round.mjs"
-  },
-  "devDependencies": {
-    "@playwright/test": "1.65.1",
-    "esbuild": "^0.28.2"
+    "build": "npm run build -w hitmark",
+    "dev": "npm run dev -w hitmark",
+    "serve": "npm run serve -w hitmark",
+    "review": "npm run review -w hitmark",
+    "test": "npm test -w hitmark",
+    "pack:sdk": "npm run build -w hitmark && mkdir -p artifacts && npm pack -w hitmark --pack-destination artifacts",
+    "web:dev": "npm run build -w hitmark && npm run dev -w @hitmark/web",
+    "web:build": "npm run build -w hitmark && npm run build -w @hitmark/web",
+    "web:preview": "npm run preview -w @hitmark/web",
+    "web:test": "npm run web:build && npm test -w @hitmark/web"
   }
 }
