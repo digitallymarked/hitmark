@@ -4,20 +4,20 @@ import { lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm } from 'nod
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MAX_PACKET_BYTES, validatePacket } from '../src/review-packet.js';
+import { MAX_CONTAINER_BYTES, MAX_PACKET_BYTES, parseHitmark, validatePacket } from '../src/review-packet.js';
 
 export const LOOPBACK = '127.0.0.1';
 const PROJECT_ROOT = fileURLToPath(new URL('../', import.meta.url));
 const SCOPE_KEYS = ['projectKey', 'reviewId', 'buildId'];
 const DEFAULT_TTL = 60 * 60 * 1000;
-const MAX_SPOOL_BYTES = 64 * 1024 * 1024;
-const MAX_PACKETS = 100;
+const MAX_SPOOL_BYTES = 2 * 1024 * 1024 * 1024;
+const MAX_PACKETS = 500;
 const MAX_GRANTS = 32;
 const MAX_ACTIVE = 2;
-const REQUESTS_PER_MINUTE = 12;
-const BODY_TIMEOUT_MS = 15_000;
+const REQUESTS_PER_MINUTE = 60;
+const MAX_TIMEOUT = 600_000;
 
-class RequestError extends Error {
+export class RequestError extends Error {
   constructor(status, message) {
     super(message);
     this.status = status;
@@ -36,9 +36,9 @@ export function validHost(req) {
   return req.socket.remoteAddress === LOOPBACK && req.headers.host === `${LOOPBACK}:${req.socket.localPort}`;
 }
 
-export async function listen(port, handle) {
+export async function listen(port, handle, requestTimeout = 20_000) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid loopback port');
-  const server = createServer({ maxHeaderSize: 8192, headersTimeout: 10_000, requestTimeout: 20_000 }, (req, res) => {
+  const server = createServer({ maxHeaderSize: 8192, headersTimeout: 10_000, requestTimeout }, (req, res) => {
     if (!validHost(req)) return send(res, 403, '{"error":"Wrong local host"}');
     Promise.resolve().then(() => handle(req, res)).catch(error => {
       if (res.destroyed || res.writableEnded) return;
@@ -114,39 +114,40 @@ async function syncDirectory(path) {
   try { await handle.sync(); } finally { await handle.close(); }
 }
 
-function readBody(req) {
-  return new Promise((resolveBody, reject) => {
-    const chunks = [];
-    let size = 0;
-    const timer = setTimeout(() => fail(new RequestError(408, 'Upload timed out')), BODY_TIMEOUT_MS);
-    function cleanup() {
-      clearTimeout(timer);
-      req.off('data', data);
-      req.off('end', end);
-      req.off('close', close);
+export async function readBody(req, limit, handle) {
+  const chunks = [];
+  let size = 0;
+  // Leave the socket open on early return so the caller can send a 413.
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > limit) throw new RequestError(413, 'Request body too large');
+    if (handle) await handle.writeFile(chunk);
+    else chunks.push(chunk);
+  }
+  return handle ? size : Buffer.concat(chunks, size);
+}
+
+async function stage(req, temporary, zip, limit) {
+  const handle = await open(temporary, 'wx', 0o600);
+  try {
+    let value, size;
+    if (zip) {
+      size = await readBody(req, limit, handle);
+      const data = await readFile(temporary);
+      if (data.length < 4 || data.readUInt32LE(0) !== 0x04034b50) throw new RequestError(400, 'Expected ZIP');
+      try { value = (await parseHitmark(data)).packet; }
+      catch (error) { throw new RequestError(422, error.message); }
+    } else {
+      const data = await readBody(req, limit);
+      value = parsePacket(data);
+      size = data.length;
+      await handle.writeFile(data);
     }
-    function fail(error) {
-      req.pause();
-      cleanup();
-      reject(error);
-    }
-    function data(chunk) {
-      size += chunk.length;
-      if (size > MAX_PACKET_BYTES) return fail(new RequestError(413, 'Packet exceeds 20 MiB'));
-      chunks.push(chunk);
-    }
-    function end() {
-      cleanup();
-      resolveBody(Buffer.concat(chunks, size));
-    }
-    function close() {
-      fail(new RequestError(400, 'Upload disconnected'));
-    }
-    req.on('error', fail);
-    req.on('close', close);
-    req.on('data', data);
-    req.on('end', end);
-  });
+    await handle.sync();
+    return { value, size };
+  } finally {
+    await handle.close();
+  }
 }
 
 function parsePacket(body) {
@@ -186,7 +187,7 @@ const expired = expiresAt => Date.now() >= expiresAt;
 
 export async function startReceiver({
   port = 4995, allowedOrigin, scope: reviewScope, spoolRoot = process.env.HITMARK_REVIEW_SPOOL ?? join(homedir(), '.local/share/hitmark/review'),
-  ttlMs = DEFAULT_TTL, demo = false,
+  ttlMs = DEFAULT_TTL, demo = false, verifyLink, onPacket,
 } = {}) {
   const origin = exactLocalOrigin(allowedOrigin);
   const scope = scopeFrom(reviewScope);
@@ -232,12 +233,13 @@ export async function startReceiver({
     grant.requests = grant.requests.filter(time => now - time < 60_000);
     if (grant.requests.length >= REQUESTS_PER_MINUTE) throw new RequestError(429, 'Too many uploads; try again in a minute');
     grant.requests.push(now);
-    return grant;
   }
 
-  async function commit(value, grant) {
+  async function commit({ value, size }, temporary, link) {
     checkWindow();
-    if (grant.guestId && grant.guestId !== value.guestId) throw new RequestError(403, 'Upload capability belongs to a different guest');
+    if (value.reviewer?.via === 'link' && (!demo || !verifyLink?.(link, value.reviewer.id))) {
+      throw new RequestError(403, 'Personal link revoked or invalid');
+    }
     if (capabilityFile) {
       try { await lstat(capabilityFile); } catch (error) {
         if (error.code !== 'ENOENT') throw error;
@@ -245,34 +247,31 @@ export async function startReceiver({
       }
       checkWindow();
     }
-    const receipt = digest(JSON.stringify([...SCOPE_KEYS.map(key => value[key]), value.guestId, value.submissionId]));
+    const receipt = digest(JSON.stringify([...SCOPE_KEYS.map(key => value[key]), value.guestId ?? value.reviewer.id, value.submissionId]));
     const data = JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
       ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
     const fingerprint = digest(data);
     const prior = stored.get(receipt);
     if (prior) {
-      if (prior !== fingerprint) throw new RequestError(409, 'Submission ID already exists with different feedback');
-      grant.guestId = value.guestId;
+      if (prior.fingerprint !== fingerprint) throw new RequestError(409, 'Submission ID already exists with different feedback');
       return { status: 200, receipt };
     }
-    const size = Buffer.byteLength(data);
     if (stored.size >= MAX_PACKETS || bytes + size > MAX_SPOOL_BYTES) throw new RequestError(507, 'Review inbox full; use a feedback file');
-    const temporary = join(spool, `${receipt}.pending`);
     const path = join(spool, `${receipt}.hitmark`);
     let renamed = false;
     try {
-      await privateWrite(temporary, data);
       checkWindow();
       await rename(temporary, path);
       renamed = true;
       await syncDirectory(spool);
     } catch (error) {
-      await rm(renamed ? path : temporary, { force: true });
+      if (renamed) await rm(path, { force: true });
       throw error;
     }
-    stored.set(receipt, fingerprint);
+    const at = new Date().toISOString();
+    stored.set(receipt, { fingerprint, size, at, path, type: value.version === 2 ? 'application/zip' : 'application/json' });
     bytes += size;
-    grant.guestId = value.guestId;
+    if (demo) onPacket?.(value, at);
     return { status: 201, receipt };
   }
 
@@ -288,32 +287,50 @@ export async function startReceiver({
     if (req.method === 'OPTIONS') {
       const headers = (req.headers['access-control-request-headers'] ?? '').toLowerCase().split(',').map(header => header.trim());
       if (req.headers['access-control-request-method'] !== 'POST'
-        || headers.some(header => !['authorization', 'content-type'].includes(header))) throw new RequestError(403, 'Preflight not allowed');
+        || headers.some(header => !['authorization', 'content-type', 'x-hitmark-link'].includes(header))) throw new RequestError(403, 'Preflight not allowed');
       res.setHeader('Access-Control-Allow-Methods', 'POST');
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Hitmark-Link');
       return send(res, 204, '');
     }
-    if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type'] ?? '') || req.headers['content-encoding']) {
-      throw new RequestError(415, 'Use uncompressed application/json');
+    const type = req.headers['content-type'] ?? '';
+    const zip = /^application\/zip$/i.test(type);
+    if ((!zip && !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(type)) || req.headers['content-encoding']) {
+      throw new RequestError(415, 'Use application/json or application/zip');
     }
-    if (Number(req.headers['content-length']) > MAX_PACKET_BYTES) throw new RequestError(413, 'Packet exceeds 20 MiB');
-    const grant = await capability(req);
+    const limit = zip ? MAX_CONTAINER_BYTES : MAX_PACKET_BYTES;
+    const length = Number(req.headers['content-length'] ?? limit);
+    if (length > limit) throw new RequestError(413, 'Packet too large');
+    await capability(req);
     if (active >= MAX_ACTIVE) throw new RequestError(429, 'Receiver busy; try again or use a feedback file');
     active++;
+    let result;
+    const temporary = join(spool, randomBytes(16).toString('hex') + '.pending');
+    const timeout = Math.min(MAX_TIMEOUT, 30_000 + length / (2 * 1024 * 1024) * 1000);
+    req.setTimeout(timeout);
+    const timer = setTimeout(() => {
+      if (res.destroyed || res.writableEnded) return;
+      res.setHeader('Connection', 'close');
+      send(res, 408, '{"error":"Upload timed out"}');
+    }, timeout);
+    req.once('end', () => clearTimeout(timer));
     try {
-      const value = parsePacket(await readBody(req));
+      const staged = await stage(req, temporary, zip, limit);
+      if (res.writableEnded) return;
+      const { value } = staged;
       if (SCOPE_KEYS.some(key => value[key] !== scope[key])) throw new RequestError(403, 'Packet project, review or build does not match');
-      const accepted = pending.then(() => commit(value, grant));
+      const accepted = pending.then(() => commit(staged, temporary, req.headers['x-hitmark-link']));
       pending = accepted.catch(() => {});
-      const { status, receipt } = await accepted;
-      send(res, status, JSON.stringify({ ok: true, receipt }));
+      result = await accepted;
     } finally {
+      clearTimeout(timer);
       active--;
+      if (result?.status !== 201) await rm(temporary, { force: true });
     }
+    send(res, result.status, JSON.stringify({ ok: true, receipt: result.receipt }));
   }
 
   try {
-    uploads = await listen(port, handleUpload);
+    uploads = await listen(port, handleUpload, MAX_TIMEOUT);
     if (capabilityFile) await privateWrite(capabilityFile, JSON.stringify(issueGuest()));
   } catch (error) {
     await uploads?.close();
@@ -330,10 +347,8 @@ export async function startReceiver({
     url: `${uploads.origin}/upload`, expiresAt: new Date(expiresAt).toISOString(), spool, capabilityFile,
     ...(demo && {
       issueGuest,
-      async readPackets() {
-        const packets = await Promise.all([...stored.keys()].map(receipt => readFile(join(spool, `${receipt}.hitmark`), 'utf8')));
-        return `[${packets.join(',')}]`;
-      },
+      index: () => Array.from(stored, ([receipt, { size, at }]) => ({ receipt, size, at })),
+      packet: receipt => stored.get(receipt),
     }),
     close() {
       if (!closePromise) {

@@ -37,7 +37,13 @@ if (role === 'guest') {
     async loadPackets() {
       const response = await fetch('/api/review-inbox', options);
       if (!response.ok) throw new Error('Could not check the local inbox. Import a .hitmark file or try again.');
-      return response.json();
+      const packets = [];
+      for (const { receipt } of await response.json()) {
+        const file = await fetch('/api/review-inbox/' + receipt, options);
+        if (!file.ok) throw new Error('Could not load feedback.');
+        if (file.headers.get('content-type')?.startsWith('application/json')) packets.push(await file.json());
+      }
+      return packets;
     },
   });
 }
