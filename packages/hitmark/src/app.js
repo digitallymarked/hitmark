@@ -62,7 +62,7 @@ const UNDO_CAP = 50;
 const cloneAnn = (a) => JSON.parse(JSON.stringify(a, (k, v) => (k.startsWith('_') || k === 'draft' ? undefined : v)));
 const attIds = (a) => (a?.attachments || []).map((x) => x.id);
 // Round-level fields a Clear resets (and its undo puts back).
-const ROUND_META = ['copiedAt', 'copies', 'fixDismissed'];
+const ROUND_META = ['created', 'copiedAt', 'copies', 'fixDismissed'];
 
 
 export class Hitmark {
@@ -261,6 +261,11 @@ export class Hitmark {
     this.ehl = h('div', { class: 'ehl' });
     this.ering = h('div', { class: 'ering' });
     this.chip = h('div', { class: 'chip' }, h('span', { class: 'sel' }), h('span', { class: 'dim' }));
+    this.edges = ['above', 'below'].map((dir) => {
+      const button = h('button', { type: 'button', class: 'edge', 'data-dir': dir, hidden: '' });
+      button.addEventListener('click', () => this.scrollToPin(button));
+      return button;
+    });
     this.pins = h('div', { class: 'pins', role: 'list', 'aria-label': 'Annotation pins' });
     this.fileInput = h('input', { type: 'file', multiple: true, hidden: true, tabindex: '-1', accept: this.guest ? 'image/png,image/jpeg' : null });
 
@@ -382,7 +387,7 @@ export class Hitmark {
     this.root = h(
       'div',
       { class: 'root' },
-      this.catcher, this.hl, this.ehl, this.emarks, this.ering, this.marks, this.outlines, this.drawing, this.chip, this.pins,
+      this.catcher, this.hl, this.ehl, this.emarks, this.ering, this.marks, this.outlines, this.drawing, this.chip, this.pins, ...this.edges,
       this.pop, this.list, this.menu, this.omenu, this.toolbar, this.fixp, this.toast, this.confirmEl, this.tip, this.live, this.fileInput,
     );
     // Safe-area probe: env() insets are only readable through a computed style.
@@ -844,6 +849,10 @@ export class Hitmark {
     this.setXY(this.toolbar, x, y);
     const o = this.visOffset();
     this.tb = { x: x + o.x, y: y + o.y, w: o.w, h: o.h, corner: c };
+    // Reserve 96px around the centre for the chip and its focus ring.
+    const overlaps = x < innerWidth / 2 + 48 && x + w > innerWidth / 2 - 48;
+    this.edges[0].style.top = `${overlaps && c[0] === 't' ? y + th + 8 : sa.t + 8}px`;
+    this.edges[1].style.bottom = `${overlaps && c[0] === 'b' ? innerHeight - y + 8 : sa.b + 8}px`;
     if (this.panel === 'list') this.placeNear(this.list);
     if (this.panel === 'menu') this.placeNear(this.menu, this.send);
     if (this.panel === 'overflow') this.placeNear(this.omenu, this.btn.overflow);
@@ -1876,8 +1885,6 @@ export class Hitmark {
     ann._leaving = true;
     if (this.active?.ann === ann) this.closeActive(true, true);
     const i = this.batch.annotations.indexOf(ann);
-    const pin = this.pins.querySelector(`.pin[data-id="${ann.id}"]`);
-    const hadFocus = pin && this.shadow.activeElement === pin;
     ann.resolved = Date.now();
     delete ann.changed;
     this.persist();
@@ -1888,7 +1895,6 @@ export class Hitmark {
       if (!ann.resolved || !this.batch.annotations.includes(ann)) return;
       this.schedule();
       if (this.review?.current === ann.id) this.reviewNext();
-      if (hadFocus) this.frame(() => (this.pins.querySelector('.pin:not([data-hidden])') || this.btn.list).focus({ preventScroll: true }));
     };
     if (prefersReducedMotion()) done();
     else this.after(done, 190);
@@ -3705,11 +3711,28 @@ export class Hitmark {
     });
   }
 
+  scrollToPin(button) {
+    if (!button.nearest) return;
+    const { pin, ann } = button.nearest;
+    const g = this.geom(ann);
+    if (!g) return;
+    const behavior = prefersReducedMotion() ? 'instant' : 'smooth';
+    const el = ON_ELEMENT(ann) && this.elementsOf(ann)[0];
+    if (el) el.scrollIntoView({ block: 'center', behavior });
+    else scrollBy({ top: g.y + Math.min(g.h, innerHeight / 2) / 2 - innerHeight / 2, behavior });
+    this.edgeTarget = pin;
+    this.clearAfter(this.edgeTimer);
+    this.edgeTimer = this.after(() => (this.edgeTarget = null), 2500);
+    this.schedule();
+  }
+
   drawPins() {
     const anns = this.batch.annotations.slice();
     if (this.active?.ann.draft) anns.push(this.active.ann);
-    // Numbers stay stable within a round: resolved and detached notes keep their slot, just no pin.
-    const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => (!a.resolved || a._leaving) && !a.detached && !this.settling && this.isHere(a)));
+    // Keep numbers stable even when a detached note has no pin.
+    const counts = [0, 0];
+    const nearest = [null, null];
+    const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => !a.detached && !this.settling && this.isHere(a)));
     for (const pin of [...this.pins.children]) {
       if (want.has(pin.dataset.id)) continue;
       if (this.tipHandle === pin) this.hideTip();
@@ -3720,7 +3743,7 @@ export class Hitmark {
     for (const [id, [ann, i]] of want) {
       let pin = this.pins.querySelector(`.pin[data-id="${id}"]`);
       if (!pin) {
-        pin = h('button', { class: 'pin', type: 'button', role: 'listitem', 'data-id': id, 'data-kind': ann.kind }, h('span'), h('span', { class: 'pc', 'aria-hidden': 'true' }, icon('check')), h('i', { class: 'cd', 'aria-hidden': 'true' }));
+        pin = h('button', { class: 'pin', type: 'button', role: 'listitem', 'data-id': id, 'data-kind': ann.kind }, h('span'), h('i', { class: 'pin-badge', 'aria-hidden': 'true' }), h('i', { class: 'cd', 'aria-hidden': 'true' }));
         pin.addEventListener('keydown', (e) => {
           if (e.code !== 'KeyR' || this.moving || e.metaKey || e.ctrlKey || e.altKey) return;
           e.preventDefault();
@@ -3767,23 +3790,51 @@ export class Hitmark {
         pin.addEventListener('blur', () => ((this.focusPin = null), this.schedule()));
         pin.addEventListener('pointerleave', () => ((this.hoverPin = null), this.schedule()));
       }
-      pin.firstChild.textContent = String(i + 1);
-      const copied = !!ann.copiedAt && !isNewSinceCopy(this.batch, ann);
+      const resolved = !!ann.resolved;
+      const copied = !resolved && !!ann.copiedAt && !isNewSinceCopy(this.batch, ann);
+      // Carry preserves the note's creation time and clears copiedAt until the next handoff.
+      const needsWork = !resolved && !copied && this.batch.round > 1 && ann.created < this.batch.created;
+      const state = resolved ? 'Resolved' : copied ? 'Copied' : needsWork ? 'Needs work' : '';
+      pin.firstChild.textContent = resolved ? '✓' : String(i + 1);
       pin.toggleAttribute('data-movable', !!this.movable(ann));
+      pin.toggleAttribute('data-resolved', resolved);
+      pin.toggleAttribute('data-needs-work', needsWork);
       pin.toggleAttribute('data-copied', copied);
       pin.toggleAttribute('data-changed', !!ann.changed);
-      pin.toggleAttribute('data-new', isNewSinceCopy(this.batch, ann));
-      pin.toggleAttribute('data-leaving', !!ann._leaving);
-      pin.title = ann.changed ? 'Changed, check it' : copied ? 'Copied' : '';
-      pin.setAttribute('aria-label', `Note ${i + 1}${copied ? ' (copied)' : ''}${ann.changed ? ' (changed, check it)' : ''}${ann.note ? ': ' + ann.note.slice(0, 60) : ''}. Press R to resolve.`);
+      pin.toggleAttribute('data-new', !resolved && isNewSinceCopy(this.batch, ann));
+      pin.title = ann.changed ? 'Changed, check it' : state;
+      pin.setAttribute('aria-label', `Note ${i + 1}${state ? ' (' + state.toLowerCase() + ')' : ''}${ann.changed ? ' (changed, check it)' : ''}${ann.note ? ': ' + ann.note.slice(0, 60) : ''}.${resolved ? '' : ' Press R to resolve.'}`);
       pin.toggleAttribute('data-active', this.active?.ann === ann);
       const g = this.geom(ann);
+      if (g && !ann.draft && !resolved && (g.y + g.h < 0 || g.y >= innerHeight)) {
+        const dir = g.y < 0 ? 0 : 1;
+        const distance = dir ? g.y - innerHeight : -g.y - g.h;
+        counts[dir]++;
+        if (!nearest[dir] || distance < nearest[dir].distance) nearest[dir] = { pin, ann, distance };
+      }
       const visible = this.moving?.pin === pin || (g && g.y + g.h > -24 && g.y < innerHeight + 24 && g.x + g.w > -24 && g.x < innerWidth + 24);
       pin.toggleAttribute('data-hidden', !visible || !!this.ui.collapsed);
       if (!visible && this.pinMotion?.pin === pin) this.pinMotion.stop();
       if (visible && g && !this.ui.collapsed) todo.push([pin, ann, g]);
     }
+    this.edges.forEach((button, dir) => {
+      const n = counts[dir];
+      button.nearest = nearest[dir];
+      if (button.count === n) return;
+      button.count = n;
+      button.hidden = !n;
+      button.textContent = `${dir ? '↓' : '↑'} ${n}`;
+      button.setAttribute('aria-label', `${plural(n, 'note')} ${button.dataset.dir}, scroll to the nearest`);
+    });
     this.placePins(todo);
+    // Let the layout loop reveal and position the destination before moving focus.
+    const target = this.edgeTarget;
+    if (target && !this.ui.hidden && !this.ui.marksHidden && !this.peek && todo.some(([pin, , g]) => pin === target && g.y < innerHeight && g.y + g.h >= 0)) {
+      this.edgeTarget = null;
+      target.focus({ preventScroll: true });
+      target.setAttribute('data-highlight', '');
+      this.after(() => target.removeAttribute('data-highlight'), 1200);
+    }
   }
 
   // Bodies go next to their anchor (tip dot / box corner), never over the text or controls it marks,

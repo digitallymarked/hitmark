@@ -103,3 +103,36 @@ test('the tone-filter fallback is in the stylesheet: near-opaque surfaces when b
   // This Chromium supports the tone filter, so the fallback is inactive and the glass alphas apply.
   expect(await page.evaluate(() => CSS.supports('backdrop-filter', 'brightness(0.4)'))).toBe(true);
 });
+
+for (const bg of ['#fff', '#111']) {
+  test(`pin fills and copied ring contrast against white and the ${bg} page`, async ({ page }) => {
+    await page.route('**/contrast/', (r) => r.fulfill({ contentType: 'text/html', body: page0(bg) }));
+    await page.goto('/contrast/');
+    await ready(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => {
+      const i = window.__hitmark.instance;
+      i.batch.round = 2;
+      for (const [j, state] of [{}, { copiedAt: 1 }, { created: 1 }, { resolved: 1 }].entries()) {
+        i.batch.annotations.push({ ...i.draft('point', { x: 100 + j * 100, y: 200 }), draft: false, ...state });
+      }
+      i.schedule();
+    });
+    const pins = ui(page, '.pin');
+    await expect(pins).toHaveCount(4);
+    const colors = await pins.evaluateAll((els) => els.map((el) => {
+      const s = getComputedStyle(el);
+      return { fg: s.color, fill: s.backgroundColor, shadow: s.boxShadow };
+    }));
+    const white = [255, 255, 255];
+    const pageColor = rgb(await page.locator('body').evaluate((el) => getComputedStyle(el).backgroundColor));
+    for (const [j, { fg, fill, shadow }] of colors.entries()) {
+      const ink = rgb(j === 1 ? fg : fill);
+      if (j === 1) expect(shadow).toContain(`${fg} 0px 0px 0px 2px inset`);
+      expect(shadow).toContain('rgb(255, 255, 255) 0px 0px 0px 2px');
+      expect(ratio(rgb(fg), rgb(fill))).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(ink, white)).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(ink, pageColor)).toBeGreaterThanOrEqual(3);
+    }
+  });
+}

@@ -100,7 +100,7 @@ test('resolve, Resolve-style batch, delete, complete round and undo/redo: pins a
     return frames;
   };
 
-  await test.step('Resolve from the popover (the recorded bug): the pin fades in place', async () => {
+  await test.step('Resolve from the popover (the recorded bug): the pin changes in place', async () => {
     const base = await before();
     log('before resolve:', JSON.stringify(base[`pin:${a2.id}`]));
     await ui(page, '.pin').filter({ hasText: /^2$/ }).click();
@@ -108,7 +108,7 @@ test('resolve, Resolve-style batch, delete, complete round and undo/redo: pins a
     await ui(page, '.pop .pop-foot .btn').filter({ hasText: 'Resolve' }).click();
     await check('resolve', [`pin:${a2.id}`, `mark:${a2.id}`], base);
     await expect.poll(async () => (await anns(page))[1].resolved > 0).toBe(true);
-    await expect(ui(page, `.pin[data-id="${a2.id}"]`)).toHaveCount(0);
+    await expect(ui(page, `.pin[data-id="${a2.id}"]`)).toHaveText('✓');
   });
 
   await test.step('undo brings it back exactly in place; redo resolves it in place again', async () => {
@@ -123,7 +123,7 @@ test('resolve, Resolve-style batch, delete, complete round and undo/redo: pins a
     const d = drift(frames, `pin:${a2.id}`, final);
     log(`undo re-entry pin:${a2.id}: ${d.n} frames, max drift ${d.max.toFixed(2)}px`);
     expect(d.max).toBeLessThanOrEqual(1);
-    expect(prev[`pin:${a2.id}`]).toBeUndefined();
+    expect(prev[`pin:${a2.id}`].o).toBe(1);
     const base = await before();
     await page.evaluate(() => window.__hitmark.instance.redo());
     await check('redo', [`pin:${a2.id}`], base);

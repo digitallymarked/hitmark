@@ -244,11 +244,8 @@
     /* css */
     `
   --hm-annotation: #e5484d;
-  --hm-annotation-hover: #c62a2f;
   --hm-annotation-soft: rgba(229, 72, 77, 0.1);
   --hm-annotation-faint: rgba(229, 72, 77, 0.05);
-  --hm-annotation-copied-bg: #f9dedf; /* quiet copied pin */
-  --hm-annotation-copied-fg: #b42318; /* 5.18:1 on the copied bg */
   --hm-changed-page: #d97706;
   --hl-content: rgba(229, 72, 77, 0.14);
   --hl-line: rgba(229, 72, 77, 0.9);
@@ -265,11 +262,8 @@
     /* css */
     `
   --hm-annotation: #ff6166;
-  --hm-annotation-hover: #e5484d;
   --hm-annotation-soft: rgba(255, 97, 102, 0.14);
   --hm-annotation-faint: rgba(255, 97, 102, 0.06);
-  --hm-annotation-copied-bg: #3b1b1c;
-  --hm-annotation-copied-fg: #ff8589; /* 6.6:1 */
   --hm-changed-page: #f5a524;
   --hl-content: rgba(255, 97, 102, 0.16);
   --hl-line: rgba(255, 97, 102, 0.9);
@@ -313,6 +307,8 @@
      (white on #d93036 = 4.74:1; #e5484d would be 3.91:1 and fail AA). */
   --hm-annotation-fill: #d93036;
   --hm-annotation-fg: #ffffff;
+  --hm-annotation-work: #bf4307;
+  --hm-annotation-resolved: #138047;
 ${CHROME_LIGHT}
 ${PAGE_LIGHT}
 }
@@ -583,14 +579,15 @@ kbd {
 
 /* ---------- Pins ---------- */
 .pin {
-  position: fixed; left: 0; top: 0; min-width: 18px; height: 18px; padding: 0 5px;
+  position: fixed; left: 0; top: 0; min-width: 18px; height: 18px; padding: 0 2px;
   display: grid; place-items: center; pointer-events: auto;
-  background: var(--hm-annotation-fill); color: var(--hm-annotation-fg);
+  --ink: var(--hm-annotation-fill);
+  --drop: 0 3px 8px rgba(0,0,0,0.28);
+  --halo: 0 0 0 2px #fff, 0 0 0 3px rgba(10,10,10,0.85);
+  background: var(--ink); color: var(--hm-annotation-fg);
   font: 600 10px/1 var(--font); font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 0 1.5px var(--page-halo), 0 2px 6px rgba(0, 0, 0, 0.22);
-  /* Position with the individual translate property, never transform: the exit animates scale, and
-     scale composes inside translate (about the pin's own centre). With transform: translate(), scale
-     applied about the layout box at the viewport's top-left, so a leaving pin flew toward 0.6\xD7(x, y). */
+  box-shadow: var(--halo), var(--drop);
+  /* Individual translate keeps scale local to the pin. */
   translate: var(--x) var(--y);
   border-radius: 999px;
   transition: box-shadow 120ms ease, background-color 120ms ease;
@@ -606,48 +603,58 @@ kbd {
 .pin[data-q="dl"] { border-radius: 999px 3px 999px 999px; }
 .pin[data-kind="point"]::after {
   content: ""; position: absolute; left: calc(var(--tx, -8px) - 3px); top: calc(var(--ty, 26px) - 3px); width: 6px; height: 6px; border-radius: 999px;
-  background: var(--hm-annotation-fill); box-shadow: 0 0 0 1.5px var(--page-halo); pointer-events: none;
+  background: var(--ink); box-shadow: 0 0 0 1.5px #fff, 0 0 0 2px #222; pointer-events: none;
 }
 .pin[data-lead]::before {
   content: ""; position: absolute; left: var(--lx); top: calc(var(--ly) - 0.5px); width: var(--ll); height: 1px;
-  background: var(--hm-annotation-fill); opacity: 0.8; transform-origin: 0 50%; rotate: var(--la); pointer-events: none;
+  background: var(--ink); box-shadow: 0 0 0 0.5px #fff; transform-origin: 0 50%; rotate: var(--la); pointer-events: none;
 }
-/* Hover: see through the body to what is underneath; the number stays legible. */
 @media (hover: hover) and (pointer: fine) {
-  .pin:hover:not([data-dragging], [data-settling]):not([data-active]):not([data-leaving]) { background: color-mix(in srgb, var(--hm-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); scale: 1.06; box-shadow: 0 0 0 1.5px var(--page-halo), 0 4px 10px rgba(0, 0, 0, 0.26); }
+  .pin:hover:not([data-resolved], [data-dragging], [data-settling], [data-active]) { scale: 1.06; }
 }
 .pin > span { animation: pin-in 250ms var(--spring); display: block; }
-.pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 2px var(--page-halo), 0 0 0 4px var(--page-ring), 0 2px 6px rgba(0,0,0,0.22); }
+.pin:is([data-active], [data-highlight], :focus-visible), .edge:focus-visible { outline: 3px solid var(--page-ring); outline-offset: 6px; }
 .grip { position: fixed; left: -12px; top: -12px; width: 24px; height: 24px; display: none; pointer-events: none; }
-.root:not([data-leaving], [data-peek], [data-marks-hidden], [data-collapsed]) .pin[data-movable]:not([data-hidden], [data-leaving]) + .grip {
+.root:not([data-leaving], [data-peek], [data-marks-hidden], [data-collapsed]) .pin[data-movable]:not([data-hidden]) + .grip {
   display: block; pointer-events: auto; touch-action: none; cursor: grab;
 }
 .pin:not([data-dragging]) + .grip:hover::after {
   content: ""; position: absolute; inset: 5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--hm-annotation); background: var(--hm-annotation-soft);
 }
-.pin[data-movable]:not([data-kind="point"], [data-leaving]) { touch-action: none; cursor: grab; }
+.pin[data-movable]:not([data-kind="point"]) { touch-action: none; cursor: grab; }
 .root[data-dragging], .root[data-dragging] * { cursor: grabbing !important; }
 .root .pin:is([data-dragging], [data-settling]) { scale: none; transition: none; z-index: 1; }
 .root .pin[data-dragging] { pointer-events: none; }
 .pin:is([data-dragging], [data-settling])::before, .pin:is([data-dragging], [data-settling])::after { display: none; }
-.root .pins .pin[data-dragging] { opacity: 1; box-shadow: 0 0 0 1.5px var(--page-halo), 0 10px 22px rgba(0,0,0,0.32); }
+.root .pins .pin[data-dragging] { opacity: 1; --drop: 0 10px 22px rgba(0,0,0,0.32); }
 .drag-dot, .drag-line { position: fixed; pointer-events: none; background: var(--hm-annotation-fill); }
 .drag-line { left: 0; top: -0.5px; width: 1px; height: 1px; transform-origin: 0 50%; }
 .drag-dot { left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--page-halo); z-index: 2; }
 .pin[data-hidden] { display: none; }
-.pin { gap: 2px; grid-auto-flow: column; }
-.pin .pc { display: none; width: 9px; height: 9px; }
-.pin .pc svg { width: 9px; height: 9px; display: block; stroke-width: 3; }
-/* Copied in this round: quiet, dimmed red with a check. */
-.pin[data-copied] { background: var(--hm-annotation-copied-bg); color: var(--hm-annotation-copied-fg); box-shadow: 0 0 0 1.5px var(--page-halo), inset 0 0 0 1px var(--hm-annotation), 0 1px 3px rgba(0, 0, 0, 0.12); }
-.pin[data-copied] .pc { display: block; }
-.pin[data-copied][data-kind="point"]::after { background: var(--hm-annotation); opacity: 0.7; }
-/* Target changed since it was noted/copied: small amber dot on the pin's top-right. */
-.pin .cd { display: none; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--hm-changed-page); box-shadow: 0 0 0 1.5px var(--page-halo); }
+.pin[data-copied] { background: #fff; color: var(--ink); box-shadow: var(--halo), inset 0 0 0 2px var(--ink), var(--drop); }
+.pin[data-resolved] { --ink: var(--hm-annotation-resolved); border-radius: 50%; scale: 0.85; font-weight: 800; }
+.pin[data-resolved] > span { animation: none; font-size: 13px; position: absolute; }
+.pin[data-needs-work] { --ink: var(--hm-annotation-work); }
+.pin-badge { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.pin[data-needs-work] .pin-badge { outline: 2px dashed var(--ink); outline-offset: 3px; }
+.pin-badge::after {
+  position: absolute; right: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--ink); color: #fff; box-shadow: 0 0 0 1px #fff; font: bold 11px/12px var(--font);
+}
+.pin[data-copied] .pin-badge::after { content: "\u2197"; }
+.pin[data-needs-work] .pin-badge::after { content: "!"; }
+.pin .cd { display: none; position: absolute; top: -3px; left: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--hm-changed-page); box-shadow: 0 0 0 1.5px #fff; }
 .pin[data-changed] .cd { display: block; }
+.pin[data-q="dl"] .pin-badge::after, .pin[data-q="dr"] .cd { top: auto; bottom: -6px; }
+.edge {
+  position: fixed; left: 50%; translate: -50% 0; min-width: 44px; height: 28px; padding: 0 12px; border-radius: 99px;
+  pointer-events: auto; background: var(--chip-bg); color: var(--chip-fg); font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+}
+@media (pointer: coarse) { .edge { height: 44px; } }
+.root:is([data-marks-hidden], [data-peek], [data-collapsed], [data-leaving]) .edge { display: none; }
 /* Resolve / complete-round exits. */
 .pin, .outline[data-mark] { transition: box-shadow 120ms ease, background-color 120ms ease, opacity 180ms ease, scale 180ms var(--ease-out); }
-.pin[data-leaving], .outline[data-mark][data-leaving], .root[data-leaving] .pin, .root[data-leaving] .outline[data-mark] { opacity: 0; scale: 0.6; pointer-events: none; }
+.outline[data-mark][data-leaving], .root[data-leaving] .pin:not([data-resolved]), .root[data-leaving] .outline[data-mark] { opacity: 0; scale: 0.6; pointer-events: none; }
 .outline[data-mark][data-leaving], .root[data-leaving] .outline[data-mark] { scale: 1; }
 @keyframes pin-in { from { opacity: 0; scale: 0.6; } to { opacity: 1; scale: 1; } }
 
@@ -2684,7 +2691,7 @@ kbd {
   var UNDO_CAP = 50;
   var cloneAnn = (a) => JSON.parse(JSON.stringify(a, (k, v) => k.startsWith("_") || k === "draft" ? void 0 : v));
   var attIds = (a) => (a?.attachments || []).map((x) => x.id);
-  var ROUND_META = ["copiedAt", "copies", "fixDismissed"];
+  var ROUND_META = ["created", "copiedAt", "copies", "fixDismissed"];
   var Hitmark = class {
     constructor({ companion, projectKey, targets, guest } = {}) {
       this.companionUrl = companion;
@@ -2871,6 +2878,11 @@ kbd {
       this.ehl = h("div", { class: "ehl" });
       this.ering = h("div", { class: "ering" });
       this.chip = h("div", { class: "chip" }, h("span", { class: "sel" }), h("span", { class: "dim" }));
+      this.edges = ["above", "below"].map((dir) => {
+        const button = h("button", { type: "button", class: "edge", "data-dir": dir, hidden: "" });
+        button.addEventListener("click", () => this.scrollToPin(button));
+        return button;
+      });
       this.pins = h("div", { class: "pins", role: "list", "aria-label": "Annotation pins" });
       this.fileInput = h("input", { type: "file", multiple: true, hidden: true, tabindex: "-1", accept: this.guest ? "image/png,image/jpeg" : null });
       this.popNum = h("span", { class: "num" });
@@ -2988,6 +3000,7 @@ kbd {
         this.drawing,
         this.chip,
         this.pins,
+        ...this.edges,
         this.pop,
         this.list,
         this.menu,
@@ -3413,6 +3426,9 @@ kbd {
       this.setXY(this.toolbar, x, y);
       const o = this.visOffset();
       this.tb = { x: x + o.x, y: y + o.y, w: o.w, h: o.h, corner: c };
+      const overlaps = x < innerWidth / 2 + 48 && x + w > innerWidth / 2 - 48;
+      this.edges[0].style.top = `${overlaps && c[0] === "t" ? y + th + 8 : sa.t + 8}px`;
+      this.edges[1].style.bottom = `${overlaps && c[0] === "b" ? innerHeight - y + 8 : sa.b + 8}px`;
       if (this.panel === "list") this.placeNear(this.list);
       if (this.panel === "menu") this.placeNear(this.menu, this.send);
       if (this.panel === "overflow") this.placeNear(this.omenu, this.btn.overflow);
@@ -4380,8 +4396,6 @@ kbd {
       ann._leaving = true;
       if (this.active?.ann === ann) this.closeActive(true, true);
       const i = this.batch.annotations.indexOf(ann);
-      const pin = this.pins.querySelector(`.pin[data-id="${ann.id}"]`);
-      const hadFocus = pin && this.shadow.activeElement === pin;
       ann.resolved = Date.now();
       delete ann.changed;
       this.persist();
@@ -4392,7 +4406,6 @@ kbd {
         if (!ann.resolved || !this.batch.annotations.includes(ann)) return;
         this.schedule();
         if (this.review?.current === ann.id) this.reviewNext();
-        if (hadFocus) this.frame(() => (this.pins.querySelector(".pin:not([data-hidden])") || this.btn.list).focus({ preventScroll: true }));
       };
       if (prefersReducedMotion()) done();
       else this.after(done, 190);
@@ -6086,10 +6099,26 @@ kbd {
         place(o, { x: r.left, y: r.top, w: r.width, h: r.height });
       });
     }
+    scrollToPin(button) {
+      if (!button.nearest) return;
+      const { pin, ann } = button.nearest;
+      const g = this.geom(ann);
+      if (!g) return;
+      const behavior = prefersReducedMotion() ? "instant" : "smooth";
+      const el = ON_ELEMENT(ann) && this.elementsOf(ann)[0];
+      if (el) el.scrollIntoView({ block: "center", behavior });
+      else scrollBy({ top: g.y + Math.min(g.h, innerHeight / 2) / 2 - innerHeight / 2, behavior });
+      this.edgeTarget = pin;
+      this.clearAfter(this.edgeTimer);
+      this.edgeTimer = this.after(() => this.edgeTarget = null, 2500);
+      this.schedule();
+    }
     drawPins() {
       const anns = this.batch.annotations.slice();
       if (this.active?.ann.draft) anns.push(this.active.ann);
-      const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => (!a.resolved || a._leaving) && !a.detached && !this.settling && this.isHere(a)));
+      const counts = [0, 0];
+      const nearest = [null, null];
+      const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => !a.detached && !this.settling && this.isHere(a)));
       for (const pin of [...this.pins.children]) {
         if (want.has(pin.dataset.id)) continue;
         if (this.tipHandle === pin) this.hideTip();
@@ -6100,7 +6129,7 @@ kbd {
       for (const [id, [ann, i]] of want) {
         let pin = this.pins.querySelector(`.pin[data-id="${id}"]`);
         if (!pin) {
-          pin = h("button", { class: "pin", type: "button", role: "listitem", "data-id": id, "data-kind": ann.kind }, h("span"), h("span", { class: "pc", "aria-hidden": "true" }, icon("check")), h("i", { class: "cd", "aria-hidden": "true" }));
+          pin = h("button", { class: "pin", type: "button", role: "listitem", "data-id": id, "data-kind": ann.kind }, h("span"), h("i", { class: "pin-badge", "aria-hidden": "true" }), h("i", { class: "cd", "aria-hidden": "true" }));
           pin.addEventListener("keydown", (e) => {
             if (e.code !== "KeyR" || this.moving || e.metaKey || e.ctrlKey || e.altKey) return;
             e.preventDefault();
@@ -6147,23 +6176,49 @@ kbd {
           pin.addEventListener("blur", () => (this.focusPin = null, this.schedule()));
           pin.addEventListener("pointerleave", () => (this.hoverPin = null, this.schedule()));
         }
-        pin.firstChild.textContent = String(i + 1);
-        const copied = !!ann.copiedAt && !isNewSinceCopy(this.batch, ann);
+        const resolved = !!ann.resolved;
+        const copied = !resolved && !!ann.copiedAt && !isNewSinceCopy(this.batch, ann);
+        const needsWork = !resolved && !copied && this.batch.round > 1 && ann.created < this.batch.created;
+        const state = resolved ? "Resolved" : copied ? "Copied" : needsWork ? "Needs work" : "";
+        pin.firstChild.textContent = resolved ? "\u2713" : String(i + 1);
         pin.toggleAttribute("data-movable", !!this.movable(ann));
+        pin.toggleAttribute("data-resolved", resolved);
+        pin.toggleAttribute("data-needs-work", needsWork);
         pin.toggleAttribute("data-copied", copied);
         pin.toggleAttribute("data-changed", !!ann.changed);
-        pin.toggleAttribute("data-new", isNewSinceCopy(this.batch, ann));
-        pin.toggleAttribute("data-leaving", !!ann._leaving);
-        pin.title = ann.changed ? "Changed, check it" : copied ? "Copied" : "";
-        pin.setAttribute("aria-label", `Note ${i + 1}${copied ? " (copied)" : ""}${ann.changed ? " (changed, check it)" : ""}${ann.note ? ": " + ann.note.slice(0, 60) : ""}. Press R to resolve.`);
+        pin.toggleAttribute("data-new", !resolved && isNewSinceCopy(this.batch, ann));
+        pin.title = ann.changed ? "Changed, check it" : state;
+        pin.setAttribute("aria-label", `Note ${i + 1}${state ? " (" + state.toLowerCase() + ")" : ""}${ann.changed ? " (changed, check it)" : ""}${ann.note ? ": " + ann.note.slice(0, 60) : ""}.${resolved ? "" : " Press R to resolve."}`);
         pin.toggleAttribute("data-active", this.active?.ann === ann);
         const g = this.geom(ann);
+        if (g && !ann.draft && !resolved && (g.y + g.h < 0 || g.y >= innerHeight)) {
+          const dir = g.y < 0 ? 0 : 1;
+          const distance = dir ? g.y - innerHeight : -g.y - g.h;
+          counts[dir]++;
+          if (!nearest[dir] || distance < nearest[dir].distance) nearest[dir] = { pin, ann, distance };
+        }
         const visible = this.moving?.pin === pin || g && g.y + g.h > -24 && g.y < innerHeight + 24 && g.x + g.w > -24 && g.x < innerWidth + 24;
         pin.toggleAttribute("data-hidden", !visible || !!this.ui.collapsed);
         if (!visible && this.pinMotion?.pin === pin) this.pinMotion.stop();
         if (visible && g && !this.ui.collapsed) todo.push([pin, ann, g]);
       }
+      this.edges.forEach((button, dir) => {
+        const n = counts[dir];
+        button.nearest = nearest[dir];
+        if (button.count === n) return;
+        button.count = n;
+        button.hidden = !n;
+        button.textContent = `${dir ? "\u2193" : "\u2191"} ${n}`;
+        button.setAttribute("aria-label", `${plural(n, "note")} ${button.dataset.dir}, scroll to the nearest`);
+      });
       this.placePins(todo);
+      const target = this.edgeTarget;
+      if (target && !this.ui.hidden && !this.ui.marksHidden && !this.peek && todo.some(([pin, , g]) => pin === target && g.y < innerHeight && g.y + g.h >= 0)) {
+        this.edgeTarget = null;
+        target.focus({ preventScroll: true });
+        target.setAttribute("data-highlight", "");
+        this.after(() => target.removeAttribute("data-highlight"), 1200);
+      }
     }
     // Bodies go next to their anchor (tip dot / box corner), never over the text or controls it marks,
     // and never on another pin. Writes only --x/--y (translate) and the tip offset: no transitions.

@@ -188,7 +188,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     const imgs = (clip['text/html'].match(/<img src="data:image\/(png|jpeg);base64,/g) || []).length;
     log(`html flavour: ${clip['text/html'].length} chars, ${imgs} inline images`);
     expect(imgs).toBe(3);
-    // Copy never clears: all four pins stay, now in the quiet copied style.
+    // Copy never clears: all four pins stay, now in the copied style.
     expect(await page.evaluate(() => window.__hitmark.history().length)).toBe(0);
     expect(await page.evaluate(() => window.__hitmark.batch().annotations.length)).toBe(4);
     await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(4);
@@ -535,12 +535,12 @@ test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, reso
     await ui(page, '.pin').filter({ hasText: /^3/ }).click();
     await ui(page, '.pop .btn').filter({ hasText: 'Resolve' }).click();
     await toastText(page, 'Resolved note 3');
-    await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(2);
+    await expect(ui(page, '.pin[data-resolved]:not([data-hidden])')).toHaveText('✓');
     await ui(page, '.toast .btn').filter({ hasText: 'Undo' }).click();
-    await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(3);
+    await expect(ui(page, '.pin[data-resolved]')).toHaveCount(0);
     await ui(page, '.pin').filter({ hasText: /^4/ }).focus();
     await page.keyboard.press('r');
-    await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(2);
+    await expect(ui(page, '.pin[data-resolved]:not([data-hidden])')).toHaveText('✓');
     await page.keyboard.press('l');
     await expect(ui(page, '.sec[data-sec=resolved]')).toContainText('Resolved (1)');
     await page.keyboard.press('Escape');

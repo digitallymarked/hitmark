@@ -93,7 +93,7 @@ for (const scheme of ['light', 'dark']) {
     await shot('collapsed', { clip: { x: 1280 - 120, y: 800 - 100, width: 120, height: 100 } });
     await page.keyboard.press('Alt+KeyD');
 
-    // Round states. Copied: pins stay, quiet red with a check.
+    // Round states. Copied: pins stay, white with a red ring and arrow.
     await page.evaluate(() => window.__hitmark.copy('chat'));
     await expect(ui(page, '.pin[data-copied]')).toHaveCount(3);
     await page.mouse.move(640, 760);
