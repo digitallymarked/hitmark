@@ -213,18 +213,17 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     expect(json.annotations.every((a) => !('autoCapture' in a))).toBe(true);
   });
 
-  await test.step('the Copy image target is gone from the menu', async () => {
+  await test.step('only chat and zip are in the menu, all four targets remain in the SDK', async () => {
     await ui(page, '.send .more').click();
-    await expect(ui(page, '.mi[data-target]')).toHaveCount(4);
+    await expect(ui(page, '.menu .mi .t')).toHaveText(['Copy for chat', 'Export .zip']);
+    expect(await page.evaluate(() => window.__hitmark.targets().map((t) => t.id))).toEqual(['chat', 'paths', 'files', 'zip']);
     await expect(ui(page, '.mi[data-target=image]')).toHaveCount(0);
     await expect(ui(page, '.menu')).not.toContainText(/capture|screenshot/i);
     await page.keyboard.press('Escape');
   });
 
   await test.step('target 2: Copy with file paths (companion saves to the inbox)', async () => {
-    await ui(page, '.send .more').click();
-    await expect(ui(page, '.mi[data-target=paths]')).toBeEnabled();
-    await ui(page, '.mi[data-target=paths]').click();
+    await page.evaluate(() => window.__hitmark.copy('paths'));
     log('toast:', await toastText(page, 'copied paths'));
     const clip = await clipboard(page);
     const text = clip['text/plain'];
@@ -248,8 +247,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
       before = execFileSync('pbpaste', { encoding: 'utf8' });
     } catch {}
     try {
-      await ui(page, '.send .more').click();
-      await ui(page, '.mi[data-target=files]').click();
+      await page.evaluate(() => window.__hitmark.copy('files'));
       log('toast:', await toastText(page, 'to the pasteboard'));
       const result = await page.evaluate(() => window.__hitmark.lastResult);
       expect(result.target).toBe('files');
@@ -308,15 +306,7 @@ test('companion offline shows a clear error and Copy for chat still works', asyn
   await writeNote(page, 'Heading is fine, just checking offline handling.');
   await save(page);
   await page.keyboard.press('Escape');
-  await ui(page, '.send .more').click();
-  await expect(ui(page, '.mi[data-target=paths]')).toBeDisabled();
-  await expect(ui(page, '.mi[data-target=paths] .d')).toHaveText('Companion offline · npm run serve');
-  await page.keyboard.press('Escape');
-  await page.evaluate(() => {
-    window.__hitmark.instance.ui.target = 'paths';
-    window.__hitmark.instance.renderGo();
-  });
-  await ui(page, '.send .go').click();
+  await page.evaluate(() => window.__hitmark.copy('paths'));
   const msg = await toastText(page, 'Companion not running');
   log('offline toast:', msg);
   expect(msg).toContain('Companion not running at http://127.0.0.1:9');

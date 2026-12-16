@@ -232,10 +232,10 @@ async function migrateRoutes(origin = location.origin) {
 }
 
 function loadUI(ns) {
-  const base = { corner: 'br', collapsed: false, target: 'chat', theme: 'auto', hidden: false, marksHidden: false, routeOnly: false };
+  const base = { corner: 'br', collapsed: false, target: 'chat', theme: 'auto', hidden: false, marksHidden: false };
   try {
     const json = ns === NS ? legacyGet(localStorage, 'ui') : localStorage.getItem(`${ns}:ui`);
-    const { capturePins, ...saved } = JSON.parse(json || '{}');
+    const { capturePins, routeOnly, ...saved } = JSON.parse(json || '{}');
     return { ...base, ...saved };
   } catch {
     return base;

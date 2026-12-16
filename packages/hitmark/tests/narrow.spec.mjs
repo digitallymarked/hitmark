@@ -139,7 +139,7 @@ test('More menu (375): holds list, annotation visibility, copy targets and theme
     inside(r, 375, 720);
   };
   await openMore();
-  await expect(ui(page, '.omenu [data-more]')).toHaveText([/Notes & history/, /Hide annotations/, /Copy with/]);
+  await expect(ui(page, '.omenu [data-more]')).toHaveText([/Notes & history/, /Hide annotations/, /Copy or export/]);
   await expect(ui(page, '.omenu .theme-row')).toBeVisible();
   await expect(ui(page, '.omenu [data-more=list]')).toBeFocused();
 
@@ -174,7 +174,7 @@ test('More menu (375): holds list, annotation visibility, copy targets and theme
   await page.keyboard.press('Escape');
   await expect(ui(page, '.tb-more')).toBeFocused(); // the list trigger is hidden: focus goes back to More
 
-  // Copy with… opens the copy-target menu (Export .zip lives there), inside the viewport.
+  // Copy or export opens the copy-target menu (Export .zip lives there), inside the viewport.
   await openMore();
   await ui(page, '.omenu [data-more=targets]').click();
   await expect(ui(page, '.menu')).toHaveAttribute('data-open', '');

@@ -173,7 +173,7 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
   if (grouped) {
     const count = (r) => batch.annotations.filter((a) => a.route === r).length;
     head.push(['Routes covered: ', ...routes.flatMap((r, i) => [i ? ' · ' : '', { code: r }, ` (${count(r)} note${count(r) === 1 ? '' : 's'})`])]);
-  } else if (batch.routeOnly && routes[0]) head.push(['Only the notes on ', { code: routes[0] }, ' (This route only); other routes were left out']);
+  }
   if (batch.round) head.push([`Round: ${batch.round}${batch.scope === 'new' ? ' · only notes added since the last copy (earlier notes were sent before)' : ''}`]);
   head.push([`Annotations: ${batch.annotations.length} · Attachments: ${nAtt}`]);
   B.push({ ul: head });

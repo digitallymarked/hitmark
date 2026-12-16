@@ -1441,7 +1441,7 @@ kbd {
     if (grouped) {
       const count = (r) => batch.annotations.filter((a) => a.route === r).length;
       head.push(["Routes covered: ", ...routes.flatMap((r, i) => [i ? " \xB7 " : "", { code: r }, ` (${count(r)} note${count(r) === 1 ? "" : "s"})`])]);
-    } else if (batch.routeOnly && routes[0]) head.push(["Only the notes on ", { code: routes[0] }, " (This route only); other routes were left out"]);
+    }
     if (batch.round) head.push([`Round: ${batch.round}${batch.scope === "new" ? " \xB7 only notes added since the last copy (earlier notes were sent before)" : ""}`]);
     head.push([`Annotations: ${batch.annotations.length} \xB7 Attachments: ${nAtt}`]);
     B.push({ ul: head });
@@ -1862,10 +1862,10 @@ kbd {
     return true;
   }
   function loadUI(ns) {
-    const base = { corner: "br", collapsed: false, target: "chat", theme: "auto", hidden: false, marksHidden: false, routeOnly: false };
+    const base = { corner: "br", collapsed: false, target: "chat", theme: "auto", hidden: false, marksHidden: false };
     try {
       const json = ns === NS ? legacyGet(localStorage, "ui") : localStorage.getItem(`${ns}:ui`);
-      const { capturePins, ...saved } = JSON.parse(json || "{}");
+      const { capturePins, routeOnly, ...saved } = JSON.parse(json || "{}");
       return { ...base, ...saved };
     } catch {
       return base;
@@ -2503,6 +2503,8 @@ kbd {
   }
 
   // src/app.js
+  var modEnter = isMac ? "\u2318\u21A9" : "Ctrl+Enter";
+  var inMenu = (t) => t.id !== "paths" && t.id !== "files";
   var MARGIN = 16;
   var EDGE2 = 8;
   var DOT_INSET = 4;
@@ -2552,7 +2554,8 @@ kbd {
       this.store = createStore(projectKey, guest?.scope);
       this.targets = createTargets(targets);
       this.ui = this.store.loadUI();
-      if (!this.targets.get(this.ui.target) || !companion && this.targets.get(this.ui.target).requires) this.ui.target = "chat";
+      const target = this.targets.get(this.ui.target);
+      if (!target || !inMenu(target) || !companion && target.requires) this.ui.target = "chat";
       this.batch = newDraft();
       this.route = routeKey();
       this.history = [];
@@ -2746,7 +2749,7 @@ kbd {
       this.revNot = h("button", { class: "btn", type: "button", title: "Keep this note open; clear the flag" }, "Not fixed");
       this.popReview = h("div", { class: "rev", role: "group", "aria-label": "Review fixed notes" }, h("i", { class: "rev-dot", "aria-hidden": "true" }), this.revLabel, h("span", { class: "grow" }), this.revNot);
       this.popResolve = h("button", { class: "btn", type: "button", title: `Mark as done (R on a focused pin; undo: ${undoKeys})` }, icon("check"), "Resolve");
-      this.popSave = h("button", { class: "btn primary", type: "button" }, "Save", h("kbd", null, `${modKey}\u21B5`));
+      this.popSave = h("button", { class: "btn primary", type: "button" }, "Save", h("kbd", null, modEnter));
       this.pop = h(
         "div",
         { class: "surface float pop", role: "dialog", "aria-label": "Note" },
@@ -2805,7 +2808,7 @@ kbd {
       for (const k of ["point", "element", "text", "list", "eye"]) this.btn[k].setAttribute("aria-pressed", "false");
       this.goIcon = h("span", { class: "swap" }, icon("copy"), icon("check"));
       this.goLabel = h("span", { class: "tname" });
-      this.go = h("button", { class: "go", type: "button", "data-tip": "Copy", "data-keys": `${modKey} \u21E7 C` }, this.goIcon, this.goLabel);
+      this.go = h("button", { class: "go", type: "button", "data-tip": "Copy", "data-keys": modEnter }, this.goIcon, this.goLabel);
       this.more = h("button", { class: "more", type: "button", "aria-label": "Choose copy target", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("chevron"));
       this.send = h("div", { class: "send", "data-guest": this.guest ? "" : null }, this.go, this.guest ? null : this.more);
       this.moreBadge = h("span", { class: "badge" });
@@ -3820,7 +3823,7 @@ kbd {
       }
       if (this.ui.hidden) return;
       const path = e.composedPath();
-      if (path.includes(this.toolbar) && (e.key.startsWith("Arrow") || e.key === "Enter")) return;
+      if (path.includes(this.toolbar) && (e.key.startsWith("Arrow") || e.key === "Enter" && !e.metaKey && !e.ctrlKey)) return;
       if (this.editing) return this.onEditKey(e);
       if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === "KeyD") {
         e.preventDefault();
@@ -3844,10 +3847,10 @@ kbd {
         else this.redo();
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === "KeyC") {
-        stop();
-        this.primaryAction();
-        return;
+      const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (mod && !e.shiftKey && !e.altKey && !e.repeat && !path.includes(this.pop)) {
+        if (e.key === "Enter") return void (stop(), this.primaryAction());
+        if (isMac && e.code === "KeyE" && !this.guest) return void (stop(), this.runTarget(this.targets.get("zip")));
       }
       if (e.key === "Escape") {
         if (this.escape()) stop();
@@ -3859,7 +3862,7 @@ kbd {
       if (path.includes(this.menu) || path.includes(this.pop)) return;
       if (e.key === ".") return void (stop(), e.repeat || this.setPeek(true));
       const k = e.code;
-      if (k === "KeyC" && e.shiftKey) stop(), this.primaryAction();
+      if (k === "KeyC" && e.shiftKey && !e.repeat) stop(), this.primaryAction();
       else if (e.shiftKey) return;
       else if (k === "KeyC" || k === "KeyP") stop(), this.toggleMode("point");
       else if (k === "KeyS" || k === "KeyV") stop(), this.toggleMode("element");
@@ -5275,7 +5278,6 @@ kbd {
         this.menu.setAttribute("data-open", "");
         this.placeNear(this.menu, this.send);
         this.menuList.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
-        this.checkCompanion().then(() => !this.destroyed && this.panel === "menu" && this.renderMenu(true));
       } else if (next === "overflow") {
         this.renderOverflow();
         this.btn.overflow.setAttribute("aria-expanded", "true");
@@ -5317,7 +5319,7 @@ kbd {
               { class: "steps" },
               h("div", { class: "row" }, h("span", { class: "n" }, "1"), "Point at a spot or drag an area", h("kbd", null, "C")),
               h("div", { class: "row" }, h("span", { class: "n" }, "2"), this.guest ? "Describe it, optionally attach an image" : "Describe it, paste or drop files", h("kbd", null, `${modKey}V`)),
-              h("div", { class: "row" }, h("span", { class: "n" }, "3"), this.guest ? "Preview and share feedback" : "Copy the round for chat", h("kbd", null, `${modKey}\u21E7C`))
+              h("div", { class: "row" }, h("span", { class: "n" }, "3"), this.guest ? "Preview and share feedback" : "Copy the round for chat", h("kbd", null, modEnter))
             )
           )
         );
@@ -5466,7 +5468,11 @@ kbd {
     }
     renderMenu(checked) {
       const comp = this.companion;
-      const items = this.targets.list().map((t) => {
+      const targets = this.targets.list().filter(inMenu);
+      if (!checked && targets.some((t) => t.requires)) {
+        this.checkCompanion().then(() => !this.destroyed && this.panel === "menu" && this.renderMenu(true));
+      }
+      const items = targets.map((t) => {
         let note = t.description;
         let disabled = false;
         if (checked && t.requires) {
@@ -5493,21 +5499,6 @@ kbd {
         });
         return b;
       });
-      const only = !!this.ui.routeOnly;
-      const scope = h(
-        "button",
-        { class: "mi", type: "button", role: "menuitemcheckbox", "aria-checked": String(only), "data-scope": "route", title: "Copy only the notes on this route" },
-        icon("file"),
-        h("span", { class: "tx" }, h("span", { class: "t" }, "This route only"), h("span", { class: "d" }, only ? `Copy just ${this.route}` : "Off: Copy covers every route, grouped by route")),
-        h("span", { class: "ck" }, only ? icon("check") : null)
-      );
-      scope.addEventListener("click", () => {
-        this.ui.routeOnly = !this.ui.routeOnly;
-        this.store.saveUI(this.ui);
-        this.renderMenu(checked);
-        this.menuList.querySelector('[data-scope="route"]')?.focus({ preventScroll: true });
-      });
-      items.push(h("div", { class: "menu-sep", role: "separator" }), scope);
       const focused = this.shadow.activeElement?.dataset?.target;
       this.menuList.replaceChildren(...items);
       if (focused) this.menuList.querySelector(`[data-target="${focused}"]`)?.focus({ preventScroll: true });
@@ -5521,7 +5512,7 @@ kbd {
       const items = [
         [item({ "data-more": "list" }, "list", "Notes & history", n ? `${n} open in ${this.toolbar.dataset.round || "this round"} \xB7 L` : `${this.toolbar.dataset.round || "Round 1"} \xB7 L`), () => this.togglePanel("list")],
         [item({ "data-more": "eye", role: "menuitemcheckbox", "aria-checked": String(hidden) }, hidden ? "eyeOff" : "eye", "Hide annotations", hidden ? "Pins and areas are hidden \xB7 H" : "Pins and areas stay on the page \xB7 H", hidden), () => (this.setMarksHidden(!hidden), this.togglePanel(null))],
-        this.guest ? [item({ "data-more": "share" }, "file", "Share feedback", "Preview before downloading or sending"), () => this.primaryAction()] : [item({ "data-more": "targets" }, "chevron", "Copy with\u2026", `Now: ${go.label} \xB7 targets and Export .zip`), () => this.togglePanel("menu")]
+        this.guest ? [item({ "data-more": "share" }, "file", "Share feedback", "Preview before downloading or sending"), () => this.primaryAction()] : [item({ "data-more": "targets" }, "chevron", "Copy or export", `Now: ${go.label} \xB7 ${modEnter}`), () => this.togglePanel("menu")]
       ];
       for (const [b, fn] of items) b.addEventListener("click", fn);
       this.omenuList.replaceChildren(...items.slice(0, 2).map((x) => x[0]), h("div", { class: "menu-sep", role: "separator" }), items[2][0]);
@@ -5538,7 +5529,7 @@ kbd {
       }
       const t = this.targets.get(this.ui.target) || this.targets.get("chat");
       this.goLabel.textContent = t.label;
-      this.go.setAttribute("aria-label", `${t.label} (${modKey} Shift C)`);
+      this.go.setAttribute("aria-label", `${t.label} (${modEnter})`);
       this.go.dataset.tip = t.description;
       this.goIcon.firstChild.replaceWith(icon(t.icon));
       this.placeToolbar();
@@ -5687,7 +5678,7 @@ kbd {
       let chosen = null;
       if (isDraft) {
         batch.page = pageMeta();
-        const open = batch.annotations.filter((a) => isOpen(a) && (!this.ui.routeOnly || this.isHere(a)));
+        const open = batch.annotations.filter(isOpen);
         const fresh = open.filter((a) => isNewSinceCopy(batch, a));
         let scope = opts.scope || "all";
         if (target.finishes && !opts.scope && fresh.length && fresh.length < open.length) {
@@ -5718,7 +5709,7 @@ kbd {
         }
         this.backfill(chosen);
         const number = new Map(batch.annotations.map((a, i) => [a, i + 1]));
-        payload = { ...batch, scope, routeOnly: !!this.ui.routeOnly || void 0, annotations: chosen.map((a) => ({ ...a, route: a.route || this.route, number: number.get(a) })) };
+        payload = { ...batch, scope, annotations: chosen.map((a) => ({ ...a, route: a.route || this.route, number: number.get(a) })) };
       }
       if (target.finishes && !payload.annotations.length && !opts.force) {
         this.showToast({ msg: "This round has nothing to copy.", action: { label: "Copy anyway", fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });

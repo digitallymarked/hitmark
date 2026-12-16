@@ -136,7 +136,7 @@ test('notes without a description: an attachment counts as content, so Copy goes
 
   await test.step('Copy copies directly: no "no description" warning for a note with an attachment', async () => {
     await page.evaluate(() => navigator.clipboard.writeText('untouched'));
-    await page.keyboard.press('ControlOrMeta+Shift+C');
+    await page.keyboard.press('ControlOrMeta+Enter');
     await toastText(page, 'Copied · Round 1');
     await expect(ui(page, '.toast')).not.toContainText('no description');
     const text = (await clipboard(page))['text/plain'];
@@ -179,7 +179,7 @@ test('a note with no description and no attachments: Copy warns (Add / Copy anyw
 
   await test.step('Copy shows a non-blocking warning instead of copying', async () => {
     await page.evaluate(() => navigator.clipboard.writeText('untouched'));
-    await page.keyboard.press('ControlOrMeta+Shift+C');
+    await page.keyboard.press('ControlOrMeta+Enter');
     const t = await toastText(page, '1 note has no description');
     expect(t).toContain('Add');
     expect(t).toContain('Copy anyway');
@@ -192,7 +192,7 @@ test('a note with no description and no attachments: Copy warns (Add / Copy anyw
     await page.keyboard.press('Escape');
   });
   await test.step('Copy anyway copies', async () => {
-    await page.keyboard.press('ControlOrMeta+Shift+C');
+    await page.keyboard.press('ControlOrMeta+Enter');
     await toastText(page, '1 note has no description');
     await ui(page, '.toast .btn').filter({ hasText: 'Copy anyway' }).click();
     await toastText(page, 'Copied · Round 1');

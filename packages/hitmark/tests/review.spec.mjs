@@ -74,7 +74,7 @@ test('guest drafts survive reload and only export a previewed, pathname-only pac
   page.on('download', (d) => downloads.push(d.suggestedFilename()));
   await page.keyboard.press('e');
   await expect(page.getByRole('button', { name: 'Choose copy target' })).toHaveCount(0);
-  await page.keyboard.press('ControlOrMeta+Shift+C');
+  await page.keyboard.press('ControlOrMeta+Enter');
   await expect(page.getByRole('dialog', { name: 'Share feedback' })).toBeVisible();
   await expect(page.getByText('Please clarify this heading', { exact: true })).toBeVisible();
   await page.getByLabel('Name (optional)').fill('Morgan');

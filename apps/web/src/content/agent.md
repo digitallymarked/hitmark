@@ -20,7 +20,7 @@ A person opens their running app (localhost, a preview build or a static HTML fi
 - Element: press S, hover to see a selector chip, click to pick (Shift/Alt-click for several).
 - Edit text: press T, click text and type the new copy in place. It becomes a before/after note.
 - Notes can carry attachments (pasted, dropped or picked files up to 50 MB). They are references the user supplied, not screenshots.
-- Copy (Shift+C) puts the whole round on the clipboard as Markdown for an LLM: page URL, route, viewport, and for every note a unique CSS selector, the element's text, computed style, box, and for text edits a diff with the exact before/after strings.
+- Copy for chat (⌘↩ / Ctrl+Enter, alias ⇧C) puts the round grouped by route on the clipboard as Markdown for an LLM: page URL, route, viewport, and for every note a unique CSS selector, the element's text, computed style, box, and for text edits a diff with the exact before/after strings.
 - Pins stay on the page after copying. When the code under a pin changes (reload, HMR or re-render), the pin is flagged "changed, check it". The person resolves notes or completes the round.
 
 All overlay UI lives in an open Shadow DOM. The SDK never contacts a server unless the companion is enabled.
@@ -136,11 +136,11 @@ On a hosted page that can never reach 127.0.0.1, self-host `dist/hitmark.js` and
 
 ## The companion (optional)
 
-`hitmark serve` is a zero-dependency Node server on 127.0.0.1:4999. It serves the classic script and the bookmarklet, and it handles the copy targets that need the filesystem:
+`hitmark serve` is a zero-dependency Node server on 127.0.0.1:4999. It serves the classic script and the bookmarklet, and it handles the copy targets that need the filesystem. The built-in menu offers Copy for chat and Export .zip. The two companion targets are no longer in the menu and remain available through the SDK.
 
 - Copy for chat (default, works without the companion): Markdown plus HTML with inline images on the clipboard.
-- Copy with file paths (companion): saves `notes.md`, `batch.json` and `attachments/` under `~/.hitmark/inbox/` and copies Markdown with absolute paths. Best for local agents that read files.
-- Copy files (companion on macOS): puts the files on the pasteboard.
+- Copy with file paths (`copy('paths')`, companion): saves `notes.md`, `batch.json` and `attachments/` under `~/.hitmark/inbox/` and copies Markdown with absolute paths. Best for local agents that read files.
+- Copy files (`copy('files')`, companion on macOS): puts the files on the pasteboard.
 - Export .zip (no companion): downloads the round.
 
 The SDK never contacts the companion unless you pass `companion: true` (or a base URL) to `mountHitmark`.
@@ -173,7 +173,7 @@ Keep any receiver bearer token out of URLs, logs and committed code. Review does
 
 ## Keyboard
 
-C point/area · S pick element · T edit text · L notes and history · Shift+C copy · R resolve a focused pin · H hide annotations · Option+D collapse the toolbar · Option+Shift+D hide everything · Esc steps back.
+C point/area · S pick element · T edit text · L notes and history · ⌘↩ / Ctrl+Enter copy (alias ⇧C) · E (⌘E on Mac) export .zip · R resolve a focused pin · H hide annotations · Option+D collapse the toolbar · Option+Shift+D hide everything · Esc steps back.
 
 ## Limits
 

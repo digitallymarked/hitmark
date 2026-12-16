@@ -7,6 +7,8 @@
 
 Point at your running UI, annotate it, and hand the round to your coding agent.
 
+Run the selected Copy action with **⌘↩ / Ctrl+Enter** (alias **⇧C**). Export a .zip with **E (⌘E on Mac)**.
+
 This repository is an npm workspace with two parts:
 
 | Path | What | Docs |
