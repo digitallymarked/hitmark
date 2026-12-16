@@ -1,5 +1,174 @@
 /*! hitmark v0.4.0 | MIT */
 (() => {
+  // src/dom.js
+  function h(tag, attrs, ...children) {
+    const el = document.createElement(tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v == null || v === false) continue;
+        if (k === "class") el.className = v;
+        else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+        else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2).toLowerCase(), v);
+        else if (k === "html") el.innerHTML = v;
+        else if (k in el && typeof v !== "string") el[k] = v;
+        else el.setAttribute(k, v === true ? "" : String(v));
+      }
+    }
+    append(el, children);
+    return el;
+  }
+  function append(el, children) {
+    for (const c of children) {
+      if (c == null || c === false) continue;
+      if (Array.isArray(c)) append(el, c);
+      else el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    }
+  }
+  var clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  var platform = typeof navigator === "undefined" ? "" : navigator.userAgentData && navigator.userAgentData.platform || navigator.platform || navigator.userAgent || "";
+  var isMac = /mac|iphone|ipad|ios/i.test(platform);
+  var modKey = isMac ? "\u2318" : "Ctrl";
+  var altKey = isMac ? "\u2325" : "Alt";
+  var undoKeys = isMac ? "\u2318Z" : "Ctrl+Z";
+  var redoKeys = isMac ? "\u21E7\u2318Z" : "Ctrl+Y";
+  function isUndoKey(e) {
+    if (e.altKey) return null;
+    const k = (e.key || "").toLowerCase();
+    if (isMac) {
+      if (!e.metaKey || e.ctrlKey || k !== "z") return null;
+      return e.shiftKey ? "redo" : "undo";
+    }
+    if (!e.ctrlKey || e.metaKey) return null;
+    if (k === "z") return e.shiftKey ? "redo" : "undo";
+    if (k === "y" && !e.shiftKey) return "redo";
+    return null;
+  }
+  function prefersReducedMotion() {
+    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  function isEditableEvent(e) {
+    const t = e.composedPath && e.composedPath()[0] || e.target;
+    if (!t || t.nodeType !== 1) return false;
+    if (t.isContentEditable) return true;
+    const tag = t.tagName;
+    if (tag === "TEXTAREA" || tag === "SELECT") return true;
+    if (tag === "INPUT") return !/^(checkbox|radio|button|submit|reset|range|color|file)$/i.test(t.type);
+    return false;
+  }
+
+  // src/hold.js
+  var DURATION = 800;
+  function vibrate(ms) {
+    try {
+      navigator.vibrate?.(ms);
+    } catch {
+    }
+  }
+  function bindHold(button, { start, cancel, commit, hint }) {
+    const status = button.querySelector(".hold-status");
+    const observer = new MutationObserver(() => {
+      if (!button.isConnected) abort();
+    });
+    let down;
+    let began;
+    let frame;
+    let full;
+    let reduced;
+    let ignoreClick = false;
+    const paint = (fraction) => button.style.setProperty("--progress", fraction * 100 + "%");
+    const advance = () => {
+      const fraction = Math.min(1, (performance.now() - began) / DURATION);
+      if (!reduced) paint(fraction);
+      if (fraction < 1) frame = requestAnimationFrame(advance);
+      else if (!full) {
+        full = true;
+        status.textContent = "Release \u2713";
+        vibrate(10);
+      }
+    };
+    const stop = (release = false) => {
+      if (!down) return;
+      cancelAnimationFrame(frame);
+      const fraction = Math.min(1, (performance.now() - began) / DURATION);
+      if (release && !full && fraction === 1) advance();
+      const success = release && full;
+      ignoreClick = success || !release;
+      const id = down.pointerId;
+      down = null;
+      observer.disconnect();
+      window.removeEventListener("blur", abort);
+      if (id != null && button.isConnected && button.hasPointerCapture(id)) button.releasePointerCapture(id);
+      status.textContent = "";
+      button.removeAttribute("data-holding");
+      if (success || reduced) paint(0);
+      else {
+        const end = performance.now() + 200;
+        const rewind = () => {
+          const left = Math.max(0, (end - performance.now()) / 200);
+          paint(fraction * left * left);
+          if (left) frame = requestAnimationFrame(rewind);
+        };
+        rewind();
+      }
+      if (success) {
+        vibrate(20);
+        commit();
+      } else cancel();
+    };
+    const abort = () => stop();
+    const begin = (e) => {
+      if (down) return;
+      ignoreClick = true;
+      if (!start(abort)) return;
+      down = e;
+      observer.observe(button.getRootNode(), { childList: true, subtree: true });
+      if (e.pointerId != null) {
+        try {
+          button.setPointerCapture(e.pointerId);
+        } catch {
+        }
+      }
+      window.addEventListener("blur", abort);
+      cancelAnimationFrame(frame);
+      began = performance.now();
+      full = false;
+      reduced = prefersReducedMotion();
+      button.dataset.holding = "";
+      const coarse = e.pointerType === "touch" || matchMedia("(pointer: coarse)").matches;
+      button.dataset.variant = reduced ? "still" : coarse ? "ring" : "fill";
+      if (reduced) status.textContent = "Keep holding\u2026";
+      advance();
+    };
+    button.addEventListener("contextmenu", (e) => e.preventDefault());
+    button.addEventListener("blur", abort);
+    button.addEventListener("pointerdown", (e) => {
+      if (e.button === 0) begin(e);
+    });
+    const moved = (e) => Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 10;
+    button.addEventListener("pointermove", (e) => {
+      if (down?.pointerId === e.pointerId && moved(e)) abort();
+    });
+    button.addEventListener("pointerup", (e) => {
+      if (down?.pointerId === e.pointerId) stop(!moved(e));
+    });
+    for (const type of ["pointercancel", "lostpointercapture"]) button.addEventListener(type, (e) => {
+      if (down?.pointerId === e.pointerId) abort();
+    });
+    for (const type of ["keydown", "keyup"]) button.addEventListener(type, (e) => {
+      if (e.key !== " " && e.key !== "Enter") return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (type === "keydown") {
+        if (!e.repeat) begin(e);
+      } else if (down?.key === e.key) stop(true);
+    });
+    button.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (!ignoreClick && !down) hint();
+      ignoreClick = false;
+    });
+  }
+
   // src/css.js
   var SPRING = "linear(0, 0.067, 0.215, 0.393, 0.565, 0.714, 0.832, 0.918, 0.976, 1.012, 1.031, 1.038, 1.037, 1.032, 1.026, 1.019, 1.013, 1.008, 1.004, 1.002, 1)";
   var SPRING_OPEN = "linear(0, 0.069, 0.216, 0.386, 0.547, 0.683, 0.792, 0.872, 0.928, 0.966, 0.989, 1.002, 1.009, 1.011, 1.011, 1.009, 1.008, 1.006, 1.004, 1.003, 1.002, 1)";
@@ -28,6 +197,7 @@
   --pressed: rgba(0, 0, 0, 0.11);
   --ring-color: #737373;
   --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
+  --ok: #07804c;
   --danger: #b9272c;                       /* 5.39:1 surface, 4.77:1 on danger-soft */
   --danger-soft: rgba(185, 39, 44, 0.08);
   --hm-changed: #d97706;
@@ -60,6 +230,7 @@
   --pressed: rgba(255, 255, 255, 0.14);
   --ring-color: #8f8f8f;
   --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
+  --ok: #128b54;
   --danger: #ff6b6f;                       /* 5.63:1 surface, 4.72:1 on danger-soft */
   --danger-soft: rgba(255, 107, 111, 0.12);
   --hm-changed: #f5a524;
@@ -509,6 +680,24 @@ kbd {
 .btn:focus-visible { box-shadow: var(--ring); }
 .btn.primary { background: var(--fg); color: var(--bg-solid); }
 @media (hover: hover) and (pointer: fine) { .btn.primary:hover { background: var(--fg); opacity: 0.88; } }
+.btn.hold {
+  position: relative; isolation: isolate; touch-action: none;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+}
+.btn.hold:hover { opacity: 1; }
+.hold[data-holding]:not([data-variant="still"]) { transform: scale(0.97); }
+.hold:has(.hold-status:not(:empty)) span:first-child { visibility: hidden; }
+.hold-status { position: absolute; inset-inline: 0; text-align: center; }
+.hold::before { content: ''; position: absolute; inset: 0; border-radius: inherit; z-index: -1; pointer-events: none; }
+.hold[data-variant="fill"]::before {
+  background: var(--ok); clip-path: inset(0 calc(100% - var(--progress, 0%)) 0 0);
+}
+.hold[data-variant="ring"]::before {
+  inset: -5px; border-radius: 13px; padding: 3px;
+  background: conic-gradient(var(--ok) var(--progress, 0%), transparent 0);
+  mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+  mask-composite: exclude;
+}
 .btn.primary kbd { background: transparent; color: inherit; opacity: 0.7; box-shadow: inset 0 0 0 1px currentColor; }
 .btn.ghost { background: transparent; color: var(--fg2); }
 @media (hover: hover) and (pointer: fine) { .btn.ghost:hover { background: var(--row-hover); color: var(--fg); } }
@@ -696,6 +885,8 @@ kbd {
 /* ---------- Toast ---------- */
 .toast { display: flex; align-items: center; gap: 8px; min-height: 38px; max-width: min(460px, calc(100vw - 16px)); padding: 6px 6px 6px 12px; border-radius: 12px; font-size: 12px; line-height: 16px; }
 .toast:not(:has(.btn)) { padding-right: 12px; }
+.toast:has(.btn + .btn) { flex-wrap: wrap; }
+.toast:has(.btn + .btn) .msg { flex-basis: 160px; }
 .toast .msg { flex: 1; min-width: 0; }
 .toast .msg small { display: block; color: var(--fg3); font: 11px/15px var(--mono); overflow-wrap: anywhere; }
 .toast .ic { color: var(--fg); }
@@ -777,62 +968,6 @@ kbd {
     const filled = name === "dots";
     span.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="${filled ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${P[name] || ""}</svg>`;
     return span;
-  }
-
-  // src/dom.js
-  function h(tag, attrs, ...children) {
-    const el = document.createElement(tag);
-    if (attrs) {
-      for (const [k, v] of Object.entries(attrs)) {
-        if (v == null || v === false) continue;
-        if (k === "class") el.className = v;
-        else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
-        else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2).toLowerCase(), v);
-        else if (k === "html") el.innerHTML = v;
-        else if (k in el && typeof v !== "string") el[k] = v;
-        else el.setAttribute(k, v === true ? "" : String(v));
-      }
-    }
-    append(el, children);
-    return el;
-  }
-  function append(el, children) {
-    for (const c of children) {
-      if (c == null || c === false) continue;
-      if (Array.isArray(c)) append(el, c);
-      else el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-    }
-  }
-  var clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  var platform = typeof navigator === "undefined" ? "" : navigator.userAgentData && navigator.userAgentData.platform || navigator.platform || navigator.userAgent || "";
-  var isMac = /mac|iphone|ipad|ios/i.test(platform);
-  var modKey = isMac ? "\u2318" : "Ctrl";
-  var altKey = isMac ? "\u2325" : "Alt";
-  var undoKeys = isMac ? "\u2318Z" : "Ctrl+Z";
-  var redoKeys = isMac ? "\u21E7\u2318Z" : "Ctrl+Y";
-  function isUndoKey(e) {
-    if (e.altKey) return null;
-    const k = (e.key || "").toLowerCase();
-    if (isMac) {
-      if (!e.metaKey || e.ctrlKey || k !== "z") return null;
-      return e.shiftKey ? "redo" : "undo";
-    }
-    if (!e.ctrlKey || e.metaKey) return null;
-    if (k === "z") return e.shiftKey ? "redo" : "undo";
-    if (k === "y" && !e.shiftKey) return "redo";
-    return null;
-  }
-  function prefersReducedMotion() {
-    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  }
-  function isEditableEvent(e) {
-    const t = e.composedPath && e.composedPath()[0] || e.target;
-    if (!t || t.nodeType !== 1) return false;
-    if (t.isContentEditable) return true;
-    const tag = t.tagName;
-    if (tag === "TEXTAREA" || tag === "SELECT") return true;
-    if (tag === "INPUT") return !/^(checkbox|radio|button|submit|reset|range|color|file)$/i.test(t.type);
-    return false;
   }
 
   // src/inspect.js
@@ -1886,6 +2021,36 @@ kbd {
     const ns = NS + suffix;
     const dbRun = (store, mode, fn) => run(DB_NAME + suffix, store, mode, fn);
     const pending = (id) => `${ns}:pending:${id}`;
+    function writeRound(archived, next, removeId) {
+      const key = pending(next.id);
+      let previous;
+      try {
+        previous = localStorage.getItem(key);
+      } catch {
+      }
+      const write = dbRun("batches", "readwrite", (s) => {
+        try {
+          if (removeId) s.delete(removeId);
+          else s.put(strip(archived));
+          s.put(strip(next));
+        } catch (error) {
+          try {
+            s.transaction.abort();
+          } catch {
+          }
+          throw error;
+        }
+      }).then(() => {
+        try {
+          if (localStorage.getItem(key) === previous) localStorage.removeItem(key);
+        } catch {
+        }
+      }).finally(() => {
+        if (archiving.get(key) === write) archiving.delete(key);
+      });
+      archiving.set(key, write);
+      return write;
+    }
     return {
       openKey: `${ns}:open`,
       loadUI: () => loadUI(ns),
@@ -1897,35 +2062,8 @@ kbd {
       putBatch: (batch) => dbRun("batches", "readwrite", (s) => s.put(strip(batch))),
       waitForArchive: (id) => archiving.get(pending(id))?.catch(() => {
       }),
-      archiveRound(archived, next) {
-        const key = pending(next.id);
-        let previous;
-        try {
-          previous = localStorage.getItem(key);
-        } catch {
-        }
-        const write = dbRun("batches", "readwrite", (s) => {
-          try {
-            s.put(strip(archived));
-            s.put(strip(next));
-          } catch (error) {
-            try {
-              s.transaction.abort();
-            } catch {
-            }
-            throw error;
-          }
-        }).then(() => {
-          try {
-            if (localStorage.getItem(key) === previous) localStorage.removeItem(key);
-          } catch {
-          }
-        }).finally(() => {
-          if (archiving.get(key) === write) archiving.delete(key);
-        });
-        archiving.set(key, write);
-        return write;
-      },
+      archiveRound: (archived, next) => writeRound(archived, next),
+      restoreRound: (id, draft) => writeRound(null, draft, id),
       deleteBatch: (id) => dbRun("batches", "readwrite", (s) => s.delete(id)),
       pendingDraft: (id) => pendingDraft(pending(id), id),
       saveDraft: (batch) => saveDraft(pending(batch.id), batch, dbRun),
@@ -2773,7 +2911,7 @@ kbd {
       this.lBody = h("div", { class: "panel-body" });
       this.lFootInfo = h("span", { class: "grow", style: { fontSize: "12px", color: "var(--fg3)", paddingLeft: "4px" } });
       this.lClear = h("button", { class: "ib danger", type: "button", "aria-label": "Clear round", title: `Clear round (undo: ${undoKeys})` }, icon("trash"));
-      this.lComplete = h("button", { class: "btn primary", type: "button", title: "Archive this round to History and start the next one" }, icon("check"), "Complete round");
+      this.lComplete = this.completeButton();
       this.list = h(
         "div",
         { class: "surface float panel", role: "dialog", "aria-label": "Annotations" },
@@ -3071,7 +3209,6 @@ kbd {
       this.tabBatch.addEventListener("click", () => this.setTab("batch"));
       this.tabHist.addEventListener("click", () => this.setTab("history"));
       this.lClear.addEventListener("click", () => this.clearBatch());
-      this.lComplete.addEventListener("click", () => this.completeRound());
       this.lBody.addEventListener("keydown", (e) => {
         const items = [...this.lBody.querySelectorAll(".item")];
         const i = items.indexOf(this.shadow.activeElement);
@@ -3815,6 +3952,12 @@ kbd {
     // ================================================================ Keyboard
     onKey(e) {
       if (!this.loaded || this.archiving || this.guest?.isIdle() || this.guest?.isDialogOpen()) return;
+      if (this.cancelHold && e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        return this.cancelHold();
+      }
+      if (this.cancelHold) return;
       if (e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === "KeyD") {
         e.preventDefault();
         e.stopPropagation();
@@ -3823,6 +3966,7 @@ kbd {
       }
       if (this.ui.hidden) return;
       const path = e.composedPath();
+      if (path.includes(this.host) && path[0]?.dataset?.fx === "complete" && (e.key === " " || e.key === "Enter")) return;
       if (path.includes(this.toolbar) && (e.key.startsWith("Arrow") || e.key === "Enter" && !e.metaKey && !e.ctrlKey)) return;
       if (this.editing) return this.onEditKey(e);
       if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === "KeyD") {
@@ -4264,24 +4408,49 @@ kbd {
       this.flush();
       this.schedule();
     }
-    completeRound() {
-      if (this.archiving) return;
-      const b = this.batch;
-      if (!b.annotations.length) return this.showToast({ msg: "Nothing in this round yet" });
-      const open = b.annotations.filter(isOpen);
-      if (!open.length) return this.finishRound(false);
-      this.confirm({
-        title: `Complete Round ${b.round || 1}?`,
-        body: `${plural(open.length, "note")} ${open.length === 1 ? "is" : "are"} not resolved.`,
-        options: [
-          { label: "Carry unresolved into next round", primary: true, fn: () => this.finishRound(true) },
-          { label: "Archive all", fn: () => this.finishRound(false) },
-          { label: "Cancel", ghost: true }
-        ]
+    completeButton() {
+      const b = h(
+        "button",
+        { type: "button", class: "btn primary hold", "data-fx": "complete", "aria-label": "Complete round, press and hold", "data-tip": "Hold to complete" },
+        h("span", null, "Complete round"),
+        h("span", { class: "hold-status" })
+      );
+      const tip = () => {
+        if (!this.ui.heldRound && !this.cancelHold && this.batch.annotations.length) this.showTip(b, true);
+      };
+      for (const type of ["pointerenter", "focus"]) b.addEventListener(type, tip);
+      for (const type of ["pointerleave", "blur"]) b.addEventListener(type, () => this.hideTip());
+      bindHold(b, {
+        start: (abort) => {
+          if (this.archiving || this.cancelHold) return false;
+          this.hideTip();
+          if (!this.batch.annotations.length) {
+            this.completeRound();
+            return false;
+          }
+          this.cancelHold = abort;
+          this.announce("Keep holding to complete the round");
+          return true;
+        },
+        cancel: () => {
+          this.cancelHold = null;
+          this.announce("Cancelled");
+        },
+        commit: () => {
+          this.cancelHold = null;
+          this.completeRound(true);
+        },
+        hint: () => this.showToast({ msg: this.batch.annotations.length ? b.dataset.tip : "Nothing in this round yet" })
       });
+      return b;
+    }
+    completeRound(held = false) {
+      if (this.archiving) return;
+      if (!this.batch.annotations.length) return this.showToast({ msg: "Nothing in this round yet" });
+      return this.finishRound(true, held);
     }
     // Archive the round to History (re-copyable) and start the next one, with a short exit fade.
-    async finishRound(carry) {
+    async finishRound(carry, held = false) {
       if (this.archiving) return;
       this.endReview();
       this.closeActive(true, true);
@@ -4313,6 +4482,11 @@ kbd {
       this.host.inert = false;
       this.root.removeAttribute("data-leaving");
       if (!saved) return this.showToast({ msg: `Could not archive Round ${n}`, detail: "Your draft is unchanged. Try again.", error: true });
+      if (held && !this.ui.heldRound) {
+        this.ui.heldRound = true;
+        this.store.saveUI(this.ui);
+      }
+      const restore = { batch: this.batch, handled: this.fixHandled, applied: this.batch.annotations.filter((a) => a._applied) };
       this.history.unshift(archived);
       this.fixSeen = this.fixHandled = false;
       const live = new Map(this.batch.annotations.map((a) => [a.id, a]));
@@ -4325,8 +4499,58 @@ kbd {
       this.batch = next;
       this.resetHistory();
       this.persist(false);
-      this.schedule();
-      this.showToast({ msg: `Round ${n} archived \xB7 Round ${n + 1} started`, detail: carry && open.length ? `${plural(open.length, "unresolved note")} carried over` : "Find it under History", ok: true });
+      this.layout();
+      this.showRoundResult(archived, restore);
+    }
+    showRoundResult(archived, restore) {
+      const n = archived.round;
+      const msg = `Round ${n} archived \xB7 Round ${n + 1} started`;
+      const expected = JSON.stringify(this.snapshot());
+      const actions = [{ label: "Undo", fn: () => this.changeRound(archived, expected, restore, true) }];
+      if (archived.carried) actions.push({ label: "Archive all instead", fn: () => this.changeRound(archived, expected, restore, false) });
+      this.announce(msg);
+      this.showToast({
+        msg,
+        ok: true,
+        actions,
+        detail: archived.carried ? `${plural(archived.carried, "unresolved note")} carried over` : "Find it under History"
+      });
+    }
+    async changeRound(archived, expected, restore, undo) {
+      if (this.archiving) return this.showToast({ msg: "A round is already being saved" });
+      if (!this.history.includes(archived)) return this.showToast({ msg: `Round ${archived.round} is no longer in History` });
+      if (this.active || this.editing) return this.showToast({ msg: "Finish editing your note first" });
+      if (JSON.stringify(this.snapshot()) !== expected) {
+        return this.showToast({ msg: `Round ${this.batch.round} already has changes`, detail: "Your new work was kept." });
+      }
+      this.archiving = true;
+      this.host.inert = true;
+      const draft = undo ? restore.batch : { ...this.batch, annotations: [] };
+      try {
+        if (undo) await this.store.restoreRound(archived.id, draft);
+        else await this.store.archiveRound({ ...archived, carried: 0 }, draft);
+      } catch {
+        if (!this.destroyed) this.showToast({ msg: "Could not update the round", error: true });
+        return;
+      } finally {
+        this.archiving = false;
+        this.host.inert = false;
+      }
+      if (this.destroyed) return;
+      if (undo) {
+        this.history = this.history.filter((r) => r !== archived);
+        this.fixHandled = restore.handled;
+        this.batch = draft;
+        for (const a of restore.applied) if (this.isHere(a)) this.syncEdit(a, true);
+      } else {
+        for (const a of restore.applied) this.unapplyEdit(a);
+        archived.carried = 0;
+        this.batch = draft;
+      }
+      this.persist(false);
+      this.layout();
+      if (undo) this.showToast({ msg: `Round ${archived.round} restored`, ok: true });
+      else this.showRoundResult(archived, restore);
     }
     // ================================================================ Clear fixed items
     // Copied notes whose target changed after a reload / HMR / DOM edit are flagged once:
@@ -4393,7 +4617,7 @@ kbd {
       } else {
         title2 = st.open ? `${st.resolved} resolved \xB7 ${st.open} open` : `All ${plural(st.resolved, "note")} resolved`;
         sub = `Round ${this.batch.round || 1}${st.open ? " \xB7 open notes can carry over" : ""}`;
-        actions.push(btn("complete", "Complete round", { primary: true }));
+        actions.push(this.completeButton());
       }
       this.fixp.dataset.kind = st.kind;
       this.fixp.replaceChildren(
@@ -4433,7 +4657,6 @@ kbd {
         this.flush();
         return;
       }
-      if (fx === "complete") return this.completeRound();
       if (!st || st.kind !== "fixed") return;
       if (fx === "review") return this.startReview(st.pending);
       if (fx === "resolve") {
@@ -5037,8 +5260,8 @@ kbd {
     }
     // Returns true when a flag changed. A live edit whose node was replaced or reset (framework
     // re-render, HMR) is flagged, never re-applied over the framework and never dropped.
-    syncEdit(a) {
-      if (a.kind !== "text" || a.resolved || this.editing || this.guest?.isIdle()) return false;
+    syncEdit(a, restore = false) {
+      if (a.kind !== "text" || a.resolved && !restore || this.editing || this.guest?.isIdle()) return false;
       const e = a.edit;
       if (a._applied) {
         const n = a._node;
@@ -5304,7 +5527,6 @@ kbd {
       this.lFootInfo.textContent = "";
       for (const el of [this.lClear, this.lComplete]) el.style.display = this.tab === "batch" ? "" : "none";
       this.lClear.disabled = !b.annotations.length;
-      this.lComplete.disabled = !b.annotations.length;
       if (this.tab === "history") return this.renderHistory();
       const nodes = [];
       if (!b.annotations.length) {
@@ -6013,8 +6235,8 @@ kbd {
         const b = h("button", { class: "btn", type: "button", title: keys2 ? `${label} (${keys2})` : null }, ic ? icon(ic) : null, label, keys2 ? h("kbd", null, keys2) : null);
         b.addEventListener("click", () => {
           this.pendingExpire = null;
-          fn();
           this.hideToast();
+          fn();
         });
         kids.push(b);
       };
@@ -6090,6 +6312,7 @@ kbd {
     }
     destroy() {
       if (this.destroyed) return;
+      this.cancelHold?.();
       this.cancelMove();
       if (this.active) this.closeActive(true, true);
       else if (this.saveT) this.flush();

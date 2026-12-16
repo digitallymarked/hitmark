@@ -118,11 +118,12 @@ for (const scheme of ['light', 'dark']) {
     await page.keyboard.press('l');
     await settle();
     await shot('resolved');
-    // Complete round confirm.
-    await ui(page, '.panel-foot .btn').filter({ hasText: 'Complete round' }).click();
-    await settle();
+    await ui(page, '.panel-foot .hold').hover();
+    await page.mouse.down();
+    await page.waitForTimeout(450);
     await shot('complete-round');
     await page.keyboard.press('Escape');
+    await page.mouse.up();
     await context.close();
   });
 

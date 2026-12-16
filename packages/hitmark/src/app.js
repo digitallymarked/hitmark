@@ -1,3 +1,4 @@
+import { bindHold } from './hold.js';
 import { css } from './css.js';
 import { icon } from './icons.js';
 import { h, clamp, isMac, modKey, altKey, undoKeys, redoKeys, isUndoKey, isEditableEvent, prefersReducedMotion } from './dom.js';
@@ -304,7 +305,7 @@ export class Hitmark {
     this.lBody = h('div', { class: 'panel-body' });
     this.lFootInfo = h('span', { class: 'grow', style: { fontSize: '12px', color: 'var(--fg3)', paddingLeft: '4px' } });
     this.lClear = h('button', { class: 'ib danger', type: 'button', 'aria-label': 'Clear round', title: `Clear round (undo: ${undoKeys})` }, icon('trash'));
-    this.lComplete = h('button', { class: 'btn primary', type: 'button', title: 'Archive this round to History and start the next one' }, icon('check'), 'Complete round');
+    this.lComplete = this.completeButton();
     this.list = h(
       'div',
       { class: 'surface float panel', role: 'dialog', 'aria-label': 'Annotations' },
@@ -617,7 +618,6 @@ export class Hitmark {
     this.tabBatch.addEventListener('click', () => this.setTab('batch'));
     this.tabHist.addEventListener('click', () => this.setTab('history'));
     this.lClear.addEventListener('click', () => this.clearBatch());
-    this.lComplete.addEventListener('click', () => this.completeRound());
     this.lBody.addEventListener('keydown', (e) => {
       const items = [...this.lBody.querySelectorAll('.item')];
       const i = items.indexOf(this.shadow.activeElement);
@@ -1412,6 +1412,12 @@ export class Hitmark {
   // ================================================================ Keyboard
   onKey(e) {
     if (!this.loaded || this.archiving || this.guest?.isIdle() || this.guest?.isDialogOpen()) return;
+    if (this.cancelHold && e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      return this.cancelHold();
+    }
+    if (this.cancelHold) return;
     if (e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') {
       e.preventDefault();
       e.stopPropagation();
@@ -1420,6 +1426,7 @@ export class Hitmark {
     }
     if (this.ui.hidden) return; // hidden: every other key belongs to the page
     const path = e.composedPath();
+    if (path.includes(this.host) && path[0]?.dataset?.fx === 'complete' && (e.key === ' ' || e.key === 'Enter')) return;
     if (path.includes(this.toolbar) && (e.key.startsWith('Arrow') || (e.key === 'Enter' && !e.metaKey && !e.ctrlKey))) return;
     if (this.editing) return this.onEditKey(e);
     if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') {
@@ -1899,25 +1906,47 @@ export class Hitmark {
     this.schedule();
   }
 
-  completeRound() {
-    if (this.archiving) return;
-    const b = this.batch;
-    if (!b.annotations.length) return this.showToast({ msg: 'Nothing in this round yet' });
-    const open = b.annotations.filter(isOpen);
-    if (!open.length) return this.finishRound(false);
-    this.confirm({
-      title: `Complete Round ${b.round || 1}?`,
-      body: `${plural(open.length, 'note')} ${open.length === 1 ? 'is' : 'are'} not resolved.`,
-      options: [
-        { label: 'Carry unresolved into next round', primary: true, fn: () => this.finishRound(true) },
-        { label: 'Archive all', fn: () => this.finishRound(false) },
-        { label: 'Cancel', ghost: true },
-      ],
+  completeButton() {
+    const b = h('button', { type: 'button', class: 'btn primary hold', 'data-fx': 'complete', 'aria-label': 'Complete round, press and hold', 'data-tip': 'Hold to complete' },
+      h('span', null, 'Complete round'), h('span', { class: 'hold-status' }));
+    const tip = () => {
+      if (!this.ui.heldRound && !this.cancelHold && this.batch.annotations.length) this.showTip(b, true);
+    };
+    for (const type of ['pointerenter', 'focus']) b.addEventListener(type, tip);
+    for (const type of ['pointerleave', 'blur']) b.addEventListener(type, () => this.hideTip());
+    bindHold(b, {
+      start: (abort) => {
+        if (this.archiving || this.cancelHold) return false;
+        this.hideTip();
+        if (!this.batch.annotations.length) {
+          this.completeRound();
+          return false;
+        }
+        this.cancelHold = abort;
+        this.announce('Keep holding to complete the round');
+        return true;
+      },
+      cancel: () => {
+        this.cancelHold = null;
+        this.announce('Cancelled');
+      },
+      commit: () => {
+        this.cancelHold = null;
+        this.completeRound(true);
+      },
+      hint: () => this.showToast({ msg: this.batch.annotations.length ? b.dataset.tip : 'Nothing in this round yet' }),
     });
+    return b;
+  }
+
+  completeRound(held = false) {
+    if (this.archiving) return;
+    if (!this.batch.annotations.length) return this.showToast({ msg: 'Nothing in this round yet' });
+    return this.finishRound(true, held);
   }
 
   // Archive the round to History (re-copyable) and start the next one, with a short exit fade.
-  async finishRound(carry) {
+  async finishRound(carry, held = false) {
     if (this.archiving) return;
     this.endReview();
     this.closeActive(true, true);
@@ -1949,6 +1978,11 @@ export class Hitmark {
     this.host.inert = false;
     this.root.removeAttribute('data-leaving');
     if (!saved) return this.showToast({ msg: `Could not archive Round ${n}`, detail: 'Your draft is unchanged. Try again.', error: true });
+    if (held && !this.ui.heldRound) {
+      this.ui.heldRound = true;
+      this.store.saveUI(this.ui);
+    }
+    const restore = { batch: this.batch, handled: this.fixHandled, applied: this.batch.annotations.filter((a) => a._applied) };
     this.history.unshift(archived);
     this.fixSeen = this.fixHandled = false;
     // Carried text edits stay live on the page; archived ones put the original text back.
@@ -1962,8 +1996,60 @@ export class Hitmark {
     this.batch = next;
     this.resetHistory(); // one undo history per round
     this.persist(false);
-    this.schedule();
-    this.showToast({ msg: `Round ${n} archived · Round ${n + 1} started`, detail: carry && open.length ? `${plural(open.length, 'unresolved note')} carried over` : 'Find it under History', ok: true });
+    this.layout(); // Remove old pin hit targets before the next pointer event.
+    this.showRoundResult(archived, restore);
+  }
+
+  showRoundResult(archived, restore) {
+    const n = archived.round;
+    const msg = `Round ${n} archived · Round ${n + 1} started`;
+    const expected = JSON.stringify(this.snapshot());
+    const actions = [{ label: 'Undo', fn: () => this.changeRound(archived, expected, restore, true) }];
+    if (archived.carried) actions.push({ label: 'Archive all instead', fn: () => this.changeRound(archived, expected, restore, false) });
+    this.announce(msg);
+    this.showToast({
+      msg, ok: true, actions,
+      detail: archived.carried ? `${plural(archived.carried, 'unresolved note')} carried over` : 'Find it under History',
+    });
+  }
+
+  async changeRound(archived, expected, restore, undo) {
+    // Don't overwrite work added in the new round while the toast was visible.
+    if (this.archiving) return this.showToast({ msg: 'A round is already being saved' });
+    if (!this.history.includes(archived)) return this.showToast({ msg: `Round ${archived.round} is no longer in History` });
+    if (this.active || this.editing) return this.showToast({ msg: 'Finish editing your note first' });
+    if (JSON.stringify(this.snapshot()) !== expected) {
+      return this.showToast({ msg: `Round ${this.batch.round} already has changes`, detail: 'Your new work was kept.' });
+    }
+    this.archiving = true;
+    this.host.inert = true;
+    const draft = undo ? restore.batch : { ...this.batch, annotations: [] };
+    try {
+      if (undo) await this.store.restoreRound(archived.id, draft);
+      else await this.store.archiveRound({ ...archived, carried: 0 }, draft);
+    } catch {
+      if (!this.destroyed) this.showToast({ msg: 'Could not update the round', error: true });
+      return;
+    } finally {
+      this.archiving = false;
+      this.host.inert = false;
+    }
+    if (this.destroyed) return;
+    if (undo) {
+      this.history = this.history.filter((r) => r !== archived);
+      this.fixHandled = restore.handled;
+      this.batch = draft;
+      // Resolved edits can still have been live at completion.
+      for (const a of restore.applied) if (this.isHere(a)) this.syncEdit(a, true);
+    } else {
+      for (const a of restore.applied) this.unapplyEdit(a);
+      archived.carried = 0;
+      this.batch = draft;
+    }
+    this.persist(false);
+    this.layout();
+    if (undo) this.showToast({ msg: `Round ${archived.round} restored`, ok: true });
+    else this.showRoundResult(archived, restore);
   }
 
   // ================================================================ Clear fixed items
@@ -2035,7 +2121,7 @@ export class Hitmark {
     } else {
       title = st.open ? `${st.resolved} resolved · ${st.open} open` : `All ${plural(st.resolved, 'note')} resolved`;
       sub = `Round ${this.batch.round || 1}${st.open ? ' · open notes can carry over' : ''}`;
-      actions.push(btn('complete', 'Complete round', { primary: true }));
+      actions.push(this.completeButton());
     }
     this.fixp.dataset.kind = st.kind;
     this.fixp.replaceChildren(
@@ -2078,7 +2164,6 @@ export class Hitmark {
       this.flush();
       return;
     }
-    if (fx === 'complete') return this.completeRound();
     if (!st || st.kind !== 'fixed') return;
     if (fx === 'review') return this.startReview(st.pending);
     if (fx === 'resolve') {
@@ -2724,8 +2809,8 @@ export class Hitmark {
 
   // Returns true when a flag changed. A live edit whose node was replaced or reset (framework
   // re-render, HMR) is flagged, never re-applied over the framework and never dropped.
-  syncEdit(a) {
-    if (a.kind !== 'text' || a.resolved || this.editing || this.guest?.isIdle()) return false;
+  syncEdit(a, restore = false) {
+    if (a.kind !== 'text' || (a.resolved && !restore) || this.editing || this.guest?.isIdle()) return false;
     const e = a.edit;
     if (a._applied) {
       const n = a._node;
@@ -3011,7 +3096,6 @@ export class Hitmark {
     this.lFootInfo.textContent = '';
     for (const el of [this.lClear, this.lComplete]) el.style.display = this.tab === 'batch' ? '' : 'none';
     this.lClear.disabled = !b.annotations.length;
-    this.lComplete.disabled = !b.annotations.length;
     if (this.tab === 'history') return this.renderHistory();
     const nodes = [];
     if (!b.annotations.length) {
@@ -3776,8 +3860,8 @@ export class Hitmark {
       const b = h('button', { class: 'btn', type: 'button', title: keys ? `${label} (${keys})` : null }, ic ? icon(ic) : null, label, keys ? h('kbd', null, keys) : null);
       b.addEventListener('click', () => {
         this.pendingExpire = null;
-        fn();
         this.hideToast();
+        fn();
       });
       kids.push(b);
     };
@@ -3860,6 +3944,7 @@ export class Hitmark {
 
   destroy() {
     if (this.destroyed) return;
+    this.cancelHold?.();
     this.cancelMove();
     if (this.active) this.closeActive(true, true);
     else if (this.saveT) this.flush();

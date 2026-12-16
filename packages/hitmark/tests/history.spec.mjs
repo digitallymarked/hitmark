@@ -1,10 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { idbSummary, pasteImage, ready, save, toastText, waitThumbs, writeNote } from './helpers.mjs';
+import { holdComplete, idbSummary, pasteImage, ready, save, toastText, waitThumbs, writeNote } from './helpers.mjs';
 
-async function archiveRound(page, choice) {
+async function archiveRound(page, archiveAll = false) {
   await page.keyboard.press('l');
-  await page.getByRole('button', { name: 'Complete round', exact: true }).click();
-  await page.getByRole('button', { name: choice, exact: true }).click();
+  await holdComplete(page);
+  if (archiveAll) await page.getByText('Archive all instead').click();
   await toastText(page, 'archived');
 }
 
@@ -29,7 +29,7 @@ test('deleting a History round persists after reload and keeps its carried attac
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await addNoteWithReference(page);
-  await archiveRound(page, 'Carry unresolved into next round');
+  await archiveRound(page);
   const before = await idbSummary(page);
   expect(before.blobKeys).toHaveLength(1);
   expect(before.batches.map(({ status, atts }) => [status, atts])).toEqual([['draft', 1], ['round', 1]]);
@@ -68,14 +68,12 @@ test('a failed archive preserves the draft and lets the user retry with carried 
       return request;
     };
   });
-  const choice = 'Carry unresolved into next round';
   await page.keyboard.press('l');
-  await page.getByRole('button', { name: 'Complete round', exact: true }).click();
-  await page.getByRole('button', { name: choice, exact: true }).click();
+  await holdComplete(page);
   await toastText(page, 'Could not archive Round 1');
   expect(await idbSummary(page)).toEqual(before);
   expect(await page.evaluate(() => [window.__hitmark.round().round, window.__hitmark.history().length])).toEqual([1, 0]);
-  await archiveRound(page, choice);
+  await archiveRound(page);
   const after = await idbSummary(page);
   expect(after.batches.map(({ status, atts }) => [status, atts])).toEqual([['draft', 1], ['round', 1]]);
   expect(after.blobKeys).toEqual(before.blobKeys);
@@ -86,7 +84,7 @@ test('a failed History deletion leaves the round and its attachment available to
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await addNoteWithReference(page);
-  await archiveRound(page, 'Archive all');
+  await archiveRound(page, true);
   const before = await idbSummary(page);
   const { id } = before.batches.find(({ status }) => status === 'round');
   await page.evaluate((id) => {

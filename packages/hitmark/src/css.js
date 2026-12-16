@@ -41,6 +41,7 @@ const CHROME_LIGHT = /* css */ `
   --pressed: rgba(0, 0, 0, 0.11);
   --ring-color: #737373;
   --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
+  --ok: #07804c;
   --danger: #b9272c;                       /* 5.39:1 surface, 4.77:1 on danger-soft */
   --danger-soft: rgba(185, 39, 44, 0.08);
   --hm-changed: #d97706;
@@ -70,6 +71,7 @@ const CHROME_DARK = /* css */ `
   --pressed: rgba(255, 255, 255, 0.14);
   --ring-color: #8f8f8f;
   --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
+  --ok: #128b54;
   --danger: #ff6b6f;                       /* 5.63:1 surface, 4.72:1 on danger-soft */
   --danger-soft: rgba(255, 107, 111, 0.12);
   --hm-changed: #f5a524;
@@ -514,6 +516,24 @@ kbd {
 .btn:focus-visible { box-shadow: var(--ring); }
 .btn.primary { background: var(--fg); color: var(--bg-solid); }
 @media (hover: hover) and (pointer: fine) { .btn.primary:hover { background: var(--fg); opacity: 0.88; } }
+.btn.hold {
+  position: relative; isolation: isolate; touch-action: none;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+}
+.btn.hold:hover { opacity: 1; }
+.hold[data-holding]:not([data-variant="still"]) { transform: scale(0.97); }
+.hold:has(.hold-status:not(:empty)) span:first-child { visibility: hidden; }
+.hold-status { position: absolute; inset-inline: 0; text-align: center; }
+.hold::before { content: ''; position: absolute; inset: 0; border-radius: inherit; z-index: -1; pointer-events: none; }
+.hold[data-variant="fill"]::before {
+  background: var(--ok); clip-path: inset(0 calc(100% - var(--progress, 0%)) 0 0);
+}
+.hold[data-variant="ring"]::before {
+  inset: -5px; border-radius: 13px; padding: 3px;
+  background: conic-gradient(var(--ok) var(--progress, 0%), transparent 0);
+  mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+  mask-composite: exclude;
+}
 .btn.primary kbd { background: transparent; color: inherit; opacity: 0.7; box-shadow: inset 0 0 0 1px currentColor; }
 .btn.ghost { background: transparent; color: var(--fg2); }
 @media (hover: hover) and (pointer: fine) { .btn.ghost:hover { background: var(--row-hover); color: var(--fg); } }
@@ -701,6 +721,8 @@ kbd {
 /* ---------- Toast ---------- */
 .toast { display: flex; align-items: center; gap: 8px; min-height: 38px; max-width: min(460px, calc(100vw - 16px)); padding: 6px 6px 6px 12px; border-radius: 12px; font-size: 12px; line-height: 16px; }
 .toast:not(:has(.btn)) { padding-right: 12px; }
+.toast:has(.btn + .btn) { flex-wrap: wrap; }
+.toast:has(.btn + .btn) .msg { flex-basis: 160px; }
 .toast .msg { flex: 1; min-width: 0; }
 .toast .msg small { display: block; color: var(--fg3); font: 11px/15px var(--mono); overflow-wrap: anywhere; }
 .toast .ic { color: var(--fg); }

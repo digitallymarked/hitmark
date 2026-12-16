@@ -4,6 +4,13 @@ import { expect } from '@playwright/test';
 
 export const ui = (page, sel) => page.locator(`hitmark-overlay ${sel}`);
 
+export async function holdComplete(page, locator = ui(page, '.panel-foot .hold'), ms = 900) {
+  await locator.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(ms);
+  await page.mouse.up();
+}
+
 export async function ready(page) {
   await page.waitForFunction(() => window.__hitmark && window.__hitmark.instance);
   await page.evaluate(() => window.__hitmark.ready);

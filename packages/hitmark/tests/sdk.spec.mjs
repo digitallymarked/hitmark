@@ -180,14 +180,13 @@ test('archive and the next draft survive destroy during the IndexedDB write', as
     });
     window.handle.completeRound();
   });
-  await page.getByRole('button', { name: 'Archive all', exact: true }).click();
   expect(await page.evaluate(async () => {
     const next = await window.archiveRemount;
     return {
       draft: [next.batch().round, next.batch().annotations.map((a) => a.note)],
       history: next.history().map((b) => [b.round, b.annotations.map((a) => a.note)]),
     };
-  })).toEqual({ draft: [2, []], history: [[1, ['Archive before destroy']]] });
+  })).toEqual({ draft: [2, ['Archive before destroy']], history: [[1, ['Archive before destroy']]] });
 });
 
 test('destroy restores the host text edited by the overlay', async ({ page }) => {
@@ -235,7 +234,8 @@ test('project keys separate drafts, history, UI and blobs on the same origin', a
     window.handle.completeRound();
     return id;
   });
-  await page.getByRole('button', { name: 'Archive all' }).click();
+  await page.getByText('Archive all instead').click();
+  await expect.poll(() => page.evaluate(() => window.handle.batch().annotations.length)).toBe(0);
   await expect.poll(() => page.evaluate(() => window.handle.history().length)).toBe(1);
   await addNote('Design lab next');
   await page.evaluate(() => window.handle.close());

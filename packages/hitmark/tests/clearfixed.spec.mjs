@@ -2,7 +2,7 @@
 // toolbar offers Review / Resolve all, then Complete round. The demo source is changed the way an
 // LLM would change it, by serving an edited copy of demo/index.html on reload.
 import { test, expect } from '@playwright/test';
-import { ui, ready, writeNote, save, toastText } from './helpers.mjs';
+import { holdComplete, ui, ready, writeNote, save, toastText } from './helpers.mjs';
 
 const ORIGIN = 'http://127.0.0.1:4997';
 const log = (...a) => console.log('   ', ...a);
@@ -139,10 +139,8 @@ test('fixed items: one calm prompt "2 fixed · 1 changed", Review steps through,
   });
 
   await test.step('Complete round runs the existing flow: carry the unresolved note into Round 2', async () => {
-    await prompt(page).locator('.btn').filter({ hasText: 'Complete round' }).click();
-    await expect(ui(page, '.confirm b')).toHaveText('Complete Round 1?');
+    await holdComplete(page, prompt(page).locator('.hold'));
     await expect(prompt(page)).not.toHaveAttribute('data-open', '');
-    await ui(page, '.confirm .btn.primary').click();
     await toastText(page, 'Round 1 archived · Round 2 started');
     expect(await page.evaluate(() => window.__hitmark.round().round)).toBe(2);
     expect(await anns(page)).toEqual([{ n: '', kind: 'text', resolved: false, fixed: null }]);
