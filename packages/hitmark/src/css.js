@@ -371,6 +371,7 @@ kbd {
 }
 .tip:not(:has(kbd)) { padding-right: 8px; }
 .tip[data-open] { opacity: 1; }
+.tip[data-hint]:not([data-open]) { transition: none; }
 
 /* ---------- Pick overlay, highlight, drawing ---------- */
 .catcher { position: fixed; inset: 0; pointer-events: auto; cursor: crosshair; display: none; }
@@ -464,18 +465,9 @@ kbd {
 .root .pin[data-dragging] { pointer-events: none; }
 .pin:is([data-dragging], [data-settling])::before, .pin:is([data-dragging], [data-settling])::after { display: none; }
 .root .pins .pin[data-dragging] { opacity: 1; box-shadow: 0 0 0 1.5px var(--page-halo), 0 10px 22px rgba(0,0,0,0.32); }
-.catcher[data-on] ~ .pins .grip { pointer-events: none !important; cursor: auto !important; }
-.catcher[data-on] ~ .pins .grip::after { display: none; }
-.catcher[data-mode="move"][data-on] ~ .pins .pin { pointer-events: none !important; }
-.root > .pin[data-dragging] { opacity: 0.65; }
 .drag-dot, .drag-line { position: fixed; pointer-events: none; background: var(--hm-annotation-fill); }
 .drag-line { left: 0; top: -0.5px; width: 1px; height: 1px; transform-origin: 0 50%; }
 .drag-dot { left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--page-halo); z-index: 2; }
-.catcher[data-mode="move"][data-on] ~ .drag-dot::before {
-  content: ""; position: absolute; inset: -4px;
-  background: linear-gradient(currentColor 0 0) center / 100% 1px no-repeat, linear-gradient(currentColor 0 0) center / 1px 100% no-repeat;
-  color: var(--hm-annotation);
-}
 .pin[data-hidden] { display: none; }
 .pin { gap: 2px; grid-auto-flow: column; }
 .pin .pc { display: none; width: 9px; height: 9px; }
@@ -606,8 +598,6 @@ kbd {
 .pdiff .del .tx { color: var(--fg2); text-decoration: line-through; text-decoration-color: var(--fg3); }
 .pdiff .dattr { padding: 3px 10px 5px; background: var(--row); color: var(--fg3); font: 11px/14px var(--font); }
 .item .meta .n.edit { font-family: var(--mono); font-size: 11px; line-height: 16px; -webkit-line-clamp: 2; }
-.pop-foot .btn { padding: 0 6px; gap: 3px; }
-@media (max-width: 355px) { .pop-foot kbd { display: none; } }
 .pop-foot .grow { flex: 1; }
 
 /* ---------- List / history ---------- */
@@ -732,6 +722,7 @@ kbd {
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
+  .tip[data-hint] { transition: none; }
   .float, .float[data-open] { scale: 1; }
   .float { transition: opacity 120ms ease, visibility 0s linear 120ms; }
   .fixp, .fixp[data-open] { transform: none; }

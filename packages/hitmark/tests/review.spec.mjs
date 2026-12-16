@@ -41,9 +41,9 @@ async function mount(page, mode, options = {}) {
   }, { moduleURL, mode, scope, options });
 }
 
-async function point(page, note) {
+async function point(page, note, x = 100) {
   await page.keyboard.press('c');
-  await page.mouse.click(100, 25);
+  await page.mouse.click(x, 25);
   await writeNote(page, note);
   await save(page);
   await page.keyboard.press('Escape');
@@ -169,8 +169,8 @@ test('extended guest sends keep the original note resolved across inbox checks a
     await owner.getByRole('button', { name: 'Check inbox' }).click();
     await expect(owner.getByRole('status')).toContainText('rejected');
   };
-  const send = async (text, name) => {
-    await point(page, text);
+  const send = async (text, name, x) => {
+    await point(page, text, x);
     await page.getByRole('button', { name: 'Share feedback' }).click();
     await page.getByLabel('Name (optional)').fill(name);
     await page.getByRole('button', { name: 'Send feedback' }).click();
@@ -190,7 +190,7 @@ test('extended guest sends keep the original note resolved across inbox checks a
   await page.reload();
   await mount(page, 'mountGuestReview', { receiver });
   await page.getByRole('button', { name: 'Add feedback' }).click();
-  await send('Second guest note', 'New display name');
+  await send('Second guest note', 'New display name', 200);
   expect(packets[1].notes).toHaveLength(2);
   expect(packets[1].notes[0]).toEqual(packets[0].notes[0]);
   expect(packets[1].submissionId).not.toBe(packets[0].submissionId);

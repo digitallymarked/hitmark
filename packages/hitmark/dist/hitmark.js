@@ -366,6 +366,7 @@ kbd {
 }
 .tip:not(:has(kbd)) { padding-right: 8px; }
 .tip[data-open] { opacity: 1; }
+.tip[data-hint]:not([data-open]) { transition: none; }
 
 /* ---------- Pick overlay, highlight, drawing ---------- */
 .catcher { position: fixed; inset: 0; pointer-events: auto; cursor: crosshair; display: none; }
@@ -459,18 +460,9 @@ kbd {
 .root .pin[data-dragging] { pointer-events: none; }
 .pin:is([data-dragging], [data-settling])::before, .pin:is([data-dragging], [data-settling])::after { display: none; }
 .root .pins .pin[data-dragging] { opacity: 1; box-shadow: 0 0 0 1.5px var(--page-halo), 0 10px 22px rgba(0,0,0,0.32); }
-.catcher[data-on] ~ .pins .grip { pointer-events: none !important; cursor: auto !important; }
-.catcher[data-on] ~ .pins .grip::after { display: none; }
-.catcher[data-mode="move"][data-on] ~ .pins .pin { pointer-events: none !important; }
-.root > .pin[data-dragging] { opacity: 0.65; }
 .drag-dot, .drag-line { position: fixed; pointer-events: none; background: var(--hm-annotation-fill); }
 .drag-line { left: 0; top: -0.5px; width: 1px; height: 1px; transform-origin: 0 50%; }
 .drag-dot { left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--page-halo); z-index: 2; }
-.catcher[data-mode="move"][data-on] ~ .drag-dot::before {
-  content: ""; position: absolute; inset: -4px;
-  background: linear-gradient(currentColor 0 0) center / 100% 1px no-repeat, linear-gradient(currentColor 0 0) center / 1px 100% no-repeat;
-  color: var(--hm-annotation);
-}
 .pin[data-hidden] { display: none; }
 .pin { gap: 2px; grid-auto-flow: column; }
 .pin .pc { display: none; width: 9px; height: 9px; }
@@ -601,8 +593,6 @@ kbd {
 .pdiff .del .tx { color: var(--fg2); text-decoration: line-through; text-decoration-color: var(--fg3); }
 .pdiff .dattr { padding: 3px 10px 5px; background: var(--row); color: var(--fg3); font: 11px/14px var(--font); }
 .item .meta .n.edit { font-family: var(--mono); font-size: 11px; line-height: 16px; -webkit-line-clamp: 2; }
-.pop-foot .btn { padding: 0 6px; gap: 3px; }
-@media (max-width: 355px) { .pop-foot kbd { display: none; } }
 .pop-foot .grow { flex: 1; }
 
 /* ---------- List / history ---------- */
@@ -727,6 +717,7 @@ kbd {
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
+  .tip[data-hint] { transition: none; }
   .float, .float[data-open] { scale: 1; }
   .float { transition: opacity 120ms ease, visibility 0s linear 120ms; }
   .fixp, .fixp[data-open] { transform: none; }
@@ -2518,6 +2509,7 @@ kbd {
   var DOT_SIZE = 36;
   var uid = () => Math.random().toString(36).slice(2, 10);
   var NOTE_VERSION = 2;
+  var MOVE_HINT_LIMIT = 3;
   var MAX_FILE = 50 * 1024 * 1024;
   var TEXT_INLINE = 16 * 1024;
   var TEXT_EXT = /^(md|markdown|txt|json|css|html?|csv)$/;
@@ -2747,7 +2739,6 @@ kbd {
       this.popDrop = h("div", { class: "drop" }, this.popNote);
       this.popThumbs = h("div", { class: "thumbs", "aria-label": "Attachments" });
       this.actAttach = h("button", { class: "act", type: "button", title: this.guest ? "Attach PNG or JPEG (up to 5 MiB)" : "Attach images, videos or files (max 50 MB each)" }, icon("clip"), "Attach");
-      this.popMove = h("button", { class: "btn", type: "button", title: "Move note (M on a focused pin)" }, icon("point"), "Move");
       this.popDelete = h("button", { class: "btn danger", type: "button", title: `Delete note (undo: ${undoKeys})` }, icon("trash"), "Delete");
       this.popRevert = h("button", { class: "btn", type: "button", title: `Put the original text back and drop this edit (undo: ${undoKeys})` }, icon("undo"), "Revert");
       this.popDiff = h("div", { class: "pdiff", "aria-label": "Text change" });
@@ -2771,7 +2762,7 @@ kbd {
         this.popDrop,
         this.popThumbs,
         h("div", { class: "actions" }, this.actAttach),
-        h("div", { class: "pop-foot" }, this.popDelete, this.popMove, this.popRevert, this.popResolve, h("span", { class: "grow" }), this.popSave)
+        h("div", { class: "pop-foot" }, this.popDelete, this.popRevert, this.popResolve, h("span", { class: "grow" }), this.popSave)
       );
       this.lCount = h("span");
       this.tabBatch = h("button", { type: "button", role: "tab", "aria-selected": "true" }, "Batch");
@@ -2940,7 +2931,10 @@ kbd {
         (this.offs ||= []).push(() => t.removeEventListener(ev, fn, opt));
       };
       on(window, "keydown", (e) => this.onKey(e), true);
-      on(window, "scroll", () => this.schedule(), { capture: true, passive: true });
+      on(window, "scroll", () => {
+        if (this.tipHandle) this.hideTip();
+        this.schedule();
+      }, { capture: true, passive: true });
       const refit = () => {
         if (!this.fitRaf) this.fitRaf = this.frame(() => (this.fitRaf = 0, this.placeToolbar(), this.schedule()));
         this.clearAfter(this.fitT);
@@ -3008,9 +3002,6 @@ kbd {
       for (const ev of ["pointerleave", "focusout", "pointerdown"]) this.toolbar.addEventListener(ev, () => this.hideTip());
       this.toolbar.addEventListener("pointerdown", () => this.tipMuted = true);
       this.toolbar.addEventListener("pointerleave", () => this.tipMuted = false);
-      this.catcher.addEventListener("click", (e) => {
-        if (this.mode === "move") this.finishMove(e.clientX, e.clientY);
-      });
       this.catcher.addEventListener("pointermove", (e) => this.onCatcherMove(e));
       this.catcher.addEventListener("pointerdown", (e) => this.onCatcherDown(e));
       this.catcher.addEventListener("pointerup", (e) => this.onCatcherUp(e));
@@ -3021,14 +3012,12 @@ kbd {
         this.schedule();
       });
       this.catcher.addEventListener("pointercancel", () => {
-        this.cancelMove();
         this.drag = null;
         this.drawing.removeAttribute("data-on");
       });
       this.catcher.addEventListener("wheel", (e) => this.onCatcherWheel(e), { passive: false });
       this.pop.querySelector("[data-close]").addEventListener("click", () => this.closeActive(true));
       this.popSave.addEventListener("click", () => this.closeActive(true));
-      this.popMove.addEventListener("click", () => this.startMove(this.active?.ann));
       this.popDelete.addEventListener("click", () => this.active && this.deleteAnn(this.active.ann));
       this.popResolve.addEventListener("click", () => this.active && this.resolveAnn(this.active.ann));
       this.popRevert.addEventListener("click", () => this.active && this.revertEdit(this.active.ann));
@@ -3300,23 +3289,26 @@ kbd {
       this.setXY(panel, clamp(px, 8, innerWidth - pw - 8), clamp(py, 8, innerHeight - ph - 8));
       panel.style.setProperty("--origin", `${corner[0] === "b" ? "bottom" : "top"} ${corner[1] === "r" ? "right" : "left"}`);
     }
-    showTip(b, immediate) {
+    showTip(b, immediate, pin) {
       this.clearAfter(this.tipT);
       const show = () => {
-        this.tip.replaceChildren(b.dataset.tip, ...b.dataset.keys ? [h("kbd", null, b.dataset.keys)] : []);
+        this.tipHandle = pin ? b : null;
+        this.tip.toggleAttribute("data-hint", !!pin);
+        this.tip.replaceChildren(pin ? "Drag to move" : b.dataset.tip, ...b.dataset.keys ? [h("kbd", null, b.dataset.keys)] : []);
         const r = b.getBoundingClientRect();
         const tw = this.tip.offsetWidth;
-        const above = this.tb.corner[0] === "b";
+        const above = pin ? r.top >= 44 && (pin.dataset.q[0] === "d" || r.bottom + 44 > innerHeight) : this.tb.corner[0] === "b";
         this.setXY(this.tip, clamp(r.left + r.width / 2 - tw / 2, 8, innerWidth - tw - 8), above ? r.top - 36 : r.bottom + 10);
         this.tip.setAttribute("data-open", "");
-        this.lastTipAt = Date.now();
+        if (!pin) this.lastTipAt = Date.now();
       };
       if (immediate || Date.now() - this.lastTipAt < 400) show();
       else this.tipT = this.after(show, 450);
     }
     hideTip() {
       this.clearAfter(this.tipT);
-      if (this.tip.hasAttribute("data-open")) this.lastTipAt = Date.now();
+      if (!this.tipHandle && this.tip.hasAttribute("data-open")) this.lastTipAt = Date.now();
+      this.tipHandle = null;
       this.tip.removeAttribute("data-open");
     }
     // ================================================================ Modes & picking
@@ -3327,8 +3319,8 @@ kbd {
       }
       this.setMode(this.mode === mode ? null : mode);
     }
-    setMode(mode, settle = false) {
-      this.resetMove(settle);
+    setMode(mode) {
+      this.cancelMove();
       if (this.editing && mode !== "text") this.commitEdit();
       if (this.mode !== mode) this.selection = [];
       this.mode = mode;
@@ -3357,7 +3349,6 @@ kbd {
     onCatcherMove(e) {
       const x = e.clientX;
       const y = e.clientY;
-      if (this.mode === "move") return this.previewMove(x, y);
       if (this.drag && !this.drag.text) {
         const dx = x - this.drag.x;
         const dy = y - this.drag.y;
@@ -3381,7 +3372,6 @@ kbd {
     onCatcherDown(e) {
       e.preventDefault();
       if (e.button !== 0) return;
-      if (this.mode === "move") return;
       this.downAt = { x: e.clientX, y: e.clientY };
       this.setHoverArea(null);
       if (this.active) this.closeActive(true, true);
@@ -3396,7 +3386,6 @@ kbd {
       }
     }
     onCatcherUp(e) {
-      if (this.mode === "move") return;
       const d0 = this.downAt;
       this.downAt = null;
       if (d0 && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) < 4 && !this.bypassArea(e)) {
@@ -3425,7 +3414,7 @@ kbd {
         } else this.openPop(this.draft("point", { x: d.x, y: d.y }));
         return;
       }
-      if (this.mode === "element") {
+      if (this.mode === "element" && d0) {
         const el = this.elementAt(e.clientX, e.clientY);
         if (el) this.pickElement(el, e.shiftKey || e.altKey || e.metaKey);
       }
@@ -3535,11 +3524,6 @@ kbd {
         if (this.guest) ann.reviewSelectors = o.elements.map(this.guest.selector);
       }
     }
-    moveOrigin(ann) {
-      const box2 = this.pinBoxes?.get(ann.id);
-      if (ann.kind !== "area" && box2) return { x: box2.ax, y: box2.ay };
-      return this.geom(ann) || { x: innerWidth / 2, y: innerHeight / 2 };
-    }
     trackPin(e) {
       const d = this.pinDown;
       if (!d || d.pointerId !== e.pointerId) return;
@@ -3559,7 +3543,7 @@ kbd {
           this.pinDown = null;
           return;
         }
-        if (!up) d.handle.setPointerCapture(e.pointerId);
+        if (!up && d.handle === d.pin) d.pin.setPointerCapture(e.pointerId);
         if (this.active?.ann === d.ann) this.closeActive(true, true);
         this.hoverEl = null;
         this.setHoverArea(null);
@@ -3570,8 +3554,15 @@ kbd {
       }
       const x = d.origin.x + dx;
       const y = d.origin.y + dy;
-      if (up) return moved ? this.finishMove(x, y) : this.cancelMove(true);
-      this.previewMove(x, y, d.box.ax + dx, d.box.ay + dy);
+      if (up) {
+        this.cancelMove(true);
+        if (moved) this.moveAnn(d.ann, x, y);
+        return;
+      }
+      this.moving.x = x;
+      this.moving.y = y;
+      this.pinMotion.move(d.box.ax + dx, d.box.ay + dy);
+      this.schedule();
     }
     animatePin(pin, box2) {
       this.pinMotion?.stop();
@@ -3658,84 +3649,39 @@ kbd {
       draw();
       wake();
     }
-    startMove(ann) {
-      if (!this.movable(ann) || this.peek || this.ui.collapsed || this.ui.hidden) return;
-      this.closeActive(true, true);
-      const n = this.batch.annotations.indexOf(ann) + 1;
-      if (!n) return;
-      this.togglePanel(null);
-      this.setMarksHidden(false);
-      this.setMode("move");
-      const { x, y } = this.moveOrigin(ann);
-      const box2 = this.pinBoxes?.get(ann.id);
-      const pin = box2 && this.pins.querySelector(`.pin[data-id="${ann.id}"]`);
-      if (pin) {
-        pin.setAttribute("data-dragging", "");
-        this.moving = { ann, pin };
-        this.animatePin(pin, box2);
-      } else {
-        const ghost = h("div", { class: "pin", "data-q": "ur", "data-dragging": "", "aria-hidden": "true" }, String(n));
-        this.root.append(ghost);
-        this.setXY(ghost, x + GAP, y - GAP - 18);
-        this.moving = { ann, ghost };
-        this.animatePin(ghost, { x: Math.round(x + GAP), y: Math.round(y - GAP - 18), ax: x, ay: y, cx: 0, cy: 18 });
-      }
-      this.previewMove(x, y);
-      this.announce(`Click where note ${n} should point. Esc cancels.`);
-    }
-    previewMove(x, y, ax = x, ay = y) {
-      const m = this.moving;
-      m.x = x;
-      m.y = y;
-      this.pinMotion.move(ax, ay);
-      this.schedule();
-    }
-    resetMove(settle = false) {
+    cancelMove(settle = false) {
+      if (this.tipHandle) this.hideTip();
       const d = this.pinDown;
       this.pinDown = null;
-      if (settle && this.moving?.pin) this.pinMotion?.release();
+      if (settle && this.moving) this.pinMotion?.release();
       else this.pinMotion?.stop();
-      if (!this.moving) return;
       if (d?.handle.hasPointerCapture(d.pointerId)) d.handle.releasePointerCapture(d.pointerId);
-      const { pin, ghost } = this.moving;
-      pin?.removeAttribute("data-dragging");
-      ghost?.remove();
+      if (!this.moving) return;
+      this.moving.pin.removeAttribute("data-dragging");
       this.root.removeAttribute("data-dragging");
       this.moving = null;
       this.schedule();
-    }
-    cancelMove(settle = false) {
-      if (this.mode === "move") this.setMode(null, settle);
-      else this.resetMove(settle);
-    }
-    finishMove(x, y) {
-      const { ann } = this.moving;
-      this.cancelMove(true);
-      this.moveAnn(ann, x, y);
     }
     movable(ann) {
       return ann && !ann.draft && ann.kind !== "text" && !ann.resolved && !ann._leaving && !this.archiving && this.isHere(ann);
     }
     moveAnn(ann, x, y) {
-      const i = this.batch.annotations.indexOf(ann);
-      if (i < 0 || !this.movable(ann)) return;
+      if (!this.movable(ann) || !this.batch.annotations.includes(ann)) return;
       const el = this.elementAt(x, y);
-      if (!el) return;
-      if (!ann.detached) {
-        const origin = this.moveOrigin(ann);
-        if (Math.hypot(x - origin.x, y - origin.y) < 4) return;
-        if (ann.kind === "element" && ann.targets.length === 1 && this.elementsOf(ann)[0] === el) return;
-      }
-      const entry = this.record(`Move note ${i + 1}`, [this.stateOf(ann)]);
+      if (!el || ann.kind === "element" && ann.targets.length === 1 && this.elementsOf(ann)[0] === el) return;
       const rect = ann.area && { left: x, top: y, w: ann.area.w, h: ann.area.h };
       this.setAnchor(ann, { x, y, el, rect, elements: [el] });
       delete ann.detached;
       delete ann.changed;
       ann.fp = this.fingerprint(ann);
+      const moves = this.ui.moves ?? 0;
+      if (moves < MOVE_HINT_LIMIT) {
+        this.ui.moves = moves + 1;
+        this.store.saveUI(this.ui);
+      }
       this.persist();
       this.flush();
       this.schedule();
-      this.showToast({ msg: "Note moved", undo: () => this.undoEntry(entry) });
     }
     // Target of a point (viewport x, y). On a background, a big container or a container's padding /
     // gap: the container (short text), the nearest element, and the siblings the point sits between.
@@ -3859,20 +3805,13 @@ kbd {
         return;
       }
       if (this.ui.collapsed) return;
-      if ((this.moving || this.pinDown) && e.key === "Escape") {
+      if (this.pinDown && e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
         return this.cancelMove(true);
       }
       if (isEditableEvent(e)) return;
       const stop = () => (e.preventDefault(), e.stopPropagation());
-      if (this.mode === "move" && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        const { x, y } = this.moving;
-        if (e.key === "Enter") return void (stop(), this.finishMove(x, y));
-        const d = e.shiftKey ? 10 : 4;
-        const step = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key];
-        if (step) return void (stop(), this.previewMove(clamp(x + step[0], 0, innerWidth - 1), clamp(y + step[1], 0, innerHeight - 1)));
-      }
       const ur = isUndoKey(e);
       if (ur) {
         const f = document.activeElement;
@@ -5205,7 +5144,6 @@ kbd {
       this.popSub.title = sub;
       this.popNote.value = ann.note || "";
       const isText = ann.kind === "text";
-      this.popMove.style.display = this.movable(ann) ? "" : "none";
       this.popDelete.style.visibility = ann.draft ? "hidden" : "visible";
       this.popDelete.style.display = isText ? "none" : "";
       this.popRevert.style.display = isText && !ann.resolved ? "" : "none";
@@ -5918,6 +5856,7 @@ kbd {
       const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => (!a.resolved || a._leaving) && !a.detached && !this.settling && this.isHere(a)));
       for (const pin of [...this.pins.children]) {
         if (want.has(pin.dataset.id)) continue;
+        if (this.tipHandle === pin) this.hideTip();
         if (this.pinMotion?.pin === pin) this.cancelMove();
         pin.remove();
       }
@@ -5927,21 +5866,24 @@ kbd {
         if (!pin) {
           pin = h("button", { class: "pin", type: "button", role: "listitem", "data-id": id, "data-kind": ann.kind }, h("span"), h("span", { class: "pc", "aria-hidden": "true" }, icon("check")), h("i", { class: "cd", "aria-hidden": "true" }));
           pin.addEventListener("keydown", (e) => {
-            if (!["KeyR", "KeyM"].includes(e.code) || this.moving || e.metaKey || e.ctrlKey || e.altKey) return;
+            if (e.code !== "KeyR" || this.moving || e.metaKey || e.ctrlKey || e.altKey) return;
             e.preventDefault();
             e.stopPropagation();
-            const a = this.batch.annotations.find((x) => x.id === id);
-            if (e.code === "KeyM") this.startMove(a);
-            else this.resolveAnn(a);
+            this.resolveAnn(this.batch.annotations.find((x) => x.id === id));
           });
           const down = (e) => {
             e.stopPropagation();
-            if (e.button !== 0 || this.pinDown || this.moving) return;
+            this.hideTip();
+            if (e.button !== 0 || this.pinDown) return;
             this.draggedPin = null;
             const a = this.batch.annotations.find((x) => x.id === id);
             if (!this.movable(a) || this.ui.collapsed || this.ui.marksHidden || this.peek || this.ui.hidden) return;
             const box2 = this.pinBoxes.get(id);
-            if (box2) this.pinDown = { pin, handle: e.currentTarget, ann: a, box: box2, pointerId: e.pointerId, x: e.clientX, y: e.clientY, origin: this.moveOrigin(a) };
+            if (!box2) return;
+            const handle2 = e.currentTarget;
+            if (handle2 !== pin) handle2.setPointerCapture(e.pointerId);
+            const origin = a.kind === "area" ? this.geom(a) : { x: box2.ax, y: box2.ay };
+            this.pinDown = { pin, handle: handle2, ann: a, box: box2, pointerId: e.pointerId, x: e.clientX, y: e.clientY, origin };
           };
           const click = (e) => {
             if (this.moving || this.draggedPin === pin && e.detail) return;
@@ -5950,12 +5892,20 @@ kbd {
           };
           pin.addEventListener("pointerdown", down);
           pin.addEventListener("click", click);
-          if (ann.kind === "point") {
-            const grip = h("span", { class: "grip", "data-id": id, "aria-hidden": "true" });
-            grip.addEventListener("pointerdown", down);
-            grip.addEventListener("click", click);
-            this.pins.append(pin, grip);
-          } else this.pins.append(pin);
+          this.pins.append(pin);
+          const handle = ann.kind === "point" ? h("span", { class: "grip", "data-id": id, "aria-hidden": "true" }) : pin;
+          if (handle !== pin) {
+            handle.addEventListener("pointerdown", down);
+            handle.addEventListener("click", click);
+            this.pins.append(handle);
+          }
+          handle.addEventListener("pointerenter", (e) => {
+            if (e.buttons || this.ui.moves >= MOVE_HINT_LIMIT || !pin.hasAttribute("data-movable") || this.pinDown || this.pinMotion || this.drag || this.endDrag) return;
+            if (!this.ui.collapsed && !this.ui.hidden && !this.ui.marksHidden && !this.peek) this.showTip(handle, true, pin);
+          });
+          handle.addEventListener("pointerleave", () => {
+            if (this.tipHandle === handle) this.hideTip();
+          });
           pin.addEventListener("pointerenter", () => (this.hoverPin = this.batch.annotations.find((x) => x.id === id), this.schedule()));
           pin.addEventListener("focus", () => (this.focusPin = id, this.schedule()));
           pin.addEventListener("blur", () => (this.focusPin = null, this.schedule()));
@@ -5969,7 +5919,7 @@ kbd {
         pin.toggleAttribute("data-new", isNewSinceCopy(this.batch, ann));
         pin.toggleAttribute("data-leaving", !!ann._leaving);
         pin.title = ann.changed ? "Changed, check it" : copied ? "Copied" : "";
-        pin.setAttribute("aria-label", `Note ${i + 1}${copied ? " (copied)" : ""}${ann.changed ? " (changed, check it)" : ""}${ann.note ? ": " + ann.note.slice(0, 60) : ""}. Press R to resolve.${this.movable(ann) ? " Press M to move." : ""}`);
+        pin.setAttribute("aria-label", `Note ${i + 1}${copied ? " (copied)" : ""}${ann.changed ? " (changed, check it)" : ""}${ann.note ? ": " + ann.note.slice(0, 60) : ""}. Press R to resolve.`);
         pin.toggleAttribute("data-active", this.active?.ann === ann);
         const g = this.geom(ann);
         const visible = this.moving?.pin === pin || g && g.y + g.h > -24 && g.y < innerHeight + 24 && g.x + g.w > -24 && g.x < innerWidth + 24;
