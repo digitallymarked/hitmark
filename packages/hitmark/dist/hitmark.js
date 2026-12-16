@@ -3666,11 +3666,33 @@ kbd {
       return ann && !ann.draft && ann.kind !== "text" && !ann.resolved && !ann._leaving && !this.archiving && this.isHere(ann);
     }
     moveAnn(ann, x, y) {
-      if (!this.movable(ann) || !this.batch.annotations.includes(ann)) return;
+      const i = this.batch.annotations.indexOf(ann);
+      if (i < 0 || !this.movable(ann)) return;
       const el = this.elementAt(x, y);
-      if (!el || ann.kind === "element" && ann.targets.length === 1 && this.elementsOf(ann)[0] === el) return;
+      const next = { ...ann };
+      if (!el || ann.kind === "element" && ann.targets.length === 1 && this.elementsOf(next)[0] === el) return;
       const rect = ann.area && { left: x, top: y, w: ann.area.w, h: ann.area.h };
-      this.setAnchor(ann, { x, y, el, rect, elements: [el] });
+      this.setAnchor(next, { x, y, el, rect, elements: [el] });
+      const placement = (a) => {
+        const p = a.point || a.area;
+        return JSON.stringify([
+          a.anchor?.selector,
+          a.anchor?.dx,
+          a.anchor?.dy,
+          p?.x,
+          p?.y,
+          p?.vx,
+          p?.vy,
+          p?.w,
+          p?.h,
+          a.container?.selector,
+          a.targets.map((t) => t.selector)
+        ]);
+      };
+      if (placement(next) === placement(ann)) return;
+      const entry = this.record(`Move note ${i + 1}`, [this.stateOf(ann)]);
+      for (const key of Object.keys(ann)) if (!(key in next)) delete ann[key];
+      Object.assign(ann, next);
       delete ann.detached;
       delete ann.changed;
       ann.fp = this.fingerprint(ann);
@@ -3682,6 +3704,7 @@ kbd {
       this.persist();
       this.flush();
       this.schedule();
+      this.showToast({ msg: "Note moved", undo: () => this.undoEntry(entry) });
     }
     // Target of a point (viewport x, y). On a background, a big container or a container's padding /
     // gap: the container (short text), the nearest element, and the siblings the point sits between.
