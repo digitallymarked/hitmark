@@ -447,10 +447,21 @@ kbd {
 }
 /* Hover: see through the body to what is underneath; the number stays legible. */
 @media (hover: hover) and (pointer: fine) {
-  .pin:hover:not([data-active]):not([data-leaving]) { background: color-mix(in srgb, var(--hm-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); scale: 1.06; box-shadow: 0 0 0 1.5px var(--page-halo), 0 4px 10px rgba(0, 0, 0, 0.26); }
+  .pin:hover:not([data-dragging], [data-settling]):not([data-active]):not([data-leaving]) { background: color-mix(in srgb, var(--hm-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); scale: 1.06; box-shadow: 0 0 0 1.5px var(--page-halo), 0 4px 10px rgba(0, 0, 0, 0.26); }
 }
 .pin > span { animation: pin-in 250ms var(--spring); display: block; }
 .pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 2px var(--page-halo), 0 0 0 4px var(--page-ring), 0 2px 6px rgba(0,0,0,0.22); }
+.root:not([data-leaving], [data-peek], [data-marks-hidden], [data-collapsed]) .pin[data-movable]:not([data-leaving]) { touch-action: none; cursor: grab; }
+.root[data-dragging], .root[data-dragging] * { cursor: grabbing !important; }
+.root .pin:is([data-dragging], [data-settling]) { scale: none; transition: none; z-index: 1; }
+.root .pins .pin[data-dragging] { opacity: 1; box-shadow: 0 0 0 1.5px var(--page-halo), 0 10px 22px rgba(0,0,0,0.32); }
+.catcher[data-mode="move"][data-on] ~ .pins .pin, .root > .pin[data-dragging] { pointer-events: none; }
+.root > .pin[data-dragging] { opacity: 0.65; translate: calc(var(--x) + 8px) calc(var(--y) - 26px); }
+.root > .pin[data-dragging]::before {
+  content: ""; position: absolute; left: -16px; top: 18px; width: 16px; height: 16px;
+  background: linear-gradient(currentColor 0 0) center / 100% 2px no-repeat, linear-gradient(currentColor 0 0) center / 2px 100% no-repeat;
+  color: var(--hm-annotation);
+}
 .pin[data-hidden] { display: none; }
 .pin { gap: 2px; grid-auto-flow: column; }
 .pin .pc { display: none; width: 9px; height: 9px; }
@@ -581,6 +592,8 @@ kbd {
 .pdiff .del .tx { color: var(--fg2); text-decoration: line-through; text-decoration-color: var(--fg3); }
 .pdiff .dattr { padding: 3px 10px 5px; background: var(--row); color: var(--fg3); font: 11px/14px var(--font); }
 .item .meta .n.edit { font-family: var(--mono); font-size: 11px; line-height: 16px; -webkit-line-clamp: 2; }
+.pop-foot .btn { padding: 0 6px; gap: 3px; }
+@media (max-width: 355px) { .pop-foot kbd { display: none; } }
 .pop-foot .grow { flex: 1; }
 
 /* ---------- List / history ---------- */

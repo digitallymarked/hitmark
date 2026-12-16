@@ -165,6 +165,7 @@ export class Hitmark {
   }
 
   routeChanged() {
+    this.cancelMove();
     const from = this.route;
     if (this.editing) this.commitEdit();
     this.closeActive(true, true);
@@ -267,6 +268,7 @@ export class Hitmark {
     this.popDrop = h('div', { class: 'drop' }, this.popNote);
     this.popThumbs = h('div', { class: 'thumbs', 'aria-label': 'Attachments' });
     this.actAttach = h('button', { class: 'act', type: 'button', title: this.guest ? 'Attach PNG or JPEG (up to 5 MiB)' : 'Attach images, videos or files (max 50 MB each)' }, icon('clip'), 'Attach');
+    this.popMove = h('button', { class: 'btn', type: 'button', title: 'Move note (M on a focused pin)' }, icon('point'), 'Move');
     this.popDelete = h('button', { class: 'btn danger', type: 'button', title: `Delete note (undo: ${undoKeys})` }, icon('trash'), 'Delete');
     this.popRevert = h('button', { class: 'btn', type: 'button', title: `Put the original text back and drop this edit (undo: ${undoKeys})` }, icon('undo'), 'Revert');
     this.popDiff = h('div', { class: 'pdiff', 'aria-label': 'Text change' });
@@ -290,7 +292,7 @@ export class Hitmark {
       this.popDrop,
       this.popThumbs,
       h('div', { class: 'actions' }, this.actAttach),
-      h('div', { class: 'pop-foot' }, this.popDelete, this.popRevert, this.popResolve, h('span', { class: 'grow' }), this.popSave),
+      h('div', { class: 'pop-foot' }, this.popDelete, this.popMove, this.popRevert, this.popResolve, h('span', { class: 'grow' }), this.popSave),
     );
 
     // ---- List panel (batch + history)
@@ -476,7 +478,8 @@ export class Hitmark {
     on(window, 'pointerdown', (e) => this.onOutside(e), true);
     this.watchRoutes(on);
     on(window, 'keyup', (e) => this.peek && e.key === '.' && this.setPeek(false), true);
-    on(window, 'blur', () => this.setPeek(false));
+    on(window, 'blur', () => (this.cancelMove(), this.setPeek(false)));
+    for (const ev of ['pointermove', 'pointerup', 'pointercancel']) on(window, ev, (e) => this.trackPin(e), true);
     // The undo history dies with the page: free the blobs only it was keeping.
     on(window, 'pagehide', () => this.gcBlobs(true));
     this.mo = new MutationObserver((recs) => {
@@ -539,6 +542,9 @@ export class Hitmark {
     this.toolbar.addEventListener('pointerleave', () => (this.tipMuted = false));
 
     // ---- Catcher: point / area / element picking
+    this.catcher.addEventListener('click', (e) => {
+      if (this.mode === 'move') this.finishMove(e.clientX, e.clientY);
+    });
     this.catcher.addEventListener('pointermove', (e) => this.onCatcherMove(e));
     this.catcher.addEventListener('pointerdown', (e) => this.onCatcherDown(e));
     this.catcher.addEventListener('pointerup', (e) => this.onCatcherUp(e));
@@ -549,6 +555,7 @@ export class Hitmark {
       this.schedule();
     });
     this.catcher.addEventListener('pointercancel', () => {
+      this.cancelMove();
       this.drag = null;
       this.drawing.removeAttribute('data-on');
     });
@@ -557,6 +564,7 @@ export class Hitmark {
     // ---- Popover
     this.pop.querySelector('[data-close]').addEventListener('click', () => this.closeActive(true));
     this.popSave.addEventListener('click', () => this.closeActive(true));
+    this.popMove.addEventListener('click', () => this.startMove(this.active?.ann));
     this.popDelete.addEventListener('click', () => this.active && this.deleteAnn(this.active.ann));
     this.popResolve.addEventListener('click', () => this.active && this.resolveAnn(this.active.ann));
     this.popRevert.addEventListener('click', () => this.active && this.revertEdit(this.active.ann));
@@ -885,6 +893,7 @@ export class Hitmark {
   }
 
   setMode(mode) {
+    this.resetMove();
     if (this.editing && mode !== 'text') this.commitEdit();
     if (this.mode !== mode) this.selection = [];
     this.mode = mode;
@@ -916,6 +925,7 @@ export class Hitmark {
   onCatcherMove(e) {
     const x = e.clientX;
     const y = e.clientY;
+    if (this.mode === 'move') return this.previewMove(x, y);
     if (this.drag && !this.drag.text) {
       const dx = x - this.drag.x;
       const dy = y - this.drag.y;
@@ -940,6 +950,7 @@ export class Hitmark {
   onCatcherDown(e) {
     e.preventDefault();
     if (e.button !== 0) return;
+    if (this.mode === 'move') return;
     this.downAt = { x: e.clientX, y: e.clientY };
     this.setHoverArea(null);
     if (this.active) this.closeActive(true, true);
@@ -955,6 +966,7 @@ export class Hitmark {
   }
 
   onCatcherUp(e) {
+    if (this.mode === 'move') return;
     // A plain click (under 4px of travel) inside a saved area opens that area, in any mode. A drag that
     // starts inside one still draws (nested areas); Alt-click (Shift/⌘ in element mode) bypasses it.
     const d0 = this.downAt;
@@ -1069,9 +1081,19 @@ export class Hitmark {
     if (this.ui.marksHidden) this.setMarksHidden(false); // a new note shows the annotations again
     // v: shape version. Notes without it were made by an older build (see backfill()).
     const ann = { id: uid(), v: NOTE_VERSION, kind, route: this.route, draft: true, note: '', created: Date.now(), attachments: [], targets: [] };
+    this.setAnchor(ann, o);
+    return ann;
+  }
+
+  setAnchor(ann, o) {
+    const { kind } = ann;
+    delete ann._els;
+    delete ann._anchor;
+    delete ann.anchor;
+    delete ann.container;
     if (this.guest) ann.reviewViewport = { width: innerWidth, height: innerHeight };
     if (kind === 'point') {
-      const el = this.elementAt(o.x, o.y);
+      const el = o.el || this.elementAt(o.x, o.y);
       ann.point = { x: Math.round(o.x + scrollX), y: Math.round(o.y + scrollY), vx: Math.round(o.x), vy: Math.round(o.y) };
       if (el) {
         this.pointDetails(ann, el, o.x, o.y);
@@ -1095,7 +1117,180 @@ export class Hitmark {
       ann._els = o.elements;
       if (this.guest) ann.reviewSelectors = o.elements.map(this.guest.selector);
     }
-    return ann;
+  }
+
+  moveOrigin(ann) {
+    const box = this.pinBoxes?.get(ann.id);
+    if (ann.kind === 'element' && box) return { x: box.ax, y: box.ay };
+    return this.geom(ann) || { x: innerWidth / 2, y: innerHeight / 2 };
+  }
+
+  trackPin(e) {
+    const d = this.pinDown;
+    if (!d || d.pointerId !== e.pointerId) return;
+    if (e.type === 'pointercancel') return this.cancelMove(true);
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    const up = e.type === 'pointerup';
+    const moved = Math.hypot(dx, dy) >= 4;
+    if (!this.moving) {
+      if (!moved) {
+        if (up) this.pinDown = null;
+        return;
+      }
+      if (!this.movable(d.ann) || !d.pin.isConnected) return this.cancelMove();
+      if (!up) d.pin.setPointerCapture(e.pointerId);
+      this.draggedPin = d.pin;
+      if (this.active?.ann === d.ann) this.closeActive(true, true);
+      this.hoverEl = null;
+      this.setHoverArea(null);
+      this.root.setAttribute('data-dragging', '');
+      d.pin.setAttribute('data-dragging', '');
+      this.moving = { ann: d.ann, pin: d.pin };
+      this.pinMotion?.stop();
+      if (!up && !prefersReducedMotion()) this.animatePin(d);
+    }
+    const x = d.origin.x + dx;
+    const y = d.origin.y + dy;
+    if (up) return moved ? this.finishMove(x, y) : this.cancelMove(true);
+    d.samples?.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
+    d.pin.style.translate = `${Math.round(d.box.l) + dx}px ${Math.round(d.box.t) + dy}px`;
+    this.previewMove(x, y);
+  }
+
+  animatePin(d) {
+    const { pin, box, x, y, t } = d;
+    pin.style.transformOrigin = `${x - Math.round(box.l)}px ${y - Math.round(box.t)}px`;
+    const samples = (d.samples = [{ x, y, t }]);
+    const lean = { value: 0, v: 0 };
+    const stretch = { value: 1, v: 0 };
+    const lift = { value: 1, v: 0 };
+    let raf, previous, direction = 0, released = false, elapsed = 0;
+    const stop = () => {
+      cancelAnimationFrame(raf);
+      d.samples = null;
+      pin.style.transform = '';
+      pin.style.transformOrigin = '';
+      pin.removeAttribute('data-settling');
+      this.pinMotion = null;
+    };
+    this.pinMotion = {
+      stop,
+      release() {
+        released = true;
+        lift.v = -4.4;
+        pin.setAttribute('data-settling', '');
+      },
+    };
+    const spring = (channel, target, dt) => {
+      channel.v += (440 * (target - channel.value) - (released ? 22 : 40) * channel.v) * dt;
+      channel.value += channel.v * dt;
+    };
+    const tick = (now) => {
+      if (!pin.isConnected || prefersReducedMotion()) return stop();
+      const ms = previous == null ? 1000 / 60 : clamp(now - previous, 0, 50);
+      previous = now;
+      if (released && (elapsed += ms) >= 450) return stop();
+      const last = samples[samples.length - 1];
+      while (samples.length > 1 && last.t - samples[0].t > 90) samples.shift();
+      const first = samples[0];
+      const span = last.t - first.t;
+      const moving = !released && now - last.t <= 60 && span > 0;
+      const vx = moving ? (last.x - first.x) / span : 0;
+      const vy = moving ? (last.y - first.y) / span : 0;
+      const speed = Math.hypot(vx, vy);
+      if (speed) direction = Math.atan2(vy, vx);
+      const steps = Math.ceil(ms / (1000 / 120));
+      for (let i = 0; i < steps; i++) {
+        const dt = ms / steps / 1000;
+        spring(lean, -clamp(vx * 14, -20, 20), dt);
+        spring(stretch, 1 + Math.min(speed * 0.1, 0.15), dt);
+        spring(lift, released ? 1 : 1.1, dt);
+      }
+      const s = stretch.value;
+      pin.style.transform = `scale(${lift.value}) rotate(${direction}rad) scale(${s}, ${1 / s}) rotate(${-direction}rad) rotate(${lean.value}deg)`;
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+  }
+
+  startMove(ann) {
+    if (!this.movable(ann) || this.peek || this.ui.collapsed || this.ui.hidden) return;
+    this.closeActive(true, true);
+    const n = this.batch.annotations.indexOf(ann) + 1;
+    if (!n) return;
+    this.togglePanel(null);
+    this.setMarksHidden(false);
+    this.setMode('move');
+    const ghost = h('div', { class: 'pin', 'data-kind': 'point', 'data-q': 'ur', 'data-dragging': '', 'aria-hidden': 'true' }, String(n));
+    this.root.append(ghost);
+    this.moving = { ann, ghost };
+    const { x, y } = this.moveOrigin(ann);
+    this.previewMove(x, y);
+    this.announce(`Click where note ${n} should point. Esc cancels.`);
+  }
+
+  previewMove(x, y) {
+    const m = this.moving;
+    m.x = x;
+    m.y = y;
+    if (m.ghost) this.setXY(m.ghost, x, y);
+    this.schedule();
+  }
+
+  resetMove(settle = false) {
+    const d = this.pinDown;
+    this.pinDown = null;
+    if (settle && this.moving?.pin) this.pinMotion?.release();
+    else this.pinMotion?.stop();
+    if (!this.moving) return;
+    if (d?.pin.hasPointerCapture(d.pointerId)) d.pin.releasePointerCapture(d.pointerId);
+    const { pin, ghost } = this.moving;
+    if (pin) {
+      pin.removeAttribute('data-dragging');
+      pin.style.translate = '';
+    }
+    ghost?.remove();
+    this.root.removeAttribute('data-dragging');
+    this.moving = null;
+    this.schedule();
+  }
+
+  cancelMove(settle = false) {
+    if (this.mode === 'move') this.setMode(null);
+    else this.resetMove(settle);
+  }
+
+  finishMove(x, y) {
+    const { ann } = this.moving;
+    this.cancelMove(true);
+    this.moveAnn(ann, x, y);
+  }
+
+  movable(ann) {
+    return ann && !ann.draft && ann.kind !== 'text' && !ann.resolved && !ann._leaving && !this.archiving && this.isHere(ann);
+  }
+
+  moveAnn(ann, x, y) {
+    const i = this.batch.annotations.indexOf(ann);
+    if (i < 0 || !this.movable(ann)) return;
+    const el = this.elementAt(x, y);
+    if (!el) return;
+    if (!ann.detached) {
+      const origin = this.moveOrigin(ann);
+      if (Math.hypot(x - origin.x, y - origin.y) < 4) return;
+      if (ann.kind === 'element' && ann.targets.length === 1 && this.elementsOf(ann)[0] === el) return;
+    }
+    const entry = this.record(`Move note ${i + 1}`, [this.stateOf(ann)]);
+    const rect = ann.area && { left: x, top: y, w: ann.area.w, h: ann.area.h };
+    this.setAnchor(ann, { x, y, el, rect, elements: [el] });
+    delete ann.detached;
+    delete ann.changed;
+    ann.fp = this.fingerprint(ann);
+    this.persist();
+    this.flush();
+    this.schedule();
+    this.showToast({ msg: 'Note moved', undo: () => this.undoEntry(entry) });
   }
 
   // Target of a point (viewport x, y). On a background, a big container or a container's padding /
@@ -1228,8 +1423,20 @@ export class Hitmark {
       return;
     }
     if (this.ui.collapsed) return;
+    if ((this.moving || this.pinDown) && e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      return this.cancelMove(true);
+    }
     if (isEditableEvent(e)) return; // text fields own their keys (native undo included)
     const stop = () => (e.preventDefault(), e.stopPropagation());
+    if (this.mode === 'move' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const { x, y } = this.moving;
+      if (e.key === 'Enter') return void (stop(), this.finishMove(x, y));
+      const d = e.shiftKey ? 10 : 4;
+      const step = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key];
+      if (step) return void (stop(), this.previewMove(clamp(x + step[0], 0, innerWidth - 1), clamp(y + step[1], 0, innerHeight - 1)));
+    }
     const ur = isUndoKey(e);
     if (ur) {
       // Only from the page body or our own chrome: a focused page control keeps its own behaviour.
@@ -1353,6 +1560,7 @@ export class Hitmark {
   // H / eye button: hide the annotations drawn on the page (pins, areas, edit markers), keep the toolbar.
   setMarksHidden(v) {
     if (v === !!this.ui.marksHidden) return;
+    if (v) this.cancelMove();
     this.ui.marksHidden = v;
     this.store.saveUI(this.ui);
     if (v && this.hoverArea) this.setHoverArea(null);
@@ -1363,6 +1571,7 @@ export class Hitmark {
   // Hold '.': a temporary hide, back on release.
   setPeek(v) {
     if (!!this.peek === v) return;
+    if (v) this.cancelMove();
     this.peek = v;
     this.root.toggleAttribute('data-peek', v);
   }
@@ -1549,6 +1758,7 @@ export class Hitmark {
   // Leave a text edit, and the popover when its note is about to be swapped. Closing may itself
   // record a step (an edited note); that step is then the one undone.
   settleForHistory(entry) {
+    this.cancelMove();
     if (this.editing) this.cancelEdit();
     if (entry && this.active && entry.items.some((it) => it.id === this.active.ann.id)) this.closeActive(true, true);
   }
@@ -2628,6 +2838,7 @@ export class Hitmark {
 
   // ================================================================ Popover
   openPop(ann) {
+    this.cancelMove();
     if (this.active && this.active.ann !== ann) this.closeActive(true, true);
     this.togglePanel(null);
     // Saved notes: remember how they looked, so a change made in the popover is one undo step.
@@ -2656,6 +2867,7 @@ export class Hitmark {
     this.popSub.title = sub;
     this.popNote.value = ann.note || '';
     const isText = ann.kind === 'text';
+    this.popMove.style.display = this.movable(ann) ? '' : 'none';
     this.popDelete.style.visibility = ann.draft ? 'hidden' : 'visible';
     this.popDelete.style.display = isText ? 'none' : '';
     this.popRevert.style.display = isText && !ann.resolved ? '' : 'none';
@@ -3390,6 +3602,7 @@ export class Hitmark {
     for (const a of this.batch.annotations.concat(this.active?.ann.draft ? [this.active.ann] : [])) {
       if ((a.resolved && !a._leaving) || a.detached || a.kind !== 'area' || this.settling || !this.isHere(a)) continue;
       const g = this.geom(a);
+      if (g && this.moving?.ann === a) Object.assign(g, { x: this.moving.x, y: this.moving.y });
       if (g) want.set(a.id, [a, g]);
     }
     for (const m of [...this.marks.children]) if (!want.has(m.dataset.id)) m.remove();
@@ -3408,7 +3621,12 @@ export class Hitmark {
     // Transient outlines: multi-selection, the element(s) of the open note, hovered pin.
     const els = [...this.selection];
     if (this.active && this.active.ann.kind === 'element') els.push(...this.elementsOf(this.active.ann));
-    if (this.hoverPin && this.hoverPin.kind !== 'area') els.push(...this.elementsOf(this.hoverPin));
+    if (this.moving) {
+      const { ann, x, y } = this.moving;
+      const el = this.elementAt(x, y);
+      if (el) els.push((ann.area && this.areaContainer({ left: x, top: y, w: ann.area.w, h: ann.area.h })) || el);
+    }
+    if (!this.moving && this.hoverPin && this.hoverPin.kind !== 'area') els.push(...this.elementsOf(this.hoverPin));
     const uniq = [...new Set(els)].filter((e) => e.isConnected);
     sync(this.outlines, uniq.length, () => h('div', { class: 'outline' }));
     uniq.forEach((el, i) => {
@@ -3431,13 +3649,24 @@ export class Hitmark {
       if (!pin) {
         pin = h('button', { class: 'pin', type: 'button', role: 'listitem', 'data-id': id, 'data-kind': ann.kind }, h('span'), h('span', { class: 'pc', 'aria-hidden': 'true' }, icon('check')), h('i', { class: 'cd', 'aria-hidden': 'true' }));
         pin.addEventListener('keydown', (e) => {
-          if (e.code !== 'KeyR' || e.metaKey || e.ctrlKey || e.altKey) return;
+          if (!['KeyR', 'KeyM'].includes(e.code) || this.moving || e.metaKey || e.ctrlKey || e.altKey) return;
           e.preventDefault();
           e.stopPropagation();
-          this.resolveAnn(this.batch.annotations.find((x) => x.id === id));
+          const a = this.batch.annotations.find((x) => x.id === id);
+          if (e.code === 'KeyM') this.startMove(a);
+          else this.resolveAnn(a);
         });
-        pin.addEventListener('pointerdown', (e) => e.stopPropagation());
-        pin.addEventListener('click', () => {
+        pin.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          if (e.button !== 0 || this.pinDown || this.moving) return;
+          this.draggedPin = null;
+          const a = this.batch.annotations.find((x) => x.id === id);
+          if (!this.movable(a) || this.ui.collapsed || this.ui.marksHidden || this.peek || this.ui.hidden) return;
+          const box = this.pinBoxes.get(id);
+          if (box) this.pinDown = { pin, ann: a, box, pointerId: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, origin: this.moveOrigin(a) };
+        });
+        pin.addEventListener('click', (e) => {
+          if (this.moving || (this.draggedPin === pin && e.detail)) return;
           const a = this.batch.annotations.find((x) => x.id === id);
           if (a) this.active?.ann === a ? this.closeActive(true) : this.openPop(a);
         });
@@ -3449,17 +3678,18 @@ export class Hitmark {
       }
       pin.firstChild.textContent = String(i + 1);
       const copied = !!ann.copiedAt && !isNewSinceCopy(this.batch, ann);
+      pin.toggleAttribute('data-movable', !!this.movable(ann));
       pin.toggleAttribute('data-copied', copied);
       pin.toggleAttribute('data-changed', !!ann.changed);
       pin.toggleAttribute('data-new', isNewSinceCopy(this.batch, ann));
       pin.toggleAttribute('data-leaving', !!ann._leaving);
       pin.title = ann.changed ? 'Changed, check it' : copied ? 'Copied' : '';
-      pin.setAttribute('aria-label', `Note ${i + 1}${copied ? ' (copied)' : ''}${ann.changed ? ' (changed, check it)' : ''}${ann.note ? ': ' + ann.note.slice(0, 60) : ''}. Press R to resolve.`);
+      pin.setAttribute('aria-label', `Note ${i + 1}${copied ? ' (copied)' : ''}${ann.changed ? ' (changed, check it)' : ''}${ann.note ? ': ' + ann.note.slice(0, 60) : ''}. Press R to resolve.${this.movable(ann) ? ' Press M to move.' : ''}`);
       pin.toggleAttribute('data-active', this.active?.ann === ann);
       const g = this.geom(ann);
-      const visible = g && g.y + g.h > -24 && g.y < innerHeight + 24 && g.x + g.w > -24 && g.x < innerWidth + 24;
+      const visible = this.moving?.pin === pin || (g && g.y + g.h > -24 && g.y < innerHeight + 24 && g.x + g.w > -24 && g.x < innerWidth + 24);
       pin.toggleAttribute('data-hidden', !visible || !!this.ui.collapsed);
-      if (visible && !this.ui.collapsed) todo.push([pin, ann, g]);
+      if (visible && g && !this.ui.collapsed) todo.push([pin, ann, g]);
     }
     this.placePins(todo);
   }
@@ -3493,7 +3723,7 @@ export class Hitmark {
       const obs = { text: hit.text.map(toVp), inter: hit.inter.map(toVp) };
       const { q, body, ax, ay } = choose(anchor, w, hh, obs, placed, vw, vh);
       placed.push(body);
-      this.pinBoxes.set(ann.id, body);
+      this.pinBoxes.set(ann.id, { ...body, ax, ay });
       const x = Math.round(body.l);
       const y = Math.round(body.t);
       pin.dataset.q = q;
@@ -3618,6 +3848,7 @@ export class Hitmark {
 
   destroy() {
     if (this.destroyed) return;
+    this.cancelMove();
     if (this.active) this.closeActive(true, true);
     else if (this.saveT) this.flush();
     this.destroyed = true;
