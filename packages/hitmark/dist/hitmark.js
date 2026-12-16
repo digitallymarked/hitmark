@@ -446,15 +446,29 @@ kbd {
 }
 .pin > span { animation: pin-in 250ms var(--spring); display: block; }
 .pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 2px var(--page-halo), 0 0 0 4px var(--page-ring), 0 2px 6px rgba(0,0,0,0.22); }
-.root:not([data-leaving], [data-peek], [data-marks-hidden], [data-collapsed]) .pin[data-movable]:not([data-leaving]) { touch-action: none; cursor: grab; }
+.grip { position: fixed; left: -12px; top: -12px; width: 24px; height: 24px; display: none; pointer-events: none; }
+.root:not([data-leaving], [data-peek], [data-marks-hidden], [data-collapsed]) .pin[data-movable]:not([data-hidden], [data-leaving]) + .grip {
+  display: block; pointer-events: auto; touch-action: none; cursor: grab;
+}
+.pin:not([data-dragging]) + .grip:hover::after {
+  content: ""; position: absolute; inset: 5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--hm-annotation); background: var(--hm-annotation-soft);
+}
+.pin[data-movable]:not([data-kind="point"], [data-leaving]) { touch-action: none; cursor: grab; }
 .root[data-dragging], .root[data-dragging] * { cursor: grabbing !important; }
 .root .pin:is([data-dragging], [data-settling]) { scale: none; transition: none; z-index: 1; }
+.root .pin[data-dragging] { pointer-events: none; }
+.pin:is([data-dragging], [data-settling])::before, .pin:is([data-dragging], [data-settling])::after { display: none; }
 .root .pins .pin[data-dragging] { opacity: 1; box-shadow: 0 0 0 1.5px var(--page-halo), 0 10px 22px rgba(0,0,0,0.32); }
-.catcher[data-mode="move"][data-on] ~ .pins .pin, .root > .pin[data-dragging] { pointer-events: none; }
-.root > .pin[data-dragging] { opacity: 0.65; translate: calc(var(--x) + 8px) calc(var(--y) - 26px); }
-.root > .pin[data-dragging]::before {
-  content: ""; position: absolute; left: -16px; top: 18px; width: 16px; height: 16px;
-  background: linear-gradient(currentColor 0 0) center / 100% 2px no-repeat, linear-gradient(currentColor 0 0) center / 2px 100% no-repeat;
+.catcher[data-on] ~ .pins .grip { pointer-events: none !important; cursor: auto !important; }
+.catcher[data-on] ~ .pins .grip::after { display: none; }
+.catcher[data-mode="move"][data-on] ~ .pins .pin { pointer-events: none !important; }
+.root > .pin[data-dragging] { opacity: 0.65; }
+.drag-dot, .drag-line { position: fixed; pointer-events: none; background: var(--hm-annotation-fill); }
+.drag-line { left: 0; top: -0.5px; width: 1px; height: 1px; transform-origin: 0 50%; }
+.drag-dot { left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--page-halo); z-index: 2; }
+.catcher[data-mode="move"][data-on] ~ .drag-dot::before {
+  content: ""; position: absolute; inset: -4px;
+  background: linear-gradient(currentColor 0 0) center / 100% 1px no-repeat, linear-gradient(currentColor 0 0) center / 1px 100% no-repeat;
   color: var(--hm-annotation);
 }
 .pin[data-hidden] { display: none; }
@@ -3313,8 +3327,8 @@ kbd {
       }
       this.setMode(this.mode === mode ? null : mode);
     }
-    setMode(mode) {
-      this.resetMove();
+    setMode(mode, settle = false) {
+      this.resetMove(settle);
       if (this.editing && mode !== "text") this.commitEdit();
       if (this.mode !== mode) this.selection = [];
       this.mode = mode;
@@ -3523,7 +3537,7 @@ kbd {
     }
     moveOrigin(ann) {
       const box2 = this.pinBoxes?.get(ann.id);
-      if (ann.kind === "element" && box2) return { x: box2.ax, y: box2.ay };
+      if (ann.kind !== "area" && box2) return { x: box2.ax, y: box2.ay };
       return this.geom(ann) || { x: innerWidth / 2, y: innerHeight / 2 };
     }
     trackPin(e) {
@@ -3540,78 +3554,109 @@ kbd {
           return;
         }
         if (!this.movable(d.ann) || !d.pin.isConnected) return this.cancelMove();
-        if (!up) d.pin.setPointerCapture(e.pointerId);
         this.draggedPin = d.pin;
+        if (d.ann.kind === "point" && d.handle === d.pin) {
+          this.pinDown = null;
+          return;
+        }
+        if (!up) d.handle.setPointerCapture(e.pointerId);
         if (this.active?.ann === d.ann) this.closeActive(true, true);
         this.hoverEl = null;
         this.setHoverArea(null);
         this.root.setAttribute("data-dragging", "");
         d.pin.setAttribute("data-dragging", "");
         this.moving = { ann: d.ann, pin: d.pin };
-        this.pinMotion?.stop();
-        if (!up && !prefersReducedMotion()) this.animatePin(d);
+        this.animatePin(d.pin, d.box);
       }
       const x = d.origin.x + dx;
       const y = d.origin.y + dy;
       if (up) return moved ? this.finishMove(x, y) : this.cancelMove(true);
-      d.samples?.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
-      d.pin.style.translate = `${Math.round(d.box.l) + dx}px ${Math.round(d.box.t) + dy}px`;
-      this.previewMove(x, y);
+      this.previewMove(x, y, d.box.ax + dx, d.box.ay + dy);
     }
-    animatePin(d) {
-      const { pin, box: box2, x, y, t } = d;
-      pin.style.transformOrigin = `${x - Math.round(box2.l)}px ${y - Math.round(box2.t)}px`;
-      const samples = d.samples = [{ x, y, t }];
-      const lean = { value: 0, v: 0 };
-      const stretch = { value: 1, v: 0 };
-      const lift = { value: 1, v: 0 };
-      let raf, previous, direction = 0, released = false, elapsed = 0;
+    animatePin(pin, box2) {
+      this.pinMotion?.stop();
+      const dot = h("span", { class: "drag-dot", "aria-hidden": "true" });
+      const line = h("span", { class: "drag-line", "aria-hidden": "true" });
+      this.root.append(line, dot);
+      const rigid = prefersReducedMotion();
+      let x = box2.x, y = box2.y, vx = 0, vy = 0;
+      let ax = box2.ax, ay = box2.ay, lift = 1, vl = 0;
+      let raf, previous, released = false, elapsed = 0;
+      const origin = () => pin.style.transformOrigin = `${box2.cx}px ${box2.cy}px`;
+      const draw = () => {
+        const dx = x + box2.cx - ax;
+        const dy = y + box2.cy - ay;
+        const lean = -clamp(vx * 0.014, -20, 20);
+        pin.style.transform = `translate(${x - box2.x}px, ${y - box2.y}px) rotate(${lean}deg) scale(${lift})`;
+        line.style.transform = `translate(${ax}px, ${ay}px) rotate(${Math.atan2(dy, dx)}rad) scaleX(${Math.hypot(dx, dy)})`;
+        dot.style.transform = `translate(${ax}px, ${ay}px) scale(${rigid ? 1 : released ? 1 + (lift - 1) * 5 : 1.5})`;
+      };
       const stop = () => {
         cancelAnimationFrame(raf);
-        d.samples = null;
+        dot.remove();
+        line.remove();
         pin.style.transform = "";
         pin.style.transformOrigin = "";
         pin.removeAttribute("data-settling");
         this.pinMotion = null;
       };
-      this.pinMotion = {
-        stop,
-        release() {
-          released = true;
-          lift.v = -4.4;
-          pin.setAttribute("data-settling", "");
-        }
-      };
-      const spring = (channel, target, dt) => {
-        channel.v += (440 * (target - channel.value) - (released ? 22 : 40) * channel.v) * dt;
-        channel.value += channel.v * dt;
+      const wake = () => {
+        if (!rigid && raf == null) raf = requestAnimationFrame(tick);
       };
       const tick = (now) => {
-        if (!pin.isConnected || prefersReducedMotion()) return stop();
         const ms = previous == null ? 1e3 / 60 : clamp(now - previous, 0, 50);
         previous = now;
-        if (released && (elapsed += ms) >= 450) return stop();
-        const last = samples[samples.length - 1];
-        while (samples.length > 1 && last.t - samples[0].t > 90) samples.shift();
-        const first = samples[0];
-        const span = last.t - first.t;
-        const moving = !released && now - last.t <= 60 && span > 0;
-        const vx = moving ? (last.x - first.x) / span : 0;
-        const vy = moving ? (last.y - first.y) / span : 0;
-        const speed = Math.hypot(vx, vy);
-        if (speed) direction = Math.atan2(vy, vx);
+        if (released && (elapsed += ms) >= 550) return stop();
+        const tx = ax + box2.x - box2.ax;
+        const ty = ay + box2.y - box2.ay;
         const steps = Math.ceil(ms / (1e3 / 120));
         for (let i = 0; i < steps; i++) {
           const dt = ms / steps / 1e3;
-          spring(lean, -clamp(vx * 14, -20, 20), dt);
-          spring(stretch, 1 + Math.min(speed * 0.1, 0.15), dt);
-          spring(lift, released ? 1 : 1.1, dt);
+          vx += (600 * (tx - x) - 24 * vx) * dt;
+          vy += (600 * (ty - y) - 24 * vy) * dt;
+          vl += (600 * ((released ? 1 : 1.08) - lift) - 24 * vl) * dt;
+          x += vx * dt;
+          y += vy * dt;
+          lift += vl * dt;
         }
-        const s = stretch.value;
-        pin.style.transform = `scale(${lift.value}) rotate(${direction}rad) scale(${s}, ${1 / s}) rotate(${-direction}rad) rotate(${lean.value}deg)`;
+        draw();
+        if (!released && Math.hypot(tx - x, ty - y, vx, vy, vl, 1.08 - lift) < 0.01) {
+          raf = previous = null;
+          return;
+        }
         raf = requestAnimationFrame(tick);
       };
-      raf = requestAnimationFrame(tick);
+      this.pinMotion = {
+        pin,
+        stop,
+        move(px, py) {
+          ax = px;
+          ay = py;
+          if (rigid) {
+            x = ax + box2.x - box2.ax;
+            y = ay + box2.y - box2.ay;
+          }
+          draw();
+          wake();
+        },
+        release() {
+          if (rigid) return stop();
+          released = true;
+          vl = -3;
+          pin.setAttribute("data-settling", "");
+          wake();
+        },
+        place(rest) {
+          box2 = rest;
+          ax = box2.ax;
+          ay = box2.ay;
+          origin();
+          draw();
+        }
+      };
+      origin();
+      draw();
+      wake();
     }
     startMove(ann) {
       if (!this.movable(ann) || this.peek || this.ui.collapsed || this.ui.hidden) return;
@@ -3621,18 +3666,28 @@ kbd {
       this.togglePanel(null);
       this.setMarksHidden(false);
       this.setMode("move");
-      const ghost = h("div", { class: "pin", "data-kind": "point", "data-q": "ur", "data-dragging": "", "aria-hidden": "true" }, String(n));
-      this.root.append(ghost);
-      this.moving = { ann, ghost };
       const { x, y } = this.moveOrigin(ann);
+      const box2 = this.pinBoxes?.get(ann.id);
+      const pin = box2 && this.pins.querySelector(`.pin[data-id="${ann.id}"]`);
+      if (pin) {
+        pin.setAttribute("data-dragging", "");
+        this.moving = { ann, pin };
+        this.animatePin(pin, box2);
+      } else {
+        const ghost = h("div", { class: "pin", "data-q": "ur", "data-dragging": "", "aria-hidden": "true" }, String(n));
+        this.root.append(ghost);
+        this.setXY(ghost, x + GAP, y - GAP - 18);
+        this.moving = { ann, ghost };
+        this.animatePin(ghost, { x: Math.round(x + GAP), y: Math.round(y - GAP - 18), ax: x, ay: y, cx: 0, cy: 18 });
+      }
       this.previewMove(x, y);
       this.announce(`Click where note ${n} should point. Esc cancels.`);
     }
-    previewMove(x, y) {
+    previewMove(x, y, ax = x, ay = y) {
       const m = this.moving;
       m.x = x;
       m.y = y;
-      if (m.ghost) this.setXY(m.ghost, x, y);
+      this.pinMotion.move(ax, ay);
       this.schedule();
     }
     resetMove(settle = false) {
@@ -3641,19 +3696,16 @@ kbd {
       if (settle && this.moving?.pin) this.pinMotion?.release();
       else this.pinMotion?.stop();
       if (!this.moving) return;
-      if (d?.pin.hasPointerCapture(d.pointerId)) d.pin.releasePointerCapture(d.pointerId);
+      if (d?.handle.hasPointerCapture(d.pointerId)) d.handle.releasePointerCapture(d.pointerId);
       const { pin, ghost } = this.moving;
-      if (pin) {
-        pin.removeAttribute("data-dragging");
-        pin.style.translate = "";
-      }
+      pin?.removeAttribute("data-dragging");
       ghost?.remove();
       this.root.removeAttribute("data-dragging");
       this.moving = null;
       this.schedule();
     }
     cancelMove(settle = false) {
-      if (this.mode === "move") this.setMode(null);
+      if (this.mode === "move") this.setMode(null, settle);
       else this.resetMove(settle);
     }
     finishMove(x, y) {
@@ -4219,7 +4271,7 @@ kbd {
       ann._leaving = true;
       if (this.active?.ann === ann) this.closeActive(true, true);
       const i = this.batch.annotations.indexOf(ann);
-      const pin = this.pins.querySelector(`[data-id="${ann.id}"]`);
+      const pin = this.pins.querySelector(`.pin[data-id="${ann.id}"]`);
       const hadFocus = pin && this.shadow.activeElement === pin;
       ann.resolved = Date.now();
       delete ann.changed;
@@ -5864,10 +5916,14 @@ kbd {
       const anns = this.batch.annotations.slice();
       if (this.active?.ann.draft) anns.push(this.active.ann);
       const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => (!a.resolved || a._leaving) && !a.detached && !this.settling && this.isHere(a)));
-      for (const pin of [...this.pins.children]) if (!want.has(pin.dataset.id)) pin.remove();
+      for (const pin of [...this.pins.children]) {
+        if (want.has(pin.dataset.id)) continue;
+        if (this.pinMotion?.pin === pin) this.cancelMove();
+        pin.remove();
+      }
       const todo = [];
       for (const [id, [ann, i]] of want) {
-        let pin = this.pins.querySelector(`[data-id="${id}"]`);
+        let pin = this.pins.querySelector(`.pin[data-id="${id}"]`);
         if (!pin) {
           pin = h("button", { class: "pin", type: "button", role: "listitem", "data-id": id, "data-kind": ann.kind }, h("span"), h("span", { class: "pc", "aria-hidden": "true" }, icon("check")), h("i", { class: "cd", "aria-hidden": "true" }));
           pin.addEventListener("keydown", (e) => {
@@ -5878,25 +5934,32 @@ kbd {
             if (e.code === "KeyM") this.startMove(a);
             else this.resolveAnn(a);
           });
-          pin.addEventListener("pointerdown", (e) => {
+          const down = (e) => {
             e.stopPropagation();
             if (e.button !== 0 || this.pinDown || this.moving) return;
             this.draggedPin = null;
             const a = this.batch.annotations.find((x) => x.id === id);
             if (!this.movable(a) || this.ui.collapsed || this.ui.marksHidden || this.peek || this.ui.hidden) return;
             const box2 = this.pinBoxes.get(id);
-            if (box2) this.pinDown = { pin, ann: a, box: box2, pointerId: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, origin: this.moveOrigin(a) };
-          });
-          pin.addEventListener("click", (e) => {
+            if (box2) this.pinDown = { pin, handle: e.currentTarget, ann: a, box: box2, pointerId: e.pointerId, x: e.clientX, y: e.clientY, origin: this.moveOrigin(a) };
+          };
+          const click = (e) => {
             if (this.moving || this.draggedPin === pin && e.detail) return;
             const a = this.batch.annotations.find((x) => x.id === id);
             if (a) this.active?.ann === a ? this.closeActive(true) : this.openPop(a);
-          });
+          };
+          pin.addEventListener("pointerdown", down);
+          pin.addEventListener("click", click);
+          if (ann.kind === "point") {
+            const grip = h("span", { class: "grip", "data-id": id, "aria-hidden": "true" });
+            grip.addEventListener("pointerdown", down);
+            grip.addEventListener("click", click);
+            this.pins.append(pin, grip);
+          } else this.pins.append(pin);
           pin.addEventListener("pointerenter", () => (this.hoverPin = this.batch.annotations.find((x) => x.id === id), this.schedule()));
           pin.addEventListener("focus", () => (this.focusPin = id, this.schedule()));
           pin.addEventListener("blur", () => (this.focusPin = null, this.schedule()));
           pin.addEventListener("pointerleave", () => (this.hoverPin = null, this.schedule()));
-          this.pins.append(pin);
         }
         pin.firstChild.textContent = String(i + 1);
         const copied = !!ann.copiedAt && !isNewSinceCopy(this.batch, ann);
@@ -5911,6 +5974,7 @@ kbd {
         const g = this.geom(ann);
         const visible = this.moving?.pin === pin || g && g.y + g.h > -24 && g.y < innerHeight + 24 && g.x + g.w > -24 && g.x < innerWidth + 24;
         pin.toggleAttribute("data-hidden", !visible || !!this.ui.collapsed);
+        if (!visible && this.pinMotion?.pin === pin) this.pinMotion.stop();
         if (visible && g && !this.ui.collapsed) todo.push([pin, ann, g]);
       }
       this.placePins(todo);
@@ -5943,9 +6007,15 @@ kbd {
         const obs = { text: hit.text.map(toVp), inter: hit.inter.map(toVp) };
         const { q, body, ax, ay } = choose(anchor, w, hh, obs, placed, vw, vh);
         placed.push(body);
-        this.pinBoxes.set(ann.id, { ...body, ax, ay });
         const x = Math.round(body.l);
         const y = Math.round(body.t);
+        const cx = q[1] === "r" ? 0 : w;
+        const cy = q[0] === "d" ? 0 : hh;
+        const box2 = { ...body, x, y, ax, ay, cx, cy };
+        this.pinBoxes.set(ann.id, box2);
+        if (this.moving?.pin === pin) return;
+        if (ann.kind === "point") pin.nextElementSibling.style.translate = `${ax}px ${ay}px`;
+        if (this.pinMotion?.pin === pin) this.pinMotion.place(box2);
         pin.dataset.q = q;
         pin.style.setProperty("--x", `${x}px`);
         pin.style.setProperty("--y", `${y}px`);
@@ -5953,8 +6023,6 @@ kbd {
         const ty = Math.round((ay - y) * 2) / 2;
         pin.style.setProperty("--tx", `${tx}px`);
         pin.style.setProperty("--ty", `${ty}px`);
-        const cx = q[1] === "r" ? 0 : w;
-        const cy = q[0] === "d" ? 0 : hh;
         const len = Math.hypot(tx - cx, ty - cy);
         const lead = ann.kind === "point" && len > GAP * 1.5 + 2;
         pin.toggleAttribute("data-lead", lead);
