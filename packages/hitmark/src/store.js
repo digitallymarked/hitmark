@@ -256,23 +256,34 @@ export function createStore(projectKey, guestScope) {
   const ns = NS + suffix;
   const dbRun = (store, mode, fn) => run(DB_NAME + suffix, store, mode, fn);
   const pending = (id) => `${ns}:pending:${id}`;
-  function writeRound(archived, next, removeId) {
+  function writeRound(archived, next, expected, undo) {
     const key = pending(next.id);
     let previous;
     try { previous = localStorage.getItem(key); } catch {}
+    let saved = false;
     const write = dbRun('batches', 'readwrite', (s) => {
-      try {
-        if (removeId) s.delete(removeId);
-        else s.put(strip(archived));
-        s.put(strip(next));
-      } catch (error) {
-        try { s.transaction.abort(); } catch {}
-        throw error;
-      }
+      const commit = () => {
+        try {
+          if (undo) s.delete(archived.id);
+          else s.put(strip(archived));
+          s.put(strip(next));
+          saved = true;
+        } catch {
+          s.transaction.abort();
+        }
+      };
+      if (!expected) return commit();
+      const draft = s.get(next.id);
+      const history = s.get(archived.id);
+      history.onsuccess = () => {
+        if (JSON.stringify(draft.result) === expected.draft && JSON.stringify(history.result) === expected.history) commit();
+      };
     }).then(() => {
+      if (!saved) return false;
       try {
         if (localStorage.getItem(key) === previous) localStorage.removeItem(key);
       } catch {}
+      return true;
     }).finally(() => {
       if (archiving.get(key) === write) archiving.delete(key);
     });
@@ -288,7 +299,7 @@ export function createStore(projectKey, guestScope) {
     putBatch: (batch) => dbRun('batches', 'readwrite', (s) => s.put(strip(batch))),
     waitForArchive: (id) => archiving.get(pending(id))?.catch(() => {}),
     archiveRound: (archived, next) => writeRound(archived, next),
-    restoreRound: (id, draft) => writeRound(null, draft, id),
+    changeRound: (archived, draft, expected, undo) => writeRound({ ...archived, carried: 0 }, draft, expected, undo),
     deleteBatch: (id) => dbRun('batches', 'readwrite', (s) => s.delete(id)),
     pendingDraft: (id) => pendingDraft(pending(id), id),
     saveDraft: (batch) => saveDraft(pending(batch.id), batch, dbRun),

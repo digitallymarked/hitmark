@@ -2009,7 +2009,7 @@ export class Hitmark {
   showRoundResult(archived, restore) {
     const n = archived.round;
     const msg = `Round ${n} archived · Round ${n + 1} started`;
-    const expected = JSON.stringify(this.snapshot());
+    const expected = { draft: JSON.stringify(this.snapshot()), history: JSON.stringify(archived) };
     const actions = [{ label: 'Undo', fn: () => this.changeRound(archived, expected, restore, true) }];
     if (archived.carried) actions.push({ label: 'Archive all instead', fn: () => this.changeRound(archived, expected, restore, false) });
     this.announce(msg);
@@ -2024,15 +2024,18 @@ export class Hitmark {
     if (this.archiving) return this.showToast({ msg: 'A round is already being saved' });
     if (!this.history.includes(archived)) return this.showToast({ msg: `Round ${archived.round} is no longer in History` });
     if (this.active || this.editing) return this.showToast({ msg: 'Finish editing your note first' });
-    if (JSON.stringify(this.snapshot()) !== expected) {
+    if (JSON.stringify(this.snapshot()) !== expected.draft) {
       return this.showToast({ msg: `Round ${this.batch.round} already has changes`, detail: 'Your new work was kept.' });
     }
     this.archiving = true;
     this.host.inert = true;
     const draft = undo ? restore.batch : { ...this.batch, annotations: [] };
     try {
-      if (undo) await this.store.restoreRound(archived.id, draft);
-      else await this.store.archiveRound({ ...archived, carried: 0 }, draft);
+      const saved = await this.store.changeRound(archived, draft, expected, undo);
+      if (!saved) {
+        this.showToast({ msg: 'Round or History changed in another tab', detail: 'Your work was kept. Reload to see the latest changes.' });
+        return;
+      }
     } catch {
       if (!this.destroyed) this.showToast({ msg: 'Could not update the round', error: true });
       return;

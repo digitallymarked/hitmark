@@ -186,3 +186,45 @@ test.describe('mobile', () => {
     await toastText(page, 'Round 1 archived');
   });
 });
+
+for (const action of ['Undo', 'Archive all instead']) test(`${action} preserves work saved by another tab`, async ({ page, context }) => {
+  await open(page);
+  await holdComplete(page);
+  await toastText(page, 'Round 1 archived');
+  const other = await context.newPage();
+  await other.goto('/demo/');
+  await ready(other);
+  await other.keyboard.press('c');
+  await other.mouse.click(450, 320);
+  await writeNote(other, 'New work');
+  await save(other);
+  await other.evaluate(() => window.__hitmark.instance.lastSave);
+  await page.bringToFront();
+  await ui(page, '.toast .btn').filter({ hasText: action }).click();
+  await expect(ui(page, '.toast')).not.toContainText('1 unresolved note carried over');
+  await other.reload();
+  await ready(other);
+  expect(await other.evaluate(() => window.__hitmark.batch().annotations.map((a) => a.note))).toEqual(['Carry me', 'New work']);
+  expect(await other.evaluate(() => window.__hitmark.history().map((r) => [r.round, r.carried]))).toEqual([[1, 1]]);
+  await toastText(page, 'changed in another tab');
+});
+
+test('Archive all respects History deleted in another tab', async ({ page, context }) => {
+  await open(page);
+  await holdComplete(page);
+  await toastText(page, 'Round 1 archived');
+  const other = await context.newPage();
+  await other.goto('/demo/');
+  await ready(other);
+  await other.keyboard.press('l');
+  await other.getByRole('tab', { name: 'History', exact: true }).click();
+  await other.getByRole('button', { name: 'Delete from history' }).click();
+  await expect(other.getByText('No completed rounds yet')).toBeVisible();
+  await page.bringToFront();
+  await page.getByText('Archive all instead').click();
+  await expect(ui(page, '.toast')).not.toContainText('1 unresolved note carried over');
+  await other.reload();
+  await ready(other);
+  expect(await other.evaluate(() => window.__hitmark.history())).toEqual([]);
+  await toastText(page, 'changed in another tab');
+});
