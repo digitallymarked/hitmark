@@ -63,7 +63,8 @@ test('release carries open notes and Undo restores the entire draft and History 
   expect(await page.evaluate(() => window.__hitmark.instance.ui.heldRound)).toBe(true);
 });
 
-for (const resolved of [false, true]) test(`text edit survives Undo (resolved: ${resolved})`, async ({ page }) => {
+for (const state of ['open', 'resolved', 'other route']) test(`text edit survives Undo (${state})`, async ({ page }) => {
+  const resolved = state === 'resolved';
   const title = page.locator('main > h1');
   await page.keyboard.press('t');
   const box = await title.boundingBox();
@@ -80,12 +81,18 @@ for (const resolved of [false, true]) test(`text edit survives Undo (resolved: $
   if (resolved) await expect(archive).toHaveCount(0);
   else {
     await expect(title).toContainText('Updated');
+    if (state === 'other route') {
+      await page.evaluate(() => history.pushState({}, '', '?two'));
+      await expect(title).toHaveText('Billing');
+      await title.evaluate((el) => { el.textContent = 'Updated'; });
+    }
     await archive.click();
     await toastText(page, 'Find it under History');
   }
-  await expect(title).toHaveText('Billing');
+  await expect(title).toHaveText(state === 'other route' ? 'Updated' : 'Billing');
   expect(await page.evaluate(() => [window.__hitmark.batch().annotations.length, window.__hitmark.history()[0].carried])).toEqual([0, 0]);
   await undo(page);
+  await toastText(page, 'Round 1 restored');
   await expect(title).toContainText('Updated');
   expect(await page.evaluate(() => !!window.__hitmark.batch().annotations[0].resolved)).toBe(resolved);
 });

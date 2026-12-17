@@ -2052,7 +2052,11 @@ export class Hitmark {
       // Resolved edits can still have been live at completion.
       for (const a of restore.applied) if (this.isHere(a)) this.syncEdit(a, true);
     } else {
-      for (const a of restore.applied) this.unapplyEdit(a);
+      for (const a of this.batch.annotations) if (a._applied && this.isHere(a)) this.unapplyEdit(a);
+      for (const a of restore.applied) {
+        a._applied = false;
+        a._node = null;
+      }
       archived.carried = 0;
       this.batch = draft;
     }
