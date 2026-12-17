@@ -3190,6 +3190,7 @@ kbd {
       this.popRevert.addEventListener("click", () => this.active && this.revertEdit(this.active.ann));
       this.revNot.addEventListener("click", () => this.active && this.notFixed(this.active.ann));
       this.popNote.addEventListener("keydown", (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
           this.closeActive(true);
@@ -3980,6 +3981,7 @@ kbd {
     }
     // ================================================================ Keyboard
     onKey(e) {
+      if (e.isComposing || e.keyCode === 229) return;
       if (!this.loaded || this.archiving || this.guest?.isIdle() || this.guest?.isDialogOpen()) return;
       if (this.cancelHold && e.key === "Escape") {
         e.preventDefault();

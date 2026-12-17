@@ -87,3 +87,27 @@ for (const surface of ['menu', 'popover']) test(`${surface} blocks global copy a
     expect(await page.evaluate(() => window.__hitmark.batch().annotations[0].note)).toBe('Edited');
   }
 });
+
+test('IME composition keeps the note open until committed', async ({ page, context }) => {
+  await note(page);
+  await ui(page, '.pin').click();
+  await writeNote(page, '');
+  const session = await context.newCDPSession(page);
+  await session.send('Input.imeSetComposition', { text: 'かな', selectionStart: 2, selectionEnd: 2 });
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
+  await session.send('Input.insertText', { text: 'かな' });
+  await ui(page, '.pop textarea').dispatchEvent('keydown', { key: 'Enter', keyCode: 229, ctrlKey: true });
+  await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
+  await save(page);
+  expect(await page.evaluate(() => window.__hitmark.batch().annotations[0].note)).toBe('かな');
+});
+
+for (const ime of [{ isComposing: true }, { keyCode: 229 }]) test(`IME ${Object.keys(ime)[0]} suppresses shortcuts`, async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-write', 'clipboard-read']);
+  await note(page);
+  await page.evaluate(() => navigator.clipboard.writeText('unchanged'));
+  await page.locator('body').dispatchEvent('keydown', { ...ime, code: 'KeyC', key: 'C', shiftKey: true });
+  await page.waitForFunction(() => !window.__hitmark.instance.busy);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('unchanged');
+});
