@@ -56,3 +56,34 @@ for (const [platform, key] of [['Windows', 'e'], ['macOS', 'Meta+e']]) {
     expect((await download).suggestedFilename()).toMatch(/^hitmark-.*\.zip$/);
   });
 }
+
+for (const surface of ['menu', 'popover']) test(`${surface} blocks global copy and export`, async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-write', 'clipboard-read']);
+  await note(page);
+  await page.evaluate(() => navigator.clipboard.writeText('untouched'));
+  const downloads = [];
+  page.on('download', (file) => downloads.push(file));
+  if (surface === 'menu') {
+    await ui(page, '.more').click();
+    await page.keyboard.press('ArrowDown');
+    await expect(ui(page, '[data-target="zip"]')).toBeFocused();
+  } else {
+    await ui(page, '.pin').click();
+    await writeNote(page, 'Edited');
+    await ui(page, '[data-action="list"]').focus();
+  }
+  for (const key of ['ControlOrMeta+Enter', 'Shift+C', 'e', 'Meta+e']) await page.keyboard.press(key);
+  await page.waitForFunction(() => !window.__hitmark.instance.busy);
+  expect(await page.evaluate(() => window.__hitmark.round().copied)).toBe(false);
+  await expect(ui(page, surface === 'menu' ? '.menu' : '.pop')).toHaveAttribute('data-open', '');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('untouched');
+  expect(downloads).toHaveLength(0);
+  if (surface === 'menu') {
+    const download = page.waitForEvent('download');
+    await page.keyboard.press('Enter');
+    expect((await download).suggestedFilename()).toMatch(/\.zip$/);
+  } else {
+    await save(page);
+    expect(await page.evaluate(() => window.__hitmark.batch().annotations[0].note)).toBe('Edited');
+  }
+});

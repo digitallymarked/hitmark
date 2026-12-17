@@ -1463,7 +1463,9 @@ export class Hitmark {
       return;
     }
     const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-    if (mod && !e.shiftKey && !e.altKey && !e.repeat && !path.includes(this.pop)) {
+    const blocked = this.active || this.panel === 'menu';
+    if (blocked && mod && e.key === 'Enter' && path.includes(this.host)) return void stop();
+    if (!blocked && mod && !e.shiftKey && !e.altKey && !e.repeat && !path.includes(this.pop)) {
       if (e.key === 'Enter') return void (stop(), this.primaryAction());
       if (isMac && e.code === 'KeyE' && !this.guest) return void (stop(), this.runTarget(this.targets.get('zip')));
     }
@@ -1477,6 +1479,7 @@ export class Hitmark {
     if (path.includes(this.menu) || path.includes(this.pop)) return;
     if (e.key === '.') return void (stop(), e.repeat || this.setPeek(true));
     const k = e.code;
+    if (blocked && (k === 'KeyE' || (k === 'KeyC' && e.shiftKey))) return;
     if (k === 'KeyC' && e.shiftKey && !e.repeat) (stop(), this.primaryAction());
     else if (e.shiftKey) return;
     else if (k === 'KeyC' || k === 'KeyP') (stop(), this.toggleMode('point'));
