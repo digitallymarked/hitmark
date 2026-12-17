@@ -111,3 +111,20 @@ for (const ime of [{ isComposing: true }, { keyCode: 229 }]) test(`IME ${Object.
   await page.waitForFunction(() => !window.__hitmark.instance.busy);
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('unchanged');
 });
+
+test('holding bare E exports once per press', async ({ page }) => {
+  await note(page);
+  const downloads = [];
+  page.on('download', (file) => downloads.push(file));
+  for (const count of [1, 2]) {
+    const download = page.waitForEvent('download');
+    await page.keyboard.down('e');
+    await download;
+    for (let i = 0; i < 2; i++) {
+      await page.keyboard.down('e');
+      await page.waitForFunction(() => !window.__hitmark.instance.busy);
+    }
+    await page.keyboard.up('e');
+    expect(downloads).toHaveLength(count);
+  }
+});

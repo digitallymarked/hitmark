@@ -1490,7 +1490,7 @@ export class Hitmark {
     else if (k === 'KeyT') (stop(), this.toggleMode('text'));
     else if (k === 'KeyL') (stop(), this.togglePanel('list'));
     else if (k === 'KeyH') (stop(), this.setMarksHidden(!this.ui.marksHidden));
-    else if (k === 'KeyE' && !this.guest) (stop(), this.runTarget(this.targets.get('zip')));
+    else if (k === 'KeyE' && !e.repeat && !this.guest) (stop(), this.runTarget(this.targets.get('zip')));
   }
 
   navigatePick(e) {
