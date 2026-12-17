@@ -13,14 +13,24 @@ test('pins distinguish open, copied, carried and resolved notes through a round'
   }
   await page.keyboard.press('Escape');
   const pin = ui(page, '.pin').first();
+  const openWithEnter = async (name) => {
+    const button = page.getByRole('button', { name });
+    await expect(button).toBeVisible();
+    await button.press('Enter');
+    await expect(ui(page, '.pop textarea')).toHaveValue('Check this');
+    await page.keyboard.press('Escape');
+    await expect(ui(page, '.pop')).toBeHidden();
+  };
   const badge = () => pin.locator('.pin-badge').evaluate((el) => getComputedStyle(el, '::after').content);
   await expect(pin).toHaveText('1');
+  await openWithEnter(/^Note 1: Check this/);
   await expect(pin).toHaveCSS('background-color', 'rgb(217, 48, 54)');
   await page.evaluate(() => window.__hitmark.copy('chat'));
   await expect(pin).toHaveAttribute('data-copied', '');
   await expect(pin).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(pin).toHaveAccessibleName(/Note 1 \(copied\).*Press R/);
   expect(await badge()).toBe('"↗"');
+  await openWithEnter(/^Note 1 \(copied\)/);
 
   await page.keyboard.press('l');
   await holdComplete(page);
@@ -28,11 +38,13 @@ test('pins distinguish open, copied, carried and resolved notes through a round'
   await expect(pin).toHaveAccessibleName(/Note 1 \(needs work\)/);
   await expect(pin.locator('.pin-badge')).toHaveCSS('outline-style', 'dashed');
   expect(await badge()).toBe('"!"');
+  await openWithEnter(/^Note 1 \(needs work\)/);
   await pin.press('r');
   await expect(pin).toHaveAttribute('data-resolved', '');
   await expect(pin).not.toHaveAttribute('data-movable', '');
   await expect(pin).toHaveText('✓');
   await expect(pin).toHaveAccessibleName('Note 1 (resolved): Check this.');
+  await openWithEnter('Note 1 (resolved): Check this.');
   await expect(pin).toHaveCSS('scale', '0.85');
   await expect(pin).toHaveCSS('opacity', '1');
   await page.keyboard.press('h');

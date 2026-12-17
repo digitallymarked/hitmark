@@ -2896,7 +2896,7 @@ kbd {
         button.addEventListener("click", () => this.scrollToPin(button));
         return button;
       });
-      this.pins = h("div", { class: "pins", role: "list", "aria-label": "Annotation pins" });
+      this.pins = h("div", { class: "pins", role: "group", "aria-label": "Annotation pins" });
       this.fileInput = h("input", { type: "file", multiple: true, hidden: true, tabindex: "-1", accept: this.guest ? "image/png,image/jpeg" : null });
       this.popNum = h("span", { class: "num" });
       this.popTitle = h("b");
@@ -6161,7 +6161,7 @@ kbd {
       for (const [id, [ann, i]] of want) {
         let pin = this.pins.querySelector(`.pin[data-id="${id}"]`);
         if (!pin) {
-          pin = h("button", { class: "pin", type: "button", role: "listitem", "data-id": id, "data-kind": ann.kind }, h("span"), h("i", { class: "pin-badge", "aria-hidden": "true" }), h("i", { class: "cd", "aria-hidden": "true" }));
+          pin = h("button", { class: "pin", type: "button", "data-id": id, "data-kind": ann.kind }, h("span"), h("i", { class: "pin-badge", "aria-hidden": "true" }), h("i", { class: "cd", "aria-hidden": "true" }));
           pin.addEventListener("keydown", (e) => {
             if (e.code !== "KeyR" || this.moving || e.metaKey || e.ctrlKey || e.altKey) return;
             e.preventDefault();
