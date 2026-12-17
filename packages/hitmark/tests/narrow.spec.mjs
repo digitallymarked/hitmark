@@ -1,6 +1,6 @@
 // Narrow viewports: the toolbar always fits (compact mode + '⋯ More'), popovers fit, coarse pointers get
 // 44px hit areas, and the desktop toolbar stays anchored.
-import { test, expect } from '@playwright/test';
+import { test, expect, devices } from '@playwright/test';
 import { ui, ready, writeNote } from './helpers.mjs';
 
 const KEY = 'hitmark:v2:ui';
@@ -250,4 +250,18 @@ test.describe('coarse pointer', () => {
       expect(min.w).toBeGreaterThanOrEqual(44);
     });
   }
+});
+
+test('real demo fits the iPhone 13 viewport on load', async ({ browser }) => {
+  const page = await browser.newPage({ ...devices['iPhone 13'] });
+  await page.route('**/live-demo/', (route) => route.fulfill({ path: 'demo/index.html' }));
+  await page.goto('/live-demo/');
+  await ready(page);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const bar = await ui(page, '.toolbar').boundingBox();
+  expect(bar.x).toBeGreaterThanOrEqual(0);
+  expect(bar.y).toBeGreaterThanOrEqual(0);
+  expect(bar.x + bar.width).toBeLessThanOrEqual(390);
+  expect(bar.y + bar.height).toBeLessThanOrEqual(844);
+  await page.close();
 });
