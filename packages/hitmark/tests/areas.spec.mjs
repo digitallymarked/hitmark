@@ -285,3 +285,26 @@ test('reduced motion: resolve is instant (no in-between frames)', async ({ brows
   expect(errors).toEqual([]);
   await context.close();
 });
+
+test('a clipped area moves horizontally but cannot be dragged fully offscreen', async ({ page }) => {
+  await page.goto('/demo/');
+  await ready(page);
+  await page.keyboard.press('c');
+  await area(page, { x: 350, y: 350, w: 200, h: 150 }, 'Partially visible');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    document.body.style.height = '3000px';
+    scrollTo(0, 365);
+  });
+  const pin = ui(page, '.pin[data-kind=area]');
+  await expect(pin).toBeInViewport();
+  const move = async (dx) => {
+    const { x, y, width, height } = await pin.boundingBox();
+    await drag(page, { x: x + width / 2, y: y + height / 2, w: dx, h: 0 });
+  };
+  await move(100);
+  expect((await anns(page))[0].area).toMatchObject({ x: 450, w: 200, h: 150 });
+  expect(Math.abs((await anns(page))[0].area.y - 350)).toBeLessThanOrEqual(1);
+  await move(-700);
+  expect((await anns(page))[0].area).toMatchObject({ x: 450, w: 200, h: 150 });
+});
