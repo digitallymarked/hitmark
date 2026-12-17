@@ -1267,9 +1267,9 @@ export class Hitmark {
     if (i < 0 || !this.movable(ann)) return;
     const rect = ann.kind === 'area' && { left: x, top: y, w: ann.area.w, h: ann.area.h };
     if (rect && (x >= innerWidth || y >= innerHeight || x + rect.w <= 0 || y + rect.h <= 0)) return;
-    const el = rect ? this.elementAt(Math.max(0, x), Math.max(0, y)) : this.elementAt(x, y);
+    const el = !rect && this.elementAt(x, y);
     const next = { ...ann };
-    if (!el || (ann.kind === 'element' && ann.targets.length === 1 && this.elementsOf(next)[0] === el)) return;
+    if ((!rect && !el) || (ann.kind === 'element' && ann.targets.length === 1 && this.elementsOf(next)[0] === el)) return;
     this.setAnchor(next, { x, y, el, rect, elements: [el] });
     const placement = (a) => {
       const p = a.point || a.area;
