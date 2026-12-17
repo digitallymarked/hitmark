@@ -300,3 +300,52 @@ test.describe('captured touch', () => {
     expect(await page.evaluate(() => window.__hitmark.history())).toEqual([]);
   });
 });
+
+for (const prompt of [false, true]) test(`round toast keeps keyboard focus (prompt: ${prompt})`, async ({ page }) => {
+  await page.clock.install();
+  await open(page);
+  if (prompt) {
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.__hitmark.resolve(1));
+  }
+  const b = prompt ? ui(page, '.fixp .hold') : button(page);
+  await b.press('Space', { delay: 900 });
+  await toastText(page, 'Round 1 archived');
+  const first = ui(page, '.toast .btn').first();
+  await expect(first).toHaveText('Undo');
+  await expect(first).toBeFocused();
+  if (!prompt) await page.keyboard.press('Tab');
+  await page.clock.fastForward(6500);
+  const action = ui(page, '.toast .btn').last();
+  await expect(action).toBeFocused();
+  await expect(action).toBeVisible();
+  await page.keyboard.press('Enter');
+  await toastText(page, prompt ? 'Round 1 restored' : 'Find it under History');
+  await expect(page.getByRole('button', { name: /Notes & history/ })).toBeFocused();
+});
+
+test('round toast waits for hover to end before expiring', async ({ page }) => {
+  await page.clock.install();
+  await open(page);
+  await holdComplete(page);
+  await toastText(page, 'Round 1 archived');
+  const toast = ui(page, '.toast');
+  await toast.hover();
+  await page.clock.fastForward(6500);
+  await expect(toast).toBeVisible();
+  await page.mouse.move(10, 10);
+  await page.clock.fastForward(6500);
+  await expect(toast).toBeHidden();
+  await expect(page.getByRole('button', { name: /Notes & history/ })).toBeFocused();
+});
+
+test('a passive round toast expires even if it appears under the pointer', async ({ page }) => {
+  await page.clock.install();
+  await page.keyboard.press('l');
+  await button(page).click();
+  await toastText(page, 'Nothing in this round yet');
+  const toast = ui(page, '.toast');
+  await toast.hover();
+  await page.clock.fastForward(6500);
+  expect(await toast.getAttribute('data-open')).toBeNull();
+});

@@ -56,7 +56,7 @@ export function bindHold(button, { start, cancel, commit, hint }) {
     }
     if (success) {
       vibrate(20);
-      commit();
+      commit(id == null ? 'keyboard' : 'pointer');
     } else cancel();
   };
   const abort = () => stop();

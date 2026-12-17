@@ -1937,9 +1937,9 @@ export class Hitmark {
         this.cancelHold = null;
         this.announce('Cancelled');
       },
-      commit: () => {
+      commit: (input) => {
         this.cancelHold = null;
-        this.completeRound(true);
+        this.completeRound(input);
       },
       hint: () => this.showToast({ msg: this.batch.annotations.length ? b.dataset.tip : 'Nothing in this round yet' }),
     });
@@ -2005,6 +2005,8 @@ export class Hitmark {
     this.persist(false);
     this.layout(); // Remove old pin hit targets before the next pointer event.
     this.showRoundResult(archived, restore);
+    if (held === 'keyboard') this.toast.querySelector('.btn').focus({ preventScroll: true });
+    else if (held) this.focusNotes();
   }
 
   showRoundResult(archived, restore) {
@@ -2043,6 +2045,7 @@ export class Hitmark {
     } finally {
       this.archiving = false;
       this.host.inert = false;
+      if (!this.destroyed) this.focusNotes();
     }
     if (this.destroyed) return;
     if (undo) {
@@ -3909,6 +3912,10 @@ export class Hitmark {
   }
 
   // ================================================================ Toast
+  focusNotes() {
+    (this.ui.collapsed ? this.dot : this.compact ? this.btn.overflow : this.btn.list).focus({ preventScroll: true });
+  }
+
   showToast({ msg, detail, ok, error, undo, undoLabel, action, actions, onExpire }) {
     this.clearAfter(this.toastT);
     this.hideTip();
@@ -3930,6 +3937,7 @@ export class Hitmark {
     if (undo) addBtn(undoLabel || 'Undo', 'undo', undo, undoKeys);
     if (action) addBtn(action.label, null, action.fn);
     for (const a of actions || []) addBtn(a.label, null, a.fn);
+    if (this.toast.contains(this.shadow.activeElement)) this.focusNotes();
     this.toast.replaceChildren(...kids);
     this.toast.toggleAttribute('data-tone', false);
     if (error) this.toast.setAttribute('data-tone', 'error');
@@ -3949,10 +3957,16 @@ export class Hitmark {
     }
     this.setXY(this.toast, clamp(tx, 8, innerWidth - tw - 8), y2);
     this.toast.style.setProperty('--origin', corner[0] === 'b' ? 'bottom center' : 'top center');
-    this.toastT = this.after(() => this.hideToast(), undo || action || actions ? 6000 : error ? 6000 : 2600);
+    const duration = undo || action || actions || error ? 6000 : 2600;
+    const expire = () => {
+      if ((undo || action || actions) && this.toast.matches(':hover, :focus-within')) this.toastT = this.after(expire, duration);
+      else this.hideToast();
+    };
+    this.toastT = this.after(expire, duration);
   }
   hideToast() {
     this.clearAfter(this.toastT);
+    if (this.toast.contains(this.shadow.activeElement)) this.focusNotes();
     this.toast.removeAttribute('data-open');
     if (this.pendingExpire) {
       const f = this.pendingExpire;

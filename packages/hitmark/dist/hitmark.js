@@ -112,7 +112,7 @@
       }
       if (success) {
         vibrate(20);
-        commit();
+        commit(id == null ? "keyboard" : "pointer");
       } else cancel();
     };
     const abort = () => stop();
@@ -4462,9 +4462,9 @@ kbd {
           this.cancelHold = null;
           this.announce("Cancelled");
         },
-        commit: () => {
+        commit: (input) => {
           this.cancelHold = null;
-          this.completeRound(true);
+          this.completeRound(input);
         },
         hint: () => this.showToast({ msg: this.batch.annotations.length ? b.dataset.tip : "Nothing in this round yet" })
       });
@@ -4527,6 +4527,8 @@ kbd {
       this.persist(false);
       this.layout();
       this.showRoundResult(archived, restore);
+      if (held === "keyboard") this.toast.querySelector(".btn").focus({ preventScroll: true });
+      else if (held) this.focusNotes();
     }
     showRoundResult(archived, restore) {
       const n = archived.round;
@@ -4564,6 +4566,7 @@ kbd {
       } finally {
         this.archiving = false;
         this.host.inert = false;
+        if (!this.destroyed) this.focusNotes();
       }
       if (this.destroyed) return;
       if (undo) {
@@ -6300,6 +6303,9 @@ kbd {
       for (const id of cache.keys()) if (!live.has(id)) cache.delete(id);
     }
     // ================================================================ Toast
+    focusNotes() {
+      (this.ui.collapsed ? this.dot : this.compact ? this.btn.overflow : this.btn.list).focus({ preventScroll: true });
+    }
     showToast({ msg, detail, ok, error, undo, undoLabel, action, actions, onExpire }) {
       this.clearAfter(this.toastT);
       this.hideTip();
@@ -6321,6 +6327,7 @@ kbd {
       if (undo) addBtn(undoLabel || "Undo", "undo", undo, undoKeys);
       if (action) addBtn(action.label, null, action.fn);
       for (const a of actions || []) addBtn(a.label, null, a.fn);
+      if (this.toast.contains(this.shadow.activeElement)) this.focusNotes();
       this.toast.replaceChildren(...kids);
       this.toast.toggleAttribute("data-tone", false);
       if (error) this.toast.setAttribute("data-tone", "error");
@@ -6339,10 +6346,16 @@ kbd {
       }
       this.setXY(this.toast, clamp(tx, 8, innerWidth - tw - 8), y2);
       this.toast.style.setProperty("--origin", corner[0] === "b" ? "bottom center" : "top center");
-      this.toastT = this.after(() => this.hideToast(), undo || action || actions ? 6e3 : error ? 6e3 : 2600);
+      const duration = undo || action || actions || error ? 6e3 : 2600;
+      const expire = () => {
+        if ((undo || action || actions) && this.toast.matches(":hover, :focus-within")) this.toastT = this.after(expire, duration);
+        else this.hideToast();
+      };
+      this.toastT = this.after(expire, duration);
     }
     hideToast() {
       this.clearAfter(this.toastT);
+      if (this.toast.contains(this.shadow.activeElement)) this.focusNotes();
       this.toast.removeAttribute("data-open");
       if (this.pendingExpire) {
         const f = this.pendingExpire;
