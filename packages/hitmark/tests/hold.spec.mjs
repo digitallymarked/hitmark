@@ -228,3 +228,42 @@ test('Archive all respects History deleted in another tab', async ({ page, conte
   expect(await other.evaluate(() => window.__hitmark.history())).toEqual([]);
   await toastText(page, 'changed in another tab');
 });
+
+for (const prompt of [false, true]) test(`modified keys never hold Complete (prompt: ${prompt})`, async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-write', 'clipboard-read']);
+  await open(page);
+  if (prompt) {
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('c');
+    await page.mouse.click(450, 320);
+    await writeNote(page, 'Fixed');
+    await save(page);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => {
+      const app = window.__hitmark.instance;
+      app.batch.annotations[1].fixed = { level: 'fixed', at: Date.now() };
+      app.updateFixPrompt();
+      window.__hitmark.resolve(2);
+    });
+  }
+  const b = prompt ? ui(page, '.fixp .hold') : button(page);
+  await expect(b).toBeVisible();
+  await b.focus();
+  await page.keyboard.down('ControlOrMeta');
+  await page.keyboard.down('Enter');
+  await page.waitForTimeout(900);
+  await page.keyboard.up('Enter');
+  await page.keyboard.up('ControlOrMeta');
+  await expect(ui(page, '.toast')).toContainText('Copied · Round 1');
+  expect(await page.evaluate(() => window.__hitmark.batch().copies.length)).toBe(1);
+  for (const modifier of ['Shift', 'Alt', 'Control', 'Meta']) {
+    await b.focus();
+    await page.keyboard.down(modifier);
+    await page.keyboard.down('Space');
+    await expect(b).not.toHaveAttribute('data-holding', '');
+    await page.keyboard.up('Space');
+    await page.keyboard.up(modifier);
+  }
+  expect(await round(page)).toBe(1);
+  expect(await page.evaluate(() => window.__hitmark.history())).toEqual([]);
+});

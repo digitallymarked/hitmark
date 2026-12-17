@@ -1435,7 +1435,7 @@ export class Hitmark {
     }
     if (this.ui.hidden) return; // hidden: every other key belongs to the page
     const path = e.composedPath();
-    if (path.includes(this.host) && path[0]?.dataset?.fx === 'complete' && (e.key === ' ' || e.key === 'Enter')) return;
+    if (path.includes(this.host) && path[0]?.dataset?.fx === 'complete' && !e.metaKey && !e.ctrlKey && (e.key === ' ' || e.key === 'Enter')) return;
     if (path.includes(this.toolbar) && (e.key.startsWith('Arrow') || (e.key === 'Enter' && !e.metaKey && !e.ctrlKey))) return;
     if (this.editing) return this.onEditKey(e);
     if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') {

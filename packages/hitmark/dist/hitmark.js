@@ -158,6 +158,10 @@
       if (e.key !== " " && e.key !== "Enter") return;
       e.preventDefault();
       e.stopPropagation();
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) {
+        if (down?.key === e.key) abort();
+        return;
+      }
       if (type === "keydown") {
         if (!e.repeat) begin(e);
       } else if (down?.key === e.key) stop(true);
@@ -3990,7 +3994,7 @@ kbd {
       }
       if (this.ui.hidden) return;
       const path = e.composedPath();
-      if (path.includes(this.host) && path[0]?.dataset?.fx === "complete" && (e.key === " " || e.key === "Enter")) return;
+      if (path.includes(this.host) && path[0]?.dataset?.fx === "complete" && !e.metaKey && !e.ctrlKey && (e.key === " " || e.key === "Enter")) return;
       if (path.includes(this.toolbar) && (e.key.startsWith("Arrow") || e.key === "Enter" && !e.metaKey && !e.ctrlKey)) return;
       if (this.editing) return this.onEditKey(e);
       if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === "KeyD") {

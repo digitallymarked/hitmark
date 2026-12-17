@@ -99,6 +99,10 @@ export function bindHold(button, { start, cancel, commit, hint }) {
     if (e.key !== ' ' && e.key !== 'Enter') return;
     e.preventDefault();
     e.stopPropagation();
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) {
+      if (down?.key === e.key) abort();
+      return;
+    }
     if (type === 'keydown') {
       if (!e.repeat) begin(e);
     } else if (down?.key === e.key) stop(true);
