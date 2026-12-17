@@ -2802,6 +2802,7 @@ kbd {
       queueMicrotask(() => !this.destroyed && routeKey() !== this.route && this.routeChanged());
     }
     routeChanged() {
+      this.cancelHold?.();
       this.cancelMove();
       const from = this.route;
       if (this.editing) this.commitEdit();
@@ -4615,6 +4616,7 @@ kbd {
       }
       const show = st && this.batch.fixDismissed !== st.sig && !blocked;
       if (!show) {
+        if (this.fixp.hasAttribute("data-open")) this.cancelHold?.();
         if (this.fixp.contains(this.shadow.activeElement)) this.btn.list.focus({ preventScroll: true });
         this.fixp.removeAttribute("data-open");
         if (!st || this.batch.fixDismissed === st.sig) this.fixSig = null;
@@ -5503,6 +5505,7 @@ kbd {
       if (this.guest && name === "menu") return;
       const next = name && this.panel === name ? null : name;
       if (this.panel === next) return;
+      this.cancelHold?.();
       const focus = this.shadow.activeElement;
       const back = (el) => (this.compact ? this.btn.overflow : el).focus({ preventScroll: true });
       if (focus && this.panel === "menu" && this.menu.contains(focus)) back(this.more);
@@ -5552,6 +5555,7 @@ kbd {
       const nAtt = allAtts(b).length;
       const nNew = open.filter((a) => isNewSinceCopy(b, a)).length;
       this.lCount.textContent = `Round ${b.round || 1}${b.copiedAt ? " \xB7 copied" : ""} \xB7 ${plural(n, "note")}${nNew ? ` \xB7 ${nNew} new since copy` : ""} \xB7 ${plural(nAtt, "file")}`;
+      if (this.tab !== "batch") this.cancelHold?.();
       this.lFootInfo.textContent = "";
       for (const el of [this.lClear, this.lComplete]) el.style.display = this.tab === "batch" ? "" : "none";
       this.lClear.disabled = !b.annotations.length;

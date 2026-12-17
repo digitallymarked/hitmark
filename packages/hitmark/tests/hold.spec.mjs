@@ -267,3 +267,29 @@ for (const prompt of [false, true]) test(`modified keys never hold Complete (pro
   expect(await round(page)).toBe(1);
   expect(await page.evaluate(() => window.__hitmark.history())).toEqual([]);
 });
+
+test.describe('captured touch', () => {
+  test.use({ hasTouch: true, reducedMotion: 'reduce' });
+  for (const reason of ['route', 'list', 'prompt']) test(`cancel when hiding via ${reason}`, async ({ page, context }) => {
+    await open(page);
+    if (reason === 'prompt') {
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => window.__hitmark.resolve(1));
+    }
+    const b = reason === 'prompt' ? ui(page, '.fixp .hold') : button(page);
+    await expect(b).toBeVisible();
+    const { x, y, width, height } = await b.boundingBox();
+    const session = await context.newCDPSession(page);
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + width / 2, y: y + height / 2 }] });
+    await expect(b).toHaveAttribute('data-holding', '');
+    if (reason === 'route') await page.evaluate(() => history.pushState({}, '', '?two'));
+    else await page.evaluate(() => window.__hitmark.instance.togglePanel('list'));
+    await expect(b).toBeHidden();
+    await page.waitForTimeout(900);
+    const armed = await b.evaluate((el) => el.hasAttribute('data-holding'));
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    expect(armed).toBe(false);
+    expect(await round(page)).toBe(1);
+    expect(await page.evaluate(() => window.__hitmark.history())).toEqual([]);
+  });
+});

@@ -169,6 +169,7 @@ export class Hitmark {
   }
 
   routeChanged() {
+    this.cancelHold?.();
     this.cancelMove();
     const from = this.route;
     if (this.editing) this.commitEdit();
@@ -2099,6 +2100,7 @@ export class Hitmark {
     }
     const show = st && this.batch.fixDismissed !== st.sig && !blocked;
     if (!show) {
+      if (this.fixp.hasAttribute('data-open')) this.cancelHold?.();
       if (this.fixp.contains(this.shadow.activeElement)) this.btn.list.focus({ preventScroll: true });
       this.fixp.removeAttribute('data-open');
       if (!st || this.batch.fixDismissed === st.sig) this.fixSig = null;
@@ -3049,6 +3051,7 @@ export class Hitmark {
     if (this.guest && name === 'menu') return;
     const next = name && this.panel === name ? null : name;
     if (this.panel === next) return;
+    this.cancelHold?.();
     // Return focus to the trigger so a hidden panel never keeps (and swallows) keyboard focus.
     // In the compact toolbar the list and copy-target triggers live in the More menu: focus goes back to More.
     const focus = this.shadow.activeElement;
@@ -3102,6 +3105,7 @@ export class Hitmark {
     const nAtt = allAtts(b).length;
     const nNew = open.filter((a) => isNewSinceCopy(b, a)).length;
     this.lCount.textContent = `Round ${b.round || 1}${b.copiedAt ? ' · copied' : ''} · ${plural(n, 'note')}${nNew ? ` · ${nNew} new since copy` : ''} · ${plural(nAtt, 'file')}`;
+    if (this.tab !== 'batch') this.cancelHold?.();
     this.lFootInfo.textContent = '';
     for (const el of [this.lClear, this.lComplete]) el.style.display = this.tab === 'batch' ? '' : 'none';
     this.lClear.disabled = !b.annotations.length;
