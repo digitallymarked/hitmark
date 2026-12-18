@@ -105,7 +105,7 @@ test('clipboard failure leaves the draft unmarked', async ({ page }) => {
 
 test('empty payload cannot be forced', async ({ page }) => {
   await copy(page);
-  await toastText(page, 'nothing to copy');
+  await toastText(page, 'No notes to copy.');
   await expect(ui(page, '.toast .btn')).toHaveCount(0);
   expect(await state(page)).toMatchObject({ round: 1, history: [] });
 });
