@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { holdComplete, idbSummary, pasteImage, ready, save, toastText, waitThumbs, writeNote } from './helpers.mjs';
+import { holdComplete, idbSummary, pasteImage, ready, save, toastText, ui, waitThumbs, writeNote } from './helpers.mjs';
 
 async function archiveRound(page, archiveAll = false) {
   await page.keyboard.press('l');
@@ -35,14 +35,15 @@ test('deleting a History round persists after reload and keeps its carried attac
   expect(before.batches.map(({ status, atts }) => [status, atts])).toEqual([['draft', 1], ['round', 1]]);
 
   await showHistory(page);
+  await ui(page, '.history-advanced summary').click();
   await page.getByRole('button', { name: 'Delete from history' }).click();
   await expect.poll(async () => ({ errors, archived: (await idbSummary(page)).batches.filter(({ status }) => status === 'round').length }))
     .toEqual({ errors: [], archived: 0 });
-  await expect(page.getByText('No completed rounds yet')).toBeVisible();
+  await expect(page.getByText('No notes in History yet')).toBeVisible();
   await page.reload();
   await ready(page);
   await showHistory(page);
-  await expect(page.getByText('No completed rounds yet')).toBeVisible();
+  await expect(page.getByText('No notes in History yet')).toBeVisible();
   const after = await idbSummary(page);
   expect(after.batches.map(({ status, atts }) => [status, atts])).toEqual([['draft', 1]]);
   expect(after.blobKeys).toEqual(before.blobKeys);
@@ -99,13 +100,14 @@ test('a failed History deletion leaves the round and its attachment available to
     };
   }, id);
   await showHistory(page);
+  await ui(page, '.history-advanced summary').click();
   const remove = page.getByRole('button', { name: 'Delete from history' });
   await remove.click();
   await toastText(page, 'Could not delete the round from History');
   await expect(remove).toBeEnabled();
   expect(await idbSummary(page)).toEqual(before);
   await remove.click();
-  await expect(page.getByText('No completed rounds yet')).toBeVisible();
+  await expect(page.getByText('No notes in History yet')).toBeVisible();
   await expect.poll(async () => (await idbSummary(page)).blobKeys).toEqual([]);
   expect(errors).toEqual([]);
 });

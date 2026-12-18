@@ -509,6 +509,10 @@ kbd {
 .panel[data-history] { height: min(568px, calc(100vh - 88px)); }
 .panel[data-history] .panel-body { flex: 1; }
 .panel[data-history] .item { flex: none; }
+.history-advanced { flex: none; min-width: 0; }
+.history-advanced summary.sec { display: list-item; list-style-position: inside; font-weight: 600; cursor: pointer; border-radius: 6px; }
+.history-advanced summary:focus-visible { box-shadow: var(--ring); }
+.history-advanced .item { margin-top: 4px; }
 .history-note { flex: none; display: grid; gap: 3px; padding: 9px; border-radius: 8px; background: var(--row); text-align: left; font-size: 12px; }
 .history-note:focus-visible { box-shadow: var(--ring); }
 @media (hover: hover) { .history-note:hover { background: var(--row-hover); } }

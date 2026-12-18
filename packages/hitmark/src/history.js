@@ -14,7 +14,8 @@ export function historyNotes(batches) {
         note: a.note || '',
       };
       groups.get(key).versions.push({
-        batchId: batch.id, round: batch.round ?? null, number: index + 1, at: time(batch), ann,
+        batchId: batch.id, round: batch.round ?? null, index,
+        number: Number.isInteger(a.number) && a.number > 0 ? a.number : index + 1, at: time(batch), ann,
       });
     });
   }
@@ -50,9 +51,9 @@ export function sameOriginPath(route, origin) {
 export function restoredNote(version, at) {
   const { batchId, round, ann } = version;
   const copy = JSON.parse(JSON.stringify(ann, (k, v) => k.startsWith('_') ? undefined : v));
-  for (const k of ['draft', 'copiedAt', 'changed', 'detached', 'resolved', 'fixed', 'fp']) delete copy[k];
-  return { ...copy, id: restoreId(version), restoredFrom: { batchId, round, at } };
+  for (const k of ['number', 'draft', 'copiedAt', 'changed', 'detached', 'resolved', 'fixed', 'fp']) delete copy[k];
+  return { ...copy, id: restoreId(version), restoredFrom: { batchId, round, number: version.number, at } };
 }
 
 // Give repeat restores of the same anonymous snapshot the same live id.
-export const restoreId = ({ ann, batchId, number }) => ann.id || 'legacy_' + encodeURIComponent(batchId) + '_' + number;
+export const restoreId = ({ ann, batchId, index, number }) => ann.id || 'legacy_' + encodeURIComponent(batchId) + '_' + (index == null ? number : index + 1);

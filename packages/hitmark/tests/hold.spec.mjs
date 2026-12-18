@@ -213,8 +213,9 @@ test('Archive all respects History deleted in another tab', async ({ page, conte
   await ready(other);
   await other.keyboard.press('l');
   await other.getByRole('tab', { name: 'History', exact: true }).click();
+  await ui(other, '.history-advanced summary').click();
   await other.getByRole('button', { name: 'Delete from history' }).click();
-  await expect(other.getByText('No completed rounds yet')).toBeVisible();
+  await expect(other.getByText('No notes in History yet')).toBeVisible();
   await page.bringToFront();
   await page.getByText('Archive all instead').click();
   await expect(ui(page, '.toast')).not.toContainText('1 unresolved note carried over');

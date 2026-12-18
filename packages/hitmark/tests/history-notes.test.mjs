@@ -30,13 +30,13 @@ test('legacy snapshots have stable unique keys and route fallbacks', () => {
 test('restore clears draft flags, preserves identity and isolates nested content', () => {
   const ann = {
     id: 'kept', kind: 'point', point: { x: 0, y: 0 }, attachments: [{ id: 'blob' }],
-    resolved: true, changed: true, fixed: true, detached: true, _applied: true, copiedAt: 123, fp: { missing: true },
+    number: 7, resolved: true, changed: true, fixed: true, detached: true, _applied: true, copiedAt: 123, fp: { missing: true },
   };
-  const version = { ann, batchId: 'old', round: 2 };
+  const version = { ann, number: 7, batchId: 'old', round: 2 };
   const copy = restoredNote(version, 456);
   assert.deepEqual(copy, {
     id: 'kept', kind: 'point', point: { x: 0, y: 0 }, attachments: [{ id: 'blob' }],
-    restoredFrom: { batchId: 'old', round: 2, at: 456 },
+    restoredFrom: { batchId: 'old', round: 2, number: 7, at: 456 },
   });
   assert.ok(canRestore(copy));
   copy.attachments[0].id = 'changed';
@@ -56,4 +56,13 @@ test('history navigation only accepts same-origin paths', () => {
   assert.equal(sameOriginPath('/pricing?plan=one#/details', origin), true);
   for (const route of ['//evil.com', '/\\evil.com', 'https://evil.com', 'javascript:alert(1)', 'relative'])
     assert.equal(sameOriginPath(route, origin), false);
+});
+
+test('legacy subset numbers are positive integers and never determine anonymous identity', () => {
+  const annotations = [2, 0, -3, 1.5, '8', 9].map(number => ({ number }));
+  const groups = historyNotes([{ id: 'subset', annotations }]);
+  const snapshots = groups.map(g => g.versions[0]);
+  assert.deepEqual(snapshots.map(v => v.number), [2, 2, 3, 4, 5, 9]);
+  assert.equal(new Set(groups.map(g => g.key)).size, annotations.length);
+  assert.equal(new Set(snapshots.map(v => restoredNote(v, 1).id)).size, annotations.length);
 });

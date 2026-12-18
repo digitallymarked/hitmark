@@ -624,7 +624,8 @@ export class Hitmark {
     this.tabHist.addEventListener('click', () => this.setTab('history'));
     this.lClear.addEventListener('click', () => this.clearBatch());
     this.lBody.addEventListener('keydown', (e) => {
-      const items = [...this.lBody.querySelectorAll('.history-note, .item')];
+      const items = [...this.lBody.querySelectorAll('.history-note, .history-advanced summary, .item')]
+        .filter(el => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
       const i = items.indexOf(this.shadow.activeElement);
       if (i < 0) return;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -3084,6 +3085,7 @@ export class Hitmark {
     if (focus && this.panel === 'overflow' && this.omenu.contains(focus)) this.btn.overflow.focus({ preventScroll: true });
     this.previewHistory();
     this.historySelection = null;
+    this.historyAdvanced = null;
     this.list.removeAttribute('data-open');
     this.menu.removeAttribute('data-open');
     this.omenu.removeAttribute('data-open');
@@ -3098,7 +3100,7 @@ export class Hitmark {
       this.renderList();
       this.list.setAttribute('data-open', '');
       this.placeNear(this.list);
-      (this.lBody.querySelector('.history-note, .item, .btn') || this.tabBatch).focus({ preventScroll: true });
+      (this.lBody.querySelector('.history-note, .history-advanced summary, .item, .btn') || this.tabBatch).focus({ preventScroll: true });
     } else if (next === 'menu') {
       this.renderMenu();
       this.more.setAttribute('aria-expanded', 'true');
@@ -3118,6 +3120,7 @@ export class Hitmark {
   setTab(tab) {
     this.previewHistory();
     this.historySelection = null;
+    this.historyAdvanced = null;
     this.tab = tab;
     this.tabBatch.setAttribute('aria-selected', String(tab === 'batch'));
     this.tabHist.setAttribute('aria-selected', String(tab === 'history'));
@@ -3125,7 +3128,7 @@ export class Hitmark {
     this.placeNear(this.list);
   }
 
-  renderList() {
+  renderList(keepAdvanced = false) {
     const b = this.batch;
     const open = b.annotations.filter((a) => !a.resolved);
     const n = open.length;
@@ -3136,7 +3139,7 @@ export class Hitmark {
     for (const el of [this.lClear, this.lComplete]) el.style.display = this.tab === 'batch' ? '' : 'none';
     this.lClear.disabled = !b.annotations.length;
     this.list.toggleAttribute('data-history', this.tab === 'history' && !!this.history.length);
-    if (this.tab === 'history') return this.renderHistory();
+    if (this.tab === 'history') return this.renderHistory(keepAdvanced);
     const nodes = [];
     if (!b.annotations.length) {
       nodes.push(
@@ -3308,11 +3311,14 @@ export class Hitmark {
     status.textContent = this.historyStatus(a, found);
     const show = found ? action('Show on page', () => this.previewHistory(a, status, true))
       : !here && sameOriginPath(a.route, location.origin) ? action('Go to ' + a.route, () => this.goToNote({ route: a.route })) : null;
-    const existing = this.batch.annotations.find(n => n.id === restoreId(v));
+    const notes = this.batch.annotations;
+    const liveIndex = notes.findIndex(n => n.id === restoreId(v));
+    const existing = notes[liveIndex];
     const restore = existing
-      ? [h('b', null, 'Already in this round'), action('Focus note', () =>
+      ? [h('small', null, 'Already in this round as #' + (liveIndex + 1)), action('Focus note', () =>
           existing.resolved || existing.detached ? this.openPopDetached(existing) : this.goToNote(existing))]
-      : action('Restore', () => this.restoreHistory(v), { class: 'btn primary', disabled: !canRestore(a) });
+      : [action('Restore', () => this.restoreHistory(v), { class: 'btn primary', disabled: !canRestore(a) }),
+          canRestore(a) ? h('small', null, 'Restores as #' + (notes.length + 1)) : null];
     const versions = group.versions.map((version, i) => action(snapshotLabel(version), () => {
       selection.version = i;
       this.renderHistory();
@@ -3341,13 +3347,15 @@ export class Hitmark {
     this.persist();
     this.flush();
     this.schedule();
-    this.showToast({ msg: 'Restored #' + notes.length, undo: () => this.undoEntry(entry) });
+    this.showToast({ msg: 'Restored as #' + notes.length, detail: 'Was ' + snapshotLabel(v), undo: () => this.undoEntry(entry) });
   }
 
-  renderHistory() {
+  renderHistory(keepAdvanced = false) {
+    const expanded = keepAdvanced && this.historyAdvanced?.open;
+    this.historyAdvanced = null;
     this.previewHistory();
     if (!this.history.length) {
-      this.lBody.replaceChildren(h('div', { class: 'empty' }, h('b', null, 'No completed rounds yet'), 'Complete round archives the round here so you can copy it again later.'));
+      this.lBody.replaceChildren(h('div', { class: 'empty' }, h('b', null, 'No notes in History yet'), 'Complete round or Copy for chat & resolve archives your notes here.'));
       return;
     }
     const target = this.targets.get(this.ui.target);
@@ -3356,9 +3364,8 @@ export class Hitmark {
     const index = selected ? groups.findIndex(g => g.key === selected.key) : -1;
     if (index >= 0 && groups[index].versions[selected.version]) return this.renderHistoryDetail(groups[index], index);
     this.historySelection = null;
-    this.lBody.replaceChildren(
-      ...groups.map((group, i) => this.historyRow(group, i)),
-      h('b', { class: 'sec' }, 'Rounds'),
+    const advanced = h('details', { class: 'history-advanced' },
+      h('summary', { class: 'sec' }, 'Advanced: round tools'),
       ...this.history.map((hb) => {
         const copies = hb.copies || [];
         const last = copies[copies.length - 1];
@@ -3381,7 +3388,7 @@ export class Hitmark {
           this.history = this.history.filter(({ id }) => id !== hb.id);
           // Carried-over notes share blobs with the round they came from.
           this.releaseBlobs(blobIds(hb));
-          if (!this.destroyed) this.renderList();
+          if (!this.destroyed) this.renderList(this.historyAdvanced === advanced);
         });
         return h(
           'div',
@@ -3405,6 +3412,9 @@ export class Hitmark {
         );
       }),
     );
+    if (expanded) advanced.open = true;
+    this.historyAdvanced = advanced;
+    this.lBody.replaceChildren(...groups.map((group, i) => this.historyRow(group, i)), advanced);
   }
 
   focusAnn(ann) {
@@ -3767,7 +3777,7 @@ export class Hitmark {
         await this.store.putBatch(batch);
         msg = `Copied · Round ${batch.round || '?'} (History)`;
       }
-      if (this.panel === 'list') this.renderList();
+      if (this.panel === 'list') this.renderList(!isDraft);
     }
     if (this.destroyed) return;
     this.goIcon.setAttribute('data-done', '');

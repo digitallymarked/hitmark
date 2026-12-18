@@ -265,6 +265,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     expect(await page.evaluate(() => window.__hitmark.round().round)).toBe(2);
     await page.keyboard.press('l');
     await ui(page, '.tabs button').filter({ hasText: 'History' }).click();
+    await ui(page, '.history-advanced summary').click();
     await expect(ui(page, '.panel .item')).toHaveCount(1);
     log('history item:', (await ui(page, '.panel .item').first().innerText()).replace(/\s+/g, ' '));
     await page.keyboard.press('Escape');
