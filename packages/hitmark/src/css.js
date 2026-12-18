@@ -558,14 +558,18 @@ kbd {
 .act:active { transform: scale(0.97); }
 .act:focus-visible { box-shadow: var(--ring); }
 
+/* Note composer */
+.composer { position: relative; display: flex; flex-direction: column; background: var(--row); border-radius: 8px; }
+.composer:focus-within { box-shadow: inset 0 0 0 1px var(--ring-color); }
 .note {
-  display: block; width: 100%; min-height: 64px; max-height: 180px; resize: none;
-  padding: 8px 10px; border-radius: 8px; border: 0;
-  background: var(--row); color: var(--fg); font-size: 13px; line-height: 18px;
-  transition: box-shadow 120ms ease;
+  display: block; width: 100%; min-height: 48px; max-height: 180px; resize: none;
+  padding: 8px 10px 2px; border-radius: 0; border: 0; box-shadow: none;
+  background: transparent; color: var(--fg); font-size: 13px; line-height: 18px;
 }
 .note::placeholder { color: var(--fg3); }
-.note:focus { box-shadow: inset 0 0 0 1px var(--ring-color); }
+.composer-bar { display: flex; align-items: center; padding: 2px 4px 4px; gap: 4px; }
+.attach { width: 28px; height: 28px; padding: 0; background: transparent; }
+@media (pointer: coarse) { .attach { width: 36px; height: 36px; } }
 
 /* Attachments */
 .thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -591,7 +595,13 @@ kbd {
 .thumb[data-file] .fsub { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .thumbs.sm .thumb[data-file] { width: auto; min-width: 0; max-width: 132px; padding: 0 6px; gap: 4px; }
 .thumbs.sm .thumb[data-file] .fname { font-size: 11px; line-height: 14px; }
-.drop { position: relative; }
+.composer .thumbs { padding: 4px 8px 0; max-height: 160px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.composer .thumb[data-file] { max-width: min(248px, 100%); min-width: 0; }
+@media (hover: none) {
+  .composer .thumb .tools { opacity: 1; }
+  .composer .thumb[data-file] { padding-inline-end: 34px; }
+  .composer .thumb .tools button { width: 24px; height: 24px; }
+}
 .drop[data-over]::after {
   content: "Drop files"; position: absolute; inset: 0; border-radius: 8px; display: grid; place-items: center;
   background: var(--row-on); color: var(--fg); font-size: 12px; font-weight: 500;
