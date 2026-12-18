@@ -1,7 +1,7 @@
 // Visual QA screenshots in light and dark. Output: screenshots/<scheme>-<surface>.png
 import { test, expect } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center } from './helpers.mjs';
+import { seedElementNote, ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center } from './helpers.mjs';
 
 // Full Chromium, not the headless shell: the shell draws page text behind backdrop-filter partly
 // unblurred, so glass surfaces would look wrong in the images (design spec, chrome-tokens-spec.md).
@@ -26,7 +26,7 @@ for (const scheme of ['light', 'dark']) {
     const tbClip = { clip: { x: tb.x - 24, y: tb.y - 24, width: tb.width + 48, height: tb.height + 48 } };
     await shot('toolbar', tbClip);
     // Toolbar with each mode active.
-    for (const [key, mode] of [['c', 'point'], ['s', 'element'], ['t', 'text']]) {
+    for (const [key, mode] of [['c', 'point'], ['t', 'text']]) {
       await page.keyboard.press(key);
       await expect(ui(page, `.toolbar [aria-pressed=true]`)).toHaveCount(1);
       await settle();
@@ -35,13 +35,13 @@ for (const scheme of ['light', 'dark']) {
       await expect(ui(page, `.toolbar [aria-pressed=true]`)).toHaveCount(0);
     }
 
-    // Element inspect: box-model highlight + selector chip.
-    await page.keyboard.press('s');
     const up = await center(page, '[data-testid=upgrade]');
-    await page.mouse.move(up.x, up.y);
+    await seedElementNote(page, ['[data-testid=upgrade]'], 'Review this action.');
+    await ui(page, '.pin').hover();
     await settle();
     await shot('inspect');
-    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(ui(page, '.pin')).toHaveCount(0);
 
     // Notes: point on the button, area over stats, point on price.
     await page.keyboard.press('c');
@@ -118,7 +118,7 @@ for (const scheme of ['light', 'dark']) {
     await page.keyboard.press('l');
     await settle();
     await shot('resolved');
-    await ui(page, '.panel-foot .hold').hover();
+    await ui(page, '.panel-foot [data-fx="complete"]').hover();
     await page.mouse.down();
     await page.waitForTimeout(450);
     await shot('complete-round');

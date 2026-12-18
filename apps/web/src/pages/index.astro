@@ -138,7 +138,7 @@ In the source of the element above, replace the exact before string \`Billing\` 
         <div class="play-panel">
           <ol class="steps">
             <li><div><h3 class="h-item">Point or drag</h3><p>Press <kbd>C</kbd>. Click to drop a numbered pin, drag to draw an area.</p></div></li>
-            <li><div><h3 class="h-item">Pick an element</h3><p>Press <kbd>S</kbd>, hover for the selector, click to pick. <kbd>T</kbd> edits text in place.</p></div></li>
+            <li><div><h3 class="h-item">Edit text</h3><p>Press <kbd>T</kbd>, click a word and type the new wording. Press Enter to save.</p></div></li>
             <li><div><h3 class="h-item">Say what you want</h3><p>Type the note. Paste or drop images, videos, PDFs as references.</p></div></li>
             <li><div><h3 class="h-item">Ship a change</h3><p>Pretend your agent edited the code. Pins on changed elements get flagged. Press it again to undo.</p></div></li>
           </ol>
@@ -169,9 +169,9 @@ In the source of the element above, replace the exact before string \`Billing\` 
       <div class="tour">
         <article class="feature" aria-labelledby="f-mark">
           <div class="feature-copy">
-            <h3 id="f-mark" class="h-item">Pins, areas and elements</h3>
-            <p>Drop a pin on an exact pixel, drag a rectangle over a region, or pick elements with a box-model highlight. Arrow keys walk the DOM. Pins sit beside their target, never on its text.</p>
-            <ul class="chips" aria-label="Shortcuts"><li><kbd>C</kbd> point / area</li><li><kbd>S</kbd> element</li><li><kbd>T</kbd> edit text</li></ul>
+            <h3 id="f-mark" class="h-item">Pins and areas</h3>
+            <p>Drop a pin on an exact pixel or drag a rectangle over a region. Pins sit beside their target, never on its text.</p>
+            <ul class="chips" aria-label="Shortcuts"><li><kbd>C</kbd> point / area</li><li><kbd>T</kbd> edit text</li></ul>
           </div>
           <Shot name="pins" alt="A billing page with three red numbered pins and a dashed red area around the stats row." width={1600} height={973} />
         </article>
@@ -324,7 +324,7 @@ In the source of the element above, replace the exact before string \`Billing\` 
           </header>
           <div class="flow-body">
             <ol class="loop">
-              <li><h4 class="h-item">Annotate</h4><p>Open your dev server. Pin, drag, pick or edit text, and write what you want.</p></li>
+              <li><h4 class="h-item">Annotate</h4><p>Open your dev server. Pin, drag or edit text, and write what you want.</p></li>
               <li><h4 class="h-item">Copy</h4><p>Press <kbd>⌘↩</kbd> / <kbd>Ctrl+Enter</kbd> or <kbd>⇧C</kbd>. Export a .zip with <kbd>E</kbd> (<kbd>⌘E</kbd> on Mac).</p></li>
               <li><h4 class="h-item">Paste</h4><p>Into Claude Code, Codex, Cursor or any chat. Ask it to apply each numbered note.</p></li>
               <li><h4 class="h-item">Resolve</h4><p>Reload. Flagged pins show what changed. Resolve, or carry the rest into the next round.</p></li>

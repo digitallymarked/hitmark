@@ -88,7 +88,6 @@ const PAGE_LIGHT = /* css */ `
   --hm-annotation-soft: rgba(229, 72, 77, 0.1);
   --hm-annotation-faint: rgba(229, 72, 77, 0.05);
   --hm-changed-page: #d97706;
-  --hl-content: rgba(229, 72, 77, 0.14);
   --hl-line: rgba(229, 72, 77, 0.9);
   --edit-line: #737373; /* neutral: hovering/typing is not yet an annotation */
   --edit-halo: rgba(115, 115, 115, 0.18);
@@ -103,7 +102,6 @@ const PAGE_DARK = /* css */ `
   --hm-annotation-soft: rgba(255, 97, 102, 0.14);
   --hm-annotation-faint: rgba(255, 97, 102, 0.06);
   --hm-changed-page: #f5a524;
-  --hl-content: rgba(255, 97, 102, 0.16);
   --hl-line: rgba(255, 97, 102, 0.9);
   --edit-line: #a1a1a1;
   --edit-halo: rgba(161, 161, 161, 0.22);
@@ -136,9 +134,6 @@ export const css = /* css */ `
   --spring-pop: ${SPRING_POP};
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
-  --hl-margin: rgba(246, 166, 35, 0.22);
-  --hl-border: rgba(255, 214, 102, 0.4);
-  --hl-padding: rgba(80, 180, 110, 0.22);
   /* Annotation red on the chrome (badges): the filled red carries white digits in both themes
      (white on #d93036 = 4.74:1; #e5484d would be 3.91:1 and fail AA). */
   --hm-annotation-fill: #d93036;
@@ -152,7 +147,7 @@ ${PAGE_LIGHT}
 /* Two independent themes (src/theme.js sets both on .root):
    data-chrome: the tool's own surfaces (toolbar, collapsed circle, popovers, menus, list, toasts,
      tooltips, the clear-fixed prompt, focus rings). Inverse of the page, or the user's override.
-   data-page: marks drawn ON the page (pins, area/selection/hover outlines, edit markers, the
+   data-page: marks drawn ON the page (pins, area/hover outlines, edit markers, the
      selector chip). Always the page's own theme, so they contrast with the page, not the chrome. */
 .root[data-chrome="dark"] {
 ${CHROME_DARK}
@@ -331,7 +326,7 @@ kbd {
 .send > button:active { transform: scale(0.97); }
 .send[data-busy] .go { opacity: 0.6; pointer-events: none; }
 
-/* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Element, Text, Copy (icon), More.
+/* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Text, Copy (icon), More.
    List, eye, the copy-target chevron and the theme row live in the '⋯ More' menu. The spacing comes from
    --hm-gap (JS shrinks it only if the bar would still overflow). Desktop (no data-compact) is untouched. */
 .tb-more { display: none; }
@@ -371,10 +366,9 @@ kbd {
 .tip[data-open] { opacity: 1; }
 .tip[data-hint]:not([data-open]) { transition: none; }
 
-/* ---------- Pick overlay, highlight, drawing ---------- */
+/* ---------- Catcher, highlight, drawing ---------- */
 .catcher { position: fixed; inset: 0; pointer-events: auto; cursor: crosshair; display: none; }
 .catcher[data-on] { display: block; }
-.catcher[data-mode="element"] { cursor: default; }
 .catcher[data-mode="text"] { cursor: text; }
 /* Edit text: neutral hover outline (chrome), neutral ring while typing, red marks once recorded. */
 .ehl, .ering, .emark { position: fixed; left: 0; top: 0; pointer-events: none; display: none; }
@@ -383,13 +377,6 @@ kbd {
 .ering { border-radius: 4px; box-shadow: 0 0 0 1.5px var(--edit-line), 0 0 0 4px var(--edit-halo); }
 .emarks .emark { display: block; background: var(--hm-annotation-faint); border-bottom: 1.5px dashed var(--hm-annotation); border-radius: 2px 2px 0 0; }
 .emarks .emark[data-active] { background: var(--hm-annotation-soft); border-bottom-style: solid; }
-.hl { position: fixed; left: 0; top: 0; pointer-events: none; display: none; }
-.hl[data-on] { display: block; }
-.hl .m, .hl .b, .hl .p, .hl .c { position: absolute; box-sizing: border-box; border-style: solid; }
-.hl .m { border-color: var(--hl-margin); }
-.hl .b { border-color: var(--hl-border); outline: 1px solid var(--hl-line); }
-.hl .p { border-color: var(--hl-padding); }
-.hl .c { background: var(--hl-content); border-width: 0; }
 .chip {
   position: fixed; left: 0; top: 0; display: none; align-items: center; gap: 6px;
   max-width: min(440px, calc(100vw - 16px)); height: 22px; padding: 0 7px; border-radius: 6px;
@@ -402,8 +389,7 @@ kbd {
 .drawing, .outline { position: fixed; left: 0; top: 0; pointer-events: none; }
 .drawing { display: none; border-radius: 4px; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-soft); }
 .drawing[data-on] { display: block; }
-.outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--hm-annotation), 0 0 0 4px var(--hm-annotation-soft); }
-.outline[data-soft] { box-shadow: 0 0 0 1.5px var(--hm-annotation); background: var(--hm-annotation-soft); }
+.outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--hm-annotation); background: var(--hm-annotation-soft); }
 .outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-faint); }
 .outline[data-mark][data-active] { border-style: solid; background: var(--hm-annotation-soft); }
 /* Saved areas are hit targets outside modes (in modes the catcher hit-tests them). Hover / a focused
@@ -523,24 +509,6 @@ kbd {
 .btn:focus-visible { box-shadow: var(--ring); }
 .btn.primary { background: var(--fg); color: var(--bg-solid); }
 @media (hover: hover) and (pointer: fine) { .btn.primary:hover { background: var(--fg); opacity: 0.88; } }
-.btn.hold {
-  position: relative; isolation: isolate; touch-action: none;
-  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
-}
-.btn.hold:hover { opacity: 1; }
-.hold[data-holding]:not([data-variant="still"]) { transform: scale(0.97); }
-.hold:has(.hold-status:not(:empty)) span:first-child { visibility: hidden; }
-.hold-status { position: absolute; inset-inline: 0; text-align: center; }
-.hold::before { content: ''; position: absolute; inset: 0; border-radius: inherit; z-index: -1; pointer-events: none; }
-.hold[data-variant="fill"]::before {
-  background: var(--ok); clip-path: inset(0 calc(100% - var(--progress, 0%)) 0 0);
-}
-.hold[data-variant="ring"]::before {
-  inset: -5px; border-radius: 13px; padding: 3px;
-  background: conic-gradient(var(--ok) var(--progress, 0%), transparent 0);
-  mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
-  mask-composite: exclude;
-}
 .btn.primary kbd { background: transparent; color: inherit; opacity: 0.7; box-shadow: inset 0 0 0 1px currentColor; }
 .btn.ghost { background: transparent; color: var(--fg2); }
 @media (hover: hover) and (pointer: fine) { .btn.ghost:hover { background: var(--row-hover); color: var(--fg); } }
@@ -661,7 +629,7 @@ kbd {
 .mi { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 9px; color: var(--fg); text-align: left; }
 .mi > .ic { color: var(--fg2); align-self: flex-start; margin-top: 1px; }
 .mi .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.mi .t { font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.mi .t, .mi .action-title { font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
 .mi .d { color: var(--fg3); font-size: 11px; line-height: 14px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .mi .ck { width: 16px; height: 16px; flex: none; color: var(--fg); }
 .mi:focus-visible, .mi:hover { background: var(--row-hover); }

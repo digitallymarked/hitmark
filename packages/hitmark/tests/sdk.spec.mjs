@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import * as sdk from 'hitmark';
-import { center, pasteImage, save, toastText, waitThumbs, writeNote } from './helpers.mjs';
+import { seedElementNote, center, pasteImage, save, toastText, waitThumbs, writeNote } from './helpers.mjs';
 
 const source = new URL('../src/', import.meta.url);
 const entry = new URL(import.meta.resolve('hitmark')).pathname.split('/').at(-1);
@@ -101,22 +101,17 @@ test('deleting a saved pin survives immediate reload', async ({ page }) => {
   expect(await mount()).toEqual([]);
 });
 
-test('picking an element again after resolution starts a new note', async ({ page }) => {
+test('saved notes on the same element resolve independently', async ({ page }) => {
   const entryURL = await openSDKPage(page);
   await page.evaluate(async (url) => {
     window.handle = (await import(url)).mountHitmark();
     await window.handle.ready;
   }, entryURL);
-  const { x, y } = await center(page, 'h1');
   for (const note of ['Original', 'Follow-up']) {
-    await page.keyboard.press('s');
-    await page.mouse.click(x, y);
-    await writeNote(page, note);
-    await save(page);
-    await page.keyboard.press('Escape');
+    await seedElementNote(page, ['h1'], note);
     if (note === 'Original') {
       await page.evaluate(() => window.handle.resolve(1));
-      await expect(page.locator('hitmark-overlay .pin')).toHaveCount(0);
+      await expect(page.locator('hitmark-overlay .pin')).toHaveAttribute('data-resolved', '');
     }
   }
   expect(await page.evaluate(() => window.handle.batch().annotations.map((a) => [a.note, !!a.resolved])))

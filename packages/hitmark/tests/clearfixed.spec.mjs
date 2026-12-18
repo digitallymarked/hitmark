@@ -139,7 +139,7 @@ test('fixed items: one calm prompt "2 fixed · 1 changed", Review steps through,
   });
 
   await test.step('Complete round runs the existing flow: carry the unresolved note into Round 2', async () => {
-    await holdComplete(page, prompt(page).locator('.hold'));
+    await holdComplete(page, prompt(page).locator('[data-fx="complete"]'));
     await expect(prompt(page)).not.toHaveAttribute('data-open', '');
     await toastText(page, 'Round 1 archived · Round 2 started');
     expect(await page.evaluate(() => window.__hitmark.round().round)).toBe(2);

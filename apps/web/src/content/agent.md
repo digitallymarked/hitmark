@@ -17,7 +17,7 @@ The npm name `hitmark` is reserved, but the registry only holds an empty `0.0.1`
 A person opens their running app (localhost, a preview build or a static HTML file) and annotates it in the browser:
 
 - Point: press C, click to drop a numbered pin, or drag to draw an area rectangle.
-- Element: press S, hover to see a selector chip, click to pick (Shift/Alt-click for several).
+- Older element notes still open and can be edited.
 - Edit text: press T, click text and type the new copy in place. It becomes a before/after note.
 - Notes can carry attachments (pasted, dropped or picked files up to 50 MB). They are references the user supplied, not screenshots.
 - Copy for chat (⌘↩ / Ctrl+Enter, alias ⇧C) puts the round grouped by route on the clipboard as Markdown for an LLM: page URL, route, viewport, and for every note a unique CSS selector, the element's text, computed style, box, and for text edits a diff with the exact before/after strings.
@@ -173,7 +173,7 @@ Keep any receiver bearer token out of URLs, logs and committed code. Review does
 
 ## Keyboard
 
-C point/area · S pick element · T edit text · L notes and history · ⌘↩ / Ctrl+Enter copy (alias ⇧C) · E (⌘E on Mac) export .zip · R resolve a focused pin · H hide annotations · Option+D collapse the toolbar · Option+Shift+D hide everything · Esc steps back.
+C point/area · T edit text · L notes and history · ⌘↩ / Ctrl+Enter copy (alias ⇧C) · E (⌘E on Mac) export .zip · R resolve a focused pin · H hide annotations · Option+D collapse the toolbar · Option+Shift+D hide everything · Esc steps back.
 
 ## Limits
 

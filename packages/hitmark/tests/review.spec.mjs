@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { pasteImage, save, writeNote, waitThumbs } from './helpers.mjs';
+import { seedElementNote, pasteImage, save, writeNote, waitThumbs } from './helpers.mjs';
 
 const scope = { projectKey: 'acme', reviewId: 'billing', buildId: 'test-1' };
 const moduleURL = '/review-source/review.js';
@@ -36,7 +36,17 @@ async function mount(page, mode, options = {}) {
     const review = await import(moduleURL);
     const { inbox, ...config } = options;
     if (inbox) config.loadPackets = async () => window.inbox;
-    window.handle = review[mode]({ ...scope, ...config });
+    const { Hitmark } = await import('/review-source/app.js');
+    const load = Hitmark.prototype.load;
+    Hitmark.prototype.load = function () {
+      window.guestInstance = this;
+      return load.call(this);
+    };
+    try {
+      window.handle = review[mode]({ ...scope, ...config });
+    } finally {
+      Hitmark.prototype.load = load;
+    }
     await window.handle.ready;
   }, { moduleURL, mode, scope, options });
 }
@@ -357,11 +367,7 @@ test('narrow guest can share an area, element and text suggestion without export
   await writeNote(page, 'Area feedback');
   await save(page);
   await page.keyboard.press('Escape');
-  await page.keyboard.press('s');
-  await page.mouse.click(100, 120);
-  await writeNote(page, 'Element feedback');
-  await save(page);
-  await page.keyboard.press('Escape');
+  await seedElementNote(page, ['main p'], 'Element feedback');
   await page.keyboard.press('t');
   await page.mouse.click(26, 39);
   await page.keyboard.insertText('Account');
@@ -397,11 +403,7 @@ test('guest element notes on matching selectors keep their own routes', async ({
     if (route !== '/billing') await page.goto(route);
     await mount(page, 'mountGuestReview');
     await page.getByRole('button', { name: 'Add feedback' }).click();
-    await page.keyboard.press('s');
-    await page.mouse.click(26, 39);
-    await writeNote(page, text);
-    await save(page);
-    await page.keyboard.press('Escape');
+    await seedElementNote(page, ['main h1'], text);
   }
   await page.getByRole('button', { name: 'Share feedback' }).click();
   const { notes } = await downloadPacket(page);
@@ -421,12 +423,17 @@ test('guest retains a note on an unsupported encoded pathname without sharing it
   await expect(page.getByText('Still here locally', { exact: true })).toBeVisible();
 });
 
-test('keyboard opens Share feedback while the element tool is active', async ({ page }) => {
+test('guest has no element picker and can open Share feedback in Point mode', async ({ page }) => {
   await openPage(page);
   await mount(page, 'mountGuestReview');
   await page.getByRole('button', { name: 'Add feedback' }).press('Enter');
   await point(page, 'First note');
-  await page.keyboard.press('s');
+  await expect(page.locator('hitmark-overlay [data-action=element], hitmark-overlay [data-action=copy-resolve]')).toHaveCount(0);
+  for (const key of ['s', 'v']) {
+    await page.keyboard.press(key);
+    await expect(page.locator('hitmark-overlay .catcher')).not.toHaveAttribute('data-on', '');
+  }
+  await page.keyboard.press('c');
   await page.mouse.move(30, 120);
   await expect(page.locator('hitmark-overlay .chip')).toHaveAttribute('data-on', '');
   await page.getByRole('button', { name: 'Share feedback' }).press('Enter');
