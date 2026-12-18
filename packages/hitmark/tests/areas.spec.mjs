@@ -1,5 +1,5 @@
 // Areas as hit targets (click inside to open, hover highlight, nested drags, Alt-click to pin),
-// and exits/entries that stay in place (resolve, Resolve all, delete, complete round, undo/redo):
+// and exits/entries that stay in place (resolve, Resolve all, delete, undo/redo):
 // sampled every frame, a leaving pin or area never moves from where it was.
 import { test, expect } from '@playwright/test';
 import { ui, ready, writeNote, save } from './helpers.mjs';
@@ -42,10 +42,10 @@ async function startSampling(page) {
     const tick = () => {
       if (!window.__sampling) return;
       const f = {};
-      for (const el of root.querySelectorAll('.pins .pin, .marks .outline')) {
+      for (const el of root.querySelectorAll('.pins .pin, .marks .outline, .exit-pin, .exit-area')) {
         if (getComputedStyle(el).display === 'none') continue;
         const r = el.getBoundingClientRect();
-        const key = (el.classList.contains('pin') ? 'pin:' : 'mark:') + (el.dataset.id || '?');
+        const key = (el.matches('.pin, .exit-pin') ? 'pin:' : 'mark:') + (el.dataset.id || el.dataset.exitId || '?');
         f[key] = { cx: r.left + r.width / 2, cy: r.top + r.height / 2, w: r.width, h: r.height, o: +getComputedStyle(el).opacity };
       }
       window.__frames.push(f);
@@ -72,7 +72,7 @@ function drift(frames, key, at) {
 const AREA_A = { x: 560, y: 380, w: 220, h: 140 };
 const AREA_B = { x: 160, y: 560, w: 420, h: 120 };
 
-test('resolve, Resolve-style batch, delete, complete round and undo/redo: pins and areas leave and return in place', async ({ browser }) => {
+test('resolve, Resolve-style batch, delete, resolve all and undo/redo: pins and areas leave and return in place', async ({ browser }) => {
   const { context, page, errors } = await open(browser);
   await page.keyboard.press('c');
   await area(page, AREA_A, 'first area');
@@ -107,10 +107,9 @@ test('resolve, Resolve-style batch, delete, complete round and undo/redo: pins a
     await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
     await ui(page, '.pop .pop-foot .btn').filter({ hasText: 'Resolve' }).click();
     await check('resolve', [`pin:${a2.id}`, `mark:${a2.id}`], base);
-    await expect.poll(async () => (await anns(page))[1].resolved > 0).toBe(true);
-    const pin = ui(page, `.pin[data-id="${a2.id}"]`);
-    await expect(pin).toHaveText('2');
-    await expect(pin).toHaveAccessibleName('Note 2 (resolved): second area. Press Enter to open and restore.');
+    expect(await anns(page)).toHaveLength(1);
+    await expect(ui(page, `.pin[data-id="${a2.id}"], .marks [data-id="${a2.id}"]`)).toHaveCount(0);
+    expect(await page.evaluate(() => window.__hitmark.history()[0].annotations[0].number)).toBe(2);
   });
 
   await test.step('undo brings it back exactly in place; redo resolves it in place again', async () => {
@@ -125,7 +124,7 @@ test('resolve, Resolve-style batch, delete, complete round and undo/redo: pins a
     const d = drift(frames, `pin:${a2.id}`, final);
     log(`undo re-entry pin:${a2.id}: ${d.n} frames, max drift ${d.max.toFixed(2)}px`);
     expect(d.max).toBeLessThanOrEqual(1);
-    expect(prev[`pin:${a2.id}`].o).toBe(1);
+    expect(prev[`pin:${a2.id}`]).toBeUndefined();
     const base = await before();
     await page.evaluate(() => window.__hitmark.instance.redo());
     await check('redo', [`pin:${a2.id}`], base);
@@ -135,11 +134,7 @@ test('resolve, Resolve-style batch, delete, complete round and undo/redo: pins a
 
   await test.step('two notes resolved together (the Resolve all path) both stay in place', async () => {
     const base = await before();
-    await page.evaluate(() => {
-      const i = window.__hitmark.instance;
-      const entry = i.record('Resolve 2 notes', []);
-      for (const a of i.batch.annotations.slice()) i.resolveAnn(a, { silent: true, entry });
-    });
+    await page.evaluate(() => window.__hitmark.resolveAll());
     await check('resolve all', [`pin:${a1.id}`, `pin:${a2.id}`, `mark:${a1.id}`, `mark:${a2.id}`], base);
     await page.evaluate(() => window.__hitmark.instance.undo());
     await page.waitForTimeout(300);
@@ -153,10 +148,10 @@ test('resolve, Resolve-style batch, delete, complete round and undo/redo: pins a
     await page.waitForTimeout(300);
   });
 
-  await test.step('complete round: everything fades where it is', async () => {
+  await test.step('resolve all: everything fades where it is', async () => {
     const base = await before();
-    await page.evaluate(() => window.__hitmark.instance.finishRound(false));
-    await check('complete round', [`pin:${a1.id}`, `pin:${a2.id}`], base);
+    await page.evaluate(() => window.__hitmark.resolveAll());
+    await check('resolve all', [`pin:${a1.id}`, `pin:${a2.id}`], base);
   });
   expect(errors).toEqual([]);
   await context.close();

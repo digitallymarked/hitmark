@@ -38,8 +38,8 @@ test('saved element note opens by click and Enter, edits, copies its selector an
   expect(text).toContain('Saved edit');
   expect(text).toContain(await page.evaluate(() => window.__hitmark.batch().annotations[0].targets[0].selector));
   await pin.press('r');
-  await expect(pin).toHaveAttribute('data-resolved', '');
-  expect(await page.evaluate(() => window.__hitmark.batch().annotations[0].resolved)).toBeTruthy();
+  await expect(pin).toHaveCount(0);
+  expect(await page.evaluate(() => window.__hitmark.history()[0].annotations[0].resolved)).toBeTruthy();
 });
 
 test('dragging a saved element pin and undoing restores both anchors', async ({ page }) => {

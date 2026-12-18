@@ -92,7 +92,7 @@ test('overlay: IndexedDB + localStorage from dial-notes are copied to hitmark on
     await save(page);
   };
   await pt(400, 220, 'History note');
-  await page.evaluate(() => window.__hitmark.instance.finishRound(false)); // archive without the confirm dialog
+  await page.evaluate(() => window.__hitmark.resolveAll()); // archive without the confirm dialog
   await expect.poll(() => page.evaluate(() => window.__hitmark.history().length)).toBe(1);
   await page.waitForTimeout(500); // round exit fade
   await pt(420, 300, 'Draft note with image', true);

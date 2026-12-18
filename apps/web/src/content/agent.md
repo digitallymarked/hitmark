@@ -169,7 +169,9 @@ Keep any receiver bearer token out of URLs, logs and committed code. Review does
 
 ## Programmatic API
 
-`mountHitmark(options)` returns a handle. Options: `projectKey`, `companion`, `targets`. The handle has `ready` (a promise), `open()`, `close()`, `toggle()`, `show()`, `hide()`, `batch()`, `history()`, `getMarkdown()`, `getJSON()`, `copy(targetId, { scope })`, `round()`, `resolve(n)`, `completeRound()`, `checkTargets()`, `selectorFor(el)`, `targets()`, `registerTarget(target)` and `destroy()`. The classic script exposes the same handle as `window.__hitmark`.
+`mountHitmark(options)` returns a handle. Options: `projectKey`, `companion`, `targets`. The handle has `ready` (a promise), `open()`, `close()`, `toggle()`, `show()`, `hide()`, `setAnnotationsHidden()`, `batch()`, `history()`, `getMarkdown()`, `getJSON()`, `copy(targetId, { scope })`, `round()`, `resolve(n)`, `resolveAll()`, `resolveCopied(signatures)`, `copySignature(note)`, `checkTargets()`, `selectorFor(el)`, `getBlob(id)`, `targets()`, `registerTarget(target)`, `lastResult` and `destroy()`. The classic script exposes the same handle as `window.__hitmark`.
+
+`resolve(n)` uses the stable note number stored in `note.number`. `completeRound()` is a deprecated alias for `resolveAll()`.
 
 ## Keyboard
 

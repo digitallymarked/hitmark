@@ -143,11 +143,7 @@ for (const scheme of ['light', 'dark']) {
     await page.waitForTimeout(800);
     const indClip = { x: g.dot.x - 20, y: g.box.y - 8, width: 76, height: 60 };
     await sequence(page, `${tag}-count`, indClip, () =>
-      page.evaluate(() => {
-        const i = window.__hitmark.instance;
-        i.batch.annotations[0].resolved = Date.now(); // what resolveAnn() does after its pin fades
-        i.persist(false);
-      }), { frames: 12 });
+      page.evaluate(() => window.__hitmark.resolve(1)), { frames: 12 });
     await page.evaluate(() => window.__hitmark.instance.hideToast?.());
     await context.close();
   }

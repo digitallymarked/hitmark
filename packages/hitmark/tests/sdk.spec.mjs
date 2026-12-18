@@ -96,7 +96,7 @@ test('deleting a saved pin survives immediate reload', async ({ page }) => {
   await page.reload();
   expect(await mount()).toEqual(['Remove me']);
   await page.locator('hitmark-overlay .pin').click();
-  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete note 1', exact: true }).click();
   await page.reload();
   expect(await mount()).toEqual([]);
 });
@@ -111,11 +111,11 @@ test('saved notes on the same element resolve independently', async ({ page }) =
     await seedElementNote(page, ['h1'], note);
     if (note === 'Original') {
       await page.evaluate(() => window.handle.resolve(1));
-      await expect(page.locator('hitmark-overlay .pin')).toHaveAttribute('data-resolved', '');
+      await expect(page.locator('hitmark-overlay .pin')).toHaveCount(0);
     }
   }
   expect(await page.evaluate(() => window.handle.batch().annotations.map((a) => [a.note, !!a.resolved])))
-    .toEqual([['Original', true], ['Follow-up', false]]);
+    .toEqual([['Follow-up', false]]);
 });
 
 test('a resolved note survives destroy during its exit animation', async ({ page }) => {
@@ -136,7 +136,7 @@ test('a resolved note survives destroy during its exit animation', async ({ page
     window.handle.destroy();
     const next = window.sdk.mountHitmark();
     await next.ready;
-    return next.batch().annotations.map((a) => ({ note: a.note, resolved: !!a.resolved }));
+    return next.history()[0].annotations.map((a) => ({ note: a.note, resolved: !!a.resolved }));
   })).toEqual([{ note: 'Resolve before destroy', resolved: true }]);
 });
 
@@ -181,7 +181,7 @@ test('archive and the next draft survive destroy during the IndexedDB write', as
       draft: [next.batch().round, next.batch().annotations.map((a) => a.note)],
       history: next.history().map((b) => [b.round, b.annotations.map((a) => a.note)]),
     };
-  })).toEqual({ draft: [2, ['Archive before destroy']], history: [[1, ['Archive before destroy']]] });
+  })).toEqual({ draft: [2, []], history: [[1, ['Archive before destroy']]] });
 });
 
 test('destroy restores the host text edited by the overlay', async ({ page }) => {
@@ -229,7 +229,6 @@ test('project keys separate drafts, history, UI and blobs on the same origin', a
     window.handle.completeRound();
     return id;
   });
-  await page.getByText('Archive all instead').click();
   await expect.poll(() => page.evaluate(() => window.handle.batch().annotations.length)).toBe(0);
   await expect.poll(() => page.evaluate(() => window.handle.history().length)).toBe(1);
   await addNote('Design lab next');

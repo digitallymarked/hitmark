@@ -301,7 +301,7 @@ test('edit text: revert + undo, persistence and re-apply after reload, source fi
     expect(await anns(page)).toEqual([]);
     await expect(ui(page, '.emarks .emark')).toHaveCount(0);
     await ui(page, '.toast .btn').filter({ hasText: 'Undo' }).click();
-    expect(await h2Text(page)).toBe('Pro plan (billed yearly)');
+    await expect.poll(() => h2Text(page)).toBe('Pro plan (billed yearly)');
     expect(await anns(page)).toHaveLength(1);
     await expect(ui(page, '.emarks .emark').first()).toBeVisible();
   });

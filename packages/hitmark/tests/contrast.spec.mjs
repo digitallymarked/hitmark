@@ -113,8 +113,8 @@ for (const bg of ['#fff', '#111']) {
     await page.evaluate(() => {
       const i = window.__hitmark.instance;
       i.batch.round = 2;
-      for (const [j, state] of [{}, { copiedAt: 1 }, { created: 1 }, { resolved: 1 }].entries()) {
-        i.batch.annotations.push({ ...i.draft('point', { x: 100 + j * 100, y: 200 }), draft: false, ...state });
+      for (const [j, state] of [{}, { copiedAt: 1 }, { changed: 1 }, { restoredFrom: { round: 1 } }].entries()) {
+        i.batch.annotations.push({ ...i.draft('point', { x: 100 + j * 100, y: 200 }), draft: false, number: j + 1, ...state });
       }
       i.schedule();
     });

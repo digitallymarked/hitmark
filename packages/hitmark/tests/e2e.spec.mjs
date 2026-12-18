@@ -257,17 +257,15 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     }
   });
 
-  await test.step('complete round (archive all) moves it to History; empty round asks before copying', async () => {
+  await test.step('resolve all moves it to History; empty round asks before copying', async () => {
     await page.keyboard.press('l');
     await holdComplete(page);
-    await page.getByText('Archive all instead').click();
-    await toastText(page, 'Round 1 archived · Round 2 started');
+    await toastText(page, 'All notes resolved · Find them in History');
     expect(await page.evaluate(() => window.__hitmark.round().round)).toBe(2);
     await page.keyboard.press('l');
     await ui(page, '.tabs button').filter({ hasText: 'History' }).click();
-    await ui(page, '.history-advanced summary').click();
-    await expect(ui(page, '.panel .item')).toHaveCount(1);
-    log('history item:', (await ui(page, '.panel .item').first().innerText()).replace(/\s+/g, ' '));
+    await expect(ui(page, '.history-note')).toHaveCount(4);
+    await expect(ui(page, '.history-advanced')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await page.evaluate(() => {
       window.__hitmark.instance.ui.target = 'chat';
@@ -462,7 +460,7 @@ test('companion rejects non-localhost origins', async ({ request }) => {
   log('evil origin ->', bad.status(), '| localhost:3000 ACAO ->', ok.headers()['access-control-allow-origin']);
 });
 
-test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, resolve/undo, complete + carry, reloads', async ({ browser }) => {
+test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, resolve/undo, automatic rollover, reloads', async ({ browser }) => {
   const context = await browser.newContext();
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: COMPANION });
   const page = await context.newPage();
@@ -526,17 +524,15 @@ test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, reso
     await ui(page, '.pin').filter({ hasText: /^3/ }).click();
     await ui(page, '.pop .btn').filter({ hasText: 'Resolve' }).click();
     await toastText(page, 'Resolved note 3');
-    const resolved = ui(page, '.pin[data-resolved]:not([data-hidden])');
-    await expect(resolved).toHaveText('3');
-    await expect(resolved).toHaveAccessibleName(/^Note 3 \(resolved\): Button label\.{1,2} Press Enter to open and restore\.$/);
+    await expect(ui(page, '.pin').filter({ hasText: /^3$/ })).toHaveCount(0);
     await ui(page, '.toast .btn').filter({ hasText: 'Undo' }).click();
-    await expect(ui(page, '.pin[data-resolved]')).toHaveCount(0);
+    await expect(ui(page, '.pin').filter({ hasText: /^3$/ })).toHaveCount(1);
     await ui(page, '.pin').filter({ hasText: /^4/ }).focus();
     await page.keyboard.press('r');
-    await expect(resolved).toHaveText('4');
-    await expect(resolved).toHaveAccessibleName(/^Note 4 \(resolved\): Price weight, new after copy\.{1,2} Press Enter to open and restore\.$/);
+    await expect(ui(page, '.pin').filter({ hasText: /^4$/ })).toHaveCount(0);
     await page.keyboard.press('l');
-    await expect(ui(page, '.sec[data-sec=resolved]')).toContainText('Resolved (1)');
+    await expect(ui(page, '.sec[data-sec=resolved]')).toHaveCount(0);
+    await expect(ui(page, '.irow')).toHaveCount(3);
     await page.keyboard.press('Escape');
   });
 
@@ -546,25 +542,24 @@ test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, reso
     await ready(page);
     expect(await page.evaluate(() => window.__hitmark.round())).toEqual({ round: 1, copied: true, copies: 2 });
     const st = await page.evaluate(() => window.__hitmark.batch().annotations.map((a) => [!!a.resolved, !!a.copiedAt]));
-    expect(st).toEqual([[false, true], [false, true], [false, true], [true, true]]);
+    expect(st).toEqual([[false, true], [false, true], [false, true]]);
     // The reload restored the removed .lede, so it re-attaches; the h1 "changed" flag is sticky.
     await expect(ui(page, '.pin[data-copied]:not([data-hidden])')).toHaveCount(3);
     await expect(ui(page, '.pin[data-changed]')).toHaveCount(1);
   });
 
-  await test.step('complete round with unresolved notes: carry them into Round 2 (default)', async () => {
+  await test.step('resolve remaining notes and start Round 2', async () => {
     await page.keyboard.press('l');
     await holdComplete(page);
-    await toastText(page, 'Round 1 archived · Round 2 started');
+    await toastText(page, 'All notes resolved · Find them in History');
     expect(await page.evaluate(() => window.__hitmark.round())).toEqual({ round: 2, copied: false, copies: 0 });
-    const carried = await page.evaluate(() => window.__hitmark.batch().annotations.map((a) => a.note));
-    expect(carried).toEqual(['Heading weight.', 'Lede copy.', 'Button label.']);
-    expect(await page.evaluate(() => window.__hitmark.history().map((h) => [h.round, h.status, h.annotations.length, h.carried]))).toEqual([[1, 'round', 4, 3]]);
+    expect(await page.evaluate(() => window.__hitmark.batch().annotations)).toEqual([]);
+    expect(await page.evaluate(() => window.__hitmark.history().map(h => [h.round, h.status, h.annotations.map(a => a.number)]))).toEqual([[1, 'round', [4, 1, 2, 3]]]);
     await page.reload();
     await ready(page);
     expect(await page.evaluate(() => window.__hitmark.round().round)).toBe(2);
     expect(await page.evaluate(() => window.__hitmark.history().length)).toBe(1);
-    await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(3);
+    await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(0);
     await expect(ui(page, '.pin[data-copied]')).toHaveCount(0);
   });
   await context.close();

@@ -61,14 +61,14 @@ test('crowded pins through archive, preview, restore, failed copy and round undo
   await expect.poll(async () => (await draft())[index]).toMatchObject({ id, point: { vx: 305, vy: 155 } });
 
   await copyResolve();
-  await toastText(page, 'Copied and resolved 5 notes · Round 1 archived');
+  await toastText(page, 'Copied and resolved 5 notes');
   const markdown = await page.evaluate(() => navigator.clipboard.readText());
   expect(markdown.match(/^## \d+\./gm)).toEqual(['## 1.', '## 2.', '## 3.', '## 4.', '## 5.']);
   await page.keyboard.press('l');
   await page.getByRole('tab', { name: 'History', exact: true }).click();
   const rows = ui(page, '.history-note');
   await expect(rows.locator('b')).toHaveText([1, 2, 3, 4, 5].map(n => '#' + n + ' · Round 1'));
-  await expect(ui(page, '.history-advanced')).toHaveJSProperty('open', false);
+  await expect(ui(page, '.history-advanced')).toHaveCount(0);
   await expect(ui(page, '.panel .item:visible')).toHaveCount(0);
 
   const marker = ui(page, '.history-preview');
@@ -97,7 +97,7 @@ test('crowded pins through archive, preview, restore, failed copy and round undo
     await toastText(page, 'Restored as #' + n);
     await back.click();
     await rows.nth(i).click();
-    await expect(detail).toContainText('Already in this round as #' + n);
+    await expect(detail).toContainText('Already open as #' + n);
     await expect(restore).toHaveCount(0);
     await back.click();
   }
@@ -107,13 +107,10 @@ test('crowded pins through archive, preview, restore, failed copy and round undo
   await pin.click();
   const foot = ui(page, '.pop-foot');
   await foot.getByRole('button', { name: 'Resolve', exact: true }).click();
-  await expect(pin).toHaveAttribute('data-resolved', '');
+  await expect(pin).toHaveCount(0);
+  expect(await rounds()).toEqual([2, 1]);
+  await ui(page, '.toast .btn').first().click();
   await expect(pin).toHaveText('1');
-  expect(await pin.locator('.pin-badge').evaluate(el => getComputedStyle(el, '::after').content)).toBe('"✓"');
-  await pin.click();
-  await foot.getByRole('button', { name: 'Restore note', exact: true }).click();
-  await expect(pin).not.toHaveAttribute('data-resolved', '');
-  await page.keyboard.press('Escape');
 
   const before = await draft();
   expect(before.every(a => !a.resolved)).toBe(true);
@@ -128,9 +125,9 @@ test('crowded pins through archive, preview, restore, failed copy and round undo
   await page.keyboard.press('l');
   await ui(page, '.tabs button').first().click();
   await completeRoundButton(page);
-  await toastText(page, 'Round 2 archived');
+  await toastText(page, 'All notes resolved · Find them in History');
   await ui(page, '.toast .btn').first().click();
-  await toastText(page, 'Round 2 restored');
+  await toastText(page, 'Undid: Resolve 2 notes');
   expect(await draft()).toEqual(before);
   expect(await rounds()).toEqual([1]);
 });

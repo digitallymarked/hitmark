@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
-import { ui, ready, writeNote, save, holdComplete } from './helpers.mjs';
+import { ui, ready, writeNote, save } from './helpers.mjs';
 
-test('pins distinguish open, copied, carried and resolved notes through a round', async ({ page, context }) => {
+test('pins distinguish open, copied and archived notes through a round', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-write', 'clipboard-read']);
   await page.goto('/demo/');
   await ready(page);
@@ -32,22 +32,12 @@ test('pins distinguish open, copied, carried and resolved notes through a round'
   expect(await badge()).toBe('"↗"');
   await openWithEnter(/^Note 1 \(copied\)/);
 
-  await page.keyboard.press('l');
-  await holdComplete(page);
-  await expect(pin).toHaveAttribute('data-needs-work', '');
-  await expect(pin).toHaveAccessibleName(/Note 1 \(needs work\)/);
-  await expect(pin.locator('.pin-badge')).toHaveCSS('outline-style', 'dashed');
-  expect(await badge()).toBe('"!"');
-  await openWithEnter(/^Note 1 \(needs work\)/);
   await pin.press('r');
-  await expect(pin).toHaveAttribute('data-resolved', '');
-  await expect(pin).not.toHaveAttribute('data-movable', '');
-  await expect(pin).toHaveText('1');
-  expect(await badge()).toBe('"✓"');
-  await expect(pin).toHaveAccessibleName('Note 1 (resolved): Check this. Press Enter to open and restore.');
-  await openWithEnter('Note 1 (resolved): Check this. Press Enter to open and restore.');
-  await expect(pin).toHaveCSS('scale', '0.85');
-  await expect(pin).toHaveCSS('opacity', '1');
+  await expect(ui(page, '.pin')).toHaveCount(1);
+  await expect(pin).toHaveText('2');
+  await expect(pin).toHaveAccessibleName(/Note 2 .copied./);
+  expect(await badge()).toBe('"↗"');
+  expect(await page.evaluate(() => window.__hitmark.history()[0].annotations[0].number)).toBe(1);
   await page.keyboard.press('h');
   await expect(pin).toBeHidden();
   await page.keyboard.press('h');
@@ -76,10 +66,10 @@ for (const mobile of [false, true]) {
         const a = i.draft('point', { x: 120, y });
         delete a.draft;
         if (y === 2500) a.copiedAt = Date.now();
-        if (y === 1700) a.resolved = Date.now();
+        a.number = i.batch.nextNumber++;
         i.batch.annotations.push(a);
       }
-      i.schedule();
+      return i.resolveAnn(i.batch.annotations.at(-1));
     });
     const up = ui(page, '.edge[data-dir=above]');
     const down = ui(page, '.edge[data-dir=below]');

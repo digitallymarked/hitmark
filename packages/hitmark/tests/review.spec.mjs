@@ -439,3 +439,21 @@ test('guest has no element picker and can open Share feedback in Point mode', as
   await page.getByRole('button', { name: 'Share feedback' }).press('Enter');
   await expect(page.getByRole('dialog', { name: 'Share feedback' })).toBeVisible();
 });
+
+test('guest resolves locally and shares only notes still open after reload', async ({ page }) => {
+  await openPage(page);
+  const guest = async () => {
+    await mount(page, 'mountGuestReview');
+    await page.getByRole('button', { name: 'Add feedback' }).click();
+  };
+  await guest();
+  await point(page, 'Keep local');
+  await point(page, 'Share this', 240);
+  await page.locator('hitmark-overlay .pin').first().press('r');
+  await expect(page.locator('hitmark-overlay .pin')).toHaveText(['2']);
+  await page.reload();
+  await guest();
+  expect(await page.evaluate(() => window.guestInstance.history[0].annotations[0].note)).toBe('Keep local');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  expect((await downloadPacket(page)).notes.map(a => a.note)).toEqual(['Share this']);
+});
