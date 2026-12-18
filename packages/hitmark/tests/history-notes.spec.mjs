@@ -223,6 +223,7 @@ test('legacy restore appends to the draft, survives redo once and exports its li
   await page.keyboard.press('Escape');
   await ui(page, '.send .more').click();
   await ui(page, '[data-target="chat"]').click();
+  await ui(page, '.send .go').click();
   await toastText(page, 'Copied · Round 1');
   const markdown = await page.evaluate(() => navigator.clipboard.readText());
   expect(markdown.match(/^## \d+\./gm)).toEqual(['## 1.', '## 2.']);

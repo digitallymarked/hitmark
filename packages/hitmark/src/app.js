@@ -11,6 +11,12 @@ import { measureObstacles, neighbourhood, choose, GAP } from './pinplace.js';
 import { norm, fieldAttr, directTexts, ownText, textNodeAt, offsetAt, wordAt, changedSegment, multiline, elementText, snippet, countVisible } from './textedit.js';
 
 const modEnter = isMac ? '⌘↩' : 'Ctrl+Enter';
+const chatResolve = {
+  id: 'chat-resolve',
+  label: 'Copy for chat & resolve',
+  description: 'Copies every open note, resolves them and completes the round',
+  icon: 'check',
+};
 const inMenu = (t) => t.id !== 'paths' && t.id !== 'files';
 const MARGIN = 16;
 const EDGE = 8; // compact toolbar: margin to the viewport (plus safe area)
@@ -75,7 +81,7 @@ export class Hitmark {
     this.store = createStore(projectKey, guest?.scope);
     this.targets = createTargets(targets);
     this.ui = this.store.loadUI();
-    const target = this.targets.get(this.ui.target);
+    const target = this.defaultTarget();
     if (!target || !inMenu(target) || (!companion && target.requires)) this.ui.target = 'chat';
     this.batch = newDraft();
     this.route = routeKey();
@@ -512,7 +518,7 @@ export class Hitmark {
       else if (a === 'eye') this.setMarksHidden(!this.ui.marksHidden);
       else if (a === 'overflow') this.togglePanel('overflow');
     });
-    this.go.addEventListener('click', () => this.primaryAction());
+    this.go.addEventListener('click', (e) => this.primaryAction(this.batch, e.detail === 0 ? 'keyboard' : 'pointer'));
     this.more.addEventListener('click', () => this.togglePanel('menu'));
     this.dot.addEventListener('click', (e) => {
       // A touch click can arrive after pointerup in a later task. Consume it once.
@@ -679,11 +685,14 @@ export class Hitmark {
       }
       if (e.key === 'Tab' && e.shiftKey && this.themeSwitch.contains(this.shadow.activeElement)) {
         e.preventDefault();
-        return this.menuList.querySelector('[aria-checked="true"]:not([disabled]), .mi:not([disabled])')?.focus({ preventScroll: true });
+        return this.focusChoice();
       }
       const items = [...this.menuList.querySelectorAll('.mi:not([disabled]), .capoff button')];
       const i = items.indexOf(this.shadow.activeElement);
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
       } else if (e.key === 'Tab') this.togglePanel(null);
@@ -1490,9 +1499,10 @@ export class Hitmark {
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (path.includes(this.menu)) return;
     if (this.mode === 'text' && e.key === 'Enter' && this.editSelection()) return void stop();
     if (this.mode === 'text' && this.navigatePick(e)) return;
-    if (path.includes(this.menu) || path.includes(this.pop)) return;
+    if (path.includes(this.pop)) return;
     if (e.key === '.') return void (stop(), e.repeat || this.setPeek(true));
     const k = e.code;
     if (blocked && (k === 'KeyE' || (k === 'KeyC' && e.shiftKey))) return;
@@ -3119,7 +3129,7 @@ export class Hitmark {
       this.more.setAttribute('aria-expanded', 'true');
       this.menu.setAttribute('data-open', '');
       this.placeNear(this.menu, this.send);
-      this.menuList.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+      this.focusChoice();
     } else if (next === 'overflow') {
       this.renderOverflow();
       this.btn.overflow.setAttribute('aria-expanded', 'true');
@@ -3379,7 +3389,7 @@ export class Hitmark {
       this.lBody.replaceChildren(h('div', { class: 'empty' }, h('b', null, 'No notes in History yet'), 'Complete round or Copy for chat & resolve archives your notes here.'));
       return;
     }
-    const target = this.targets.get(this.ui.target);
+    const target = this.defaultTarget();
     const groups = historyNotes(this.history);
     const selected = this.historySelection;
     const index = selected ? groups.findIndex(g => g.key === selected.key) : -1;
@@ -3472,53 +3482,63 @@ export class Hitmark {
     return (this.companion = info);
   }
 
+  defaultTarget() {
+    return this.targets.get(!this.guest && this.ui.target === chatResolve.id ? 'chat' : this.ui.target);
+  }
+
+  defaultChoice() {
+    return this.ui.target === chatResolve.id ? chatResolve : this.defaultTarget() || this.targets.get('chat');
+  }
+
+  focusChoice() {
+    const selected = this.menuList.querySelector('[aria-checked="true"]:enabled');
+    (selected || this.menuList.querySelector('.mi:enabled'))?.focus({ preventScroll: true });
+  }
+
   renderMenu(checked) {
     const comp = this.companion;
     const targets = this.targets.list().filter(inMenu);
     if (!checked && targets.some((t) => t.requires)) {
       this.checkCompanion().then(() => !this.destroyed && this.panel === 'menu' && this.renderMenu(true));
     }
-    const items = targets.map((t) => {
+    const choice = (t) => {
       let note = t.description;
-      let disabled = false;
+      let disabled = !!t.requires;
       if (checked && t.requires) {
-        if (comp?.disabled) (note = 'Needs the local companion · not on this page'), (disabled = true);
-        else if (!comp?.ok) (note = 'Companion offline · npm run serve'), (disabled = true);
-        else if (t.requires === 'companion-mac' && comp.platform !== 'darwin') (note = 'macOS companion only'), (disabled = true);
+        if (comp?.disabled) note = 'Needs the local companion · not on this page';
+        else if (!comp?.ok) note = 'Companion offline · npm run serve';
+        else if (t.requires === 'companion-mac' && comp.platform !== 'darwin') note = 'macOS companion only';
+        else disabled = false;
       }
       const sel = t.id === this.ui.target;
       const b = h(
         'button',
         { class: 'mi', type: 'button', role: 'menuitemradio', 'aria-checked': String(sel), disabled, 'data-target': t.id, title: note },
         icon(t.icon),
-        h('span', { class: 'tx' }, h('span', { class: 't' }, t.label), h('span', { class: 'd' }, note)),
+        h('span', { class: 'tx' }, h('span', { class: t === chatResolve ? 'action-title' : 't' }, t.label), h('span', { class: 'd' }, note)),
         h('span', { class: 'ck' }, sel ? icon('check') : null),
       );
+      if (t === chatResolve) {
+        b.dataset.action = 'copy-resolve';
+        b.setAttribute('aria-label', t.label);
+      }
       b.addEventListener('click', () => {
-        if (t.finishes) {
-          this.ui.target = t.id;
-          this.store.saveUI(this.ui);
-          this.renderGo();
-        }
+        if (b.disabled) return;
+        this.ui.target = t.id;
+        this.store.saveUI(this.ui);
+        this.renderGo();
         this.togglePanel(null);
-        this.runTarget(t);
       });
       return b;
-    });
-    const label = 'Copy for chat & resolve';
-    const resolve = h('button', { type: 'button', class: 'mi', role: 'menuitem', 'data-action': 'copy-resolve', 'aria-label': label },
-      icon('check'), h('span', { class: 'tx' }, h('span', { class: 'action-title' }, label),
-        h('span', { class: 'd' }, 'Copies every open note, resolves them and completes the round')));
-    resolve.addEventListener('click', (e) => {
-      this.togglePanel(null);
-      this.runTarget(this.targets.get('chat'), this.batch, { scope: 'all', resolve: true, input: e.detail === 0 ? 'keyboard' : 'pointer' });
-    });
-    if (!this.guest) items.push(h('div', { class: 'menu-sep', role: 'separator' }), resolve);
-    const restoreAction = this.shadow.activeElement?.dataset?.action === 'copy-resolve';
-    const focused = this.shadow.activeElement?.dataset?.target;
+    };
+    const items = targets.map(choice);
+    if (!this.guest) items.push(h('div', { class: 'menu-sep', role: 'separator' }), choice(chatResolve));
+    const focused = this.shadow.activeElement;
+    // A companion check may enable the selected choice after focus fell back to the first item.
+    const fallback = focused === this.menuList.querySelector('.mi:enabled') && this.menuList.querySelector('[aria-checked="true"]:disabled');
     this.menuList.replaceChildren(...items);
-    if (restoreAction) resolve.focus({ preventScroll: true });
-    if (focused) this.menuList.querySelector(`[data-target="${focused}"]`)?.focus({ preventScroll: true });
+    if (fallback) this.focusChoice();
+    else if (focused?.dataset?.target) items.find(b => b.dataset.target === focused.dataset.target)?.focus({ preventScroll: true });
   }
 
   // '⋯ More' (compact toolbar): the secondary toolbar actions as menu items, plus the theme row.
@@ -3527,7 +3547,7 @@ export class Hitmark {
     const hidden = !!this.ui.marksHidden;
     const item = (attrs, ic, t, d, ck) =>
       h('button', { class: 'mi', type: 'button', role: 'menuitem', ...attrs }, icon(ic), h('span', { class: 'tx' }, h('span', { class: 't' }, t), h('span', { class: 'd' }, d)), h('span', { class: 'ck' }, ck ? icon('check') : null));
-    const go = this.targets.get(this.ui.target) || this.targets.get('chat');
+    const go = this.defaultChoice();
     const items = [
       [item({ 'data-more': 'list' }, 'list', 'Notes & history', n ? `${n} open in ${this.toolbar.dataset.round || 'this round'} · L` : `${this.toolbar.dataset.round || 'Round 1'} · L`), () => this.togglePanel('list')],
       [item({ 'data-more': 'eye', role: 'menuitemcheckbox', 'aria-checked': String(hidden) }, hidden ? 'eyeOff' : 'eye', 'Hide annotations', hidden ? 'Pins and areas are hidden · H' : 'Pins and areas stay on the page · H', hidden), () => (this.setMarksHidden(!hidden), this.togglePanel(null))],
@@ -3549,7 +3569,7 @@ export class Hitmark {
       this.placeToolbar();
       return;
     }
-    const t = this.targets.get(this.ui.target) || this.targets.get('chat');
+    const t = this.defaultChoice();
     this.goLabel.textContent = t.label;
     this.go.setAttribute('aria-label', `${t.label} (${modEnter})`);
     this.go.dataset.tip = t.description;
@@ -3685,13 +3705,24 @@ export class Hitmark {
     return j;
   }
 
-  primaryAction(batch = this.batch) {
-    if (!this.guest) return this.runTarget(this.targets.get(this.ui.target), batch);
+  primaryAction(batch = this.batch, input = 'keyboard') {
+    if (!this.guest) {
+      if (this.ui.target === chatResolve.id && batch === this.batch) {
+        return this.runTarget(this.targets.get('chat'), this.batch, { scope: 'all', resolve: true, input });
+      }
+      return this.runTarget(this.defaultTarget(), batch);
+    }
     if (!this.loaded || this.destroyed) return;
     this.closeActive(true, true);
     this.togglePanel(null);
     this.setMode(null);
     this.guest.share(batch);
+  }
+
+  // Integration hook for the lifecycle lane: resolve exactly the copied notes whose signature is unchanged.
+  // Lane C isolation shim only — the lifecycle lane replaces this body.
+  async resolveCopied(signatures, { input } = {}) {
+    return this.finishRound(true, input, signatures);
   }
 
   async runTarget(target, batch = this.batch, opts = {}) {
@@ -3788,7 +3819,7 @@ export class Hitmark {
             return res;
           }
           this.lastResult = { target: target.id, ...res };
-          await this.finishRound(true, opts.input, signatures);
+          await this.resolveCopied(signatures, { input: opts.input });
           return res;
         }
         this.persist();

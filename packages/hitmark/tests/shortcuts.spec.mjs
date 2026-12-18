@@ -79,8 +79,11 @@ for (const surface of ['menu', 'popover']) test(`${surface} blocks global copy a
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('untouched');
   expect(downloads).toHaveLength(0);
   if (surface === 'menu') {
-    const download = page.waitForEvent('download');
     await page.keyboard.press('Enter');
+    await expect(ui(page, '.send .go')).toHaveText('Export .zip');
+    expect(downloads).toHaveLength(0);
+    const download = page.waitForEvent('download');
+    await ui(page, '.send .go').press('Enter');
     expect((await download).suggestedFilename()).toMatch(/\.zip$/);
   } else {
     await save(page);

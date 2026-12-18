@@ -15,7 +15,8 @@ test('crowded pins through archive, preview, restore, failed copy and round undo
   const copyResolve = async () => {
     await ui(page, '.send .more').click();
     await noPicker();
-    await page.getByRole('menuitem', { name: 'Copy for chat & resolve', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Copy for chat & resolve', exact: true }).click();
+    await ui(page, '.send .go').click();
   };
   const drag = async (x, y, endX, endY) => {
     await page.mouse.move(x, y);
