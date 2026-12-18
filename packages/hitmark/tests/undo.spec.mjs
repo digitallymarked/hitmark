@@ -1,7 +1,7 @@
 // Keyboard undo / redo: one in-memory history across rounds, platform shortcuts (⌘Z / ⇧⌘Z on macOS;
 // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z elsewhere), never hijacking native undo in text fields.
 import { test, expect } from '@playwright/test';
-import { ui, ready, writeNote, save, center, toastText } from './helpers.mjs';
+import { ui, ready, writeNote, save, center, toastMessage, toastText } from './helpers.mjs';
 
 const anns = (page) => page.evaluate(() => window.__hitmark.batch().annotations.map((a) => ({ note: a.note, resolved: !!a.resolved })));
 
@@ -199,14 +199,14 @@ test('undo/redo: a text edit is undone off the page and redone onto it; Clear an
   await expect.poll(() => anns(page)).toHaveLength(1);
 
   await addPoints(page, ['a point']);
-  await ui(page, '[data-action=list]').click();
-  await page.getByRole('button', { name: 'Clear round', exact: true }).click();
+  await page.keyboard.press('l');
+  await page.getByRole('button', { name: 'Clear open notes', exact: true }).click();
   await expect.poll(() => anns(page)).toHaveLength(0);
   await expect(h1).toHaveText('Billing');
   await page.keyboard.press('Meta+z');
   await expect.poll(() => anns(page)).toHaveLength(2);
   await expect(h1).toHaveText('Billing page');
-  await toastText(page, 'Undid: Clear round');
+  await toastMessage(page, 'Undid: Clear open notes');
 
   await page.evaluate(() => window.__hitmark.instance.revertEdit(window.__hitmark.batch().annotations[0]));
   await expect(h1).toHaveText('Billing');

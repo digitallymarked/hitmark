@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ui, ready, center, writeNote, save, clipboard, toastText } from './helpers.mjs';
+import { ui, ready, center, writeNote, save, clipboard, toastMessage } from './helpers.mjs';
 
 async function note(page) {
   await page.goto('/demo/');
@@ -17,7 +17,7 @@ for (const key of ['ControlOrMeta+Enter', 'Shift+C']) {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await note(page);
     await page.keyboard.press(key);
-    await toastText(page, 'Copied · Round 1');
+    await toastMessage(page, 'Copied 1 note');
     expect((await clipboard(page))['text/plain']).toContain('Clarify the heading.');
     expect(await page.evaluate(() => window.__hitmark.round().copied)).toBe(true);
   });
@@ -70,7 +70,7 @@ for (const surface of ['menu', 'popover']) test(`${surface} blocks global copy a
   } else {
     await ui(page, '.pin').click();
     await writeNote(page, 'Edited');
-    await ui(page, '[data-action="list"]').focus();
+    await ui(page, '[data-action="history"]').focus();
   }
   for (const key of ['ControlOrMeta+Enter', 'Shift+C', 'e', 'Meta+e']) await page.keyboard.press(key);
   await page.waitForFunction(() => !window.__hitmark.instance.busy);

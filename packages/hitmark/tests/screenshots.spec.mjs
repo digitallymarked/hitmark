@@ -118,12 +118,10 @@ for (const scheme of ['light', 'dark']) {
     await page.keyboard.press('l');
     await settle();
     await shot('resolved');
-    await ui(page, '.panel-foot [data-fx="complete"]').hover();
-    await page.mouse.down();
-    await page.waitForTimeout(450);
-    await shot('complete-round');
     await page.keyboard.press('Escape');
-    await page.mouse.up();
+    await ui(page, '[data-action=resolve-all]').hover();
+    await settle();
+    await shot('resolve-comments');
     await context.close();
   });
 

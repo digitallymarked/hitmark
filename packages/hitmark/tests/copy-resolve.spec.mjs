@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ready, toastText, ui } from './helpers.mjs';
+import { ready, toastMessage, toastText, ui } from './helpers.mjs';
 
 const item = (page) => page.getByRole('menuitemradio', { name: 'Copy for chat & resolve', exact: true });
 const menu = (page) => ui(page, '.send .more').click();
@@ -56,7 +56,7 @@ test('ordinary chat copy leaves the round and notes open', async ({ page }) => {
   await menu(page);
   await ui(page, '[data-target="chat"]').click();
   await ui(page, '.send .go').click();
-  await toastText(page, 'Copied · Round 1');
+  await toastMessage(page, 'Copied 1 note');
   const b = await state(page);
   expect(b.round).toBe(1);
   expect(b.annotations[0].copiedAt).toBeTruthy();
@@ -172,7 +172,7 @@ test('another tab resolving all notes during copy prevents a second archive', as
   await other.goto('/demo/');
   await ready(other);
   await other.evaluate(() => window.__hitmark.resolveAll());
-  await toastText(other, 'All notes resolved · Find them in History');
+  await expect(ui(other, '.toast[data-open] .msg small')).toHaveText('Moved to History');
   await page.bringToFront();
   await page.evaluate(() => window.finishCopy());
   await toastText(page, 'Notes changed in another tab');

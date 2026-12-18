@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ready, save, seedElementNote, toastText, ui, writeNote } from './helpers.mjs';
+import { ready, save, seedElementNote, toastMessage, ui, writeNote } from './helpers.mjs';
 
 for (const width of [1280, 320]) test(`no element picker or S/V mode at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 720 });
@@ -33,7 +33,7 @@ test('saved element note opens by click and Enter, edits, copies its selector an
   await expect(ui(page, '.pop textarea')).toHaveValue('Saved edit');
   await page.keyboard.press('Escape');
   await page.keyboard.press('ControlOrMeta+Enter');
-  await toastText(page, 'Copied · Round 1');
+  await toastMessage(page, 'Copied 1 note');
   const text = await page.evaluate(() => navigator.clipboard.readText());
   expect(text).toContain('Saved edit');
   expect(text).toContain(await page.evaluate(() => window.__hitmark.batch().annotations[0].targets[0].selector));

@@ -27,11 +27,11 @@ test('R removes #2, moves focus and leaves stable numbers in the list and partia
   await pins.nth(1).press('r');
   await expect(pins).toHaveText(['1', '3']);
   await expect(pins.last()).toBeFocused();
-  await expect(ui(page, '[data-action=list] .badge')).toHaveAttribute('data-n', '2');
+  await expect(ui(page, '[data-action=history] .badge')).toHaveAttribute('data-n', '2');
   await page.keyboard.press('l');
   await expect(ui(page, '.item .num')).toHaveText(['1', '3']);
   await page.getByRole('tab', { name: 'History', exact: true }).click();
-  await expect(ui(page, '.history-note')).toContainText('#2 · Round 1');
+  await expect(ui(page, '.history-note b')).toHaveText('#2');
   await ui(page, '.history-note').hover();
   await expect(ui(page, '.history-preview')).toBeVisible();
   await page.keyboard.press('Escape');

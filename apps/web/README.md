@@ -21,7 +21,7 @@ SHOTS_DIR=/abs/dir npm test -w @hitmark/web   # smoke test + full-page screensho
 
 ## Media
 
-`public/media/*` are WebP conversions of the SDK's own headless screenshots (`packages/hitmark/screenshots/`) plus `loop.mp4` (`screenshots/motion/clear-fixed-realtime.mp4`). `review-*.webp` comes from `node scripts/shot-review.mjs <dir>` after a build; convert with `cwebp -q 82`.
+`public/media/*` are WebP conversions of the SDK's own headless screenshots (`packages/hitmark/screenshots/`). `review-*.webp` comes from `node scripts/shot-review.mjs <dir>` after a build; convert with `cwebp -q 82`.
 
 Brand: the header lockup is inlined from `packages/hitmark/assets/brand/lockup-light.svg` and recoloured with CSS (text `currentColor`, pin `--annotation`). Favicon, OG image, manifest and Geist fonts were taken from the hitmark.dev holding page.
 

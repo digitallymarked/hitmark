@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ready, toastText, ui } from './helpers.mjs';
+import { ready, toastMessage, toastText, ui } from './helpers.mjs';
 
 const caret = (page) => ui(page, '.send .more');
 const go = (page) => ui(page, '.send .go');
@@ -88,7 +88,7 @@ for (const activation of ['click', 'ControlOrMeta+Enter', 'Shift+C']) {
     await untouched(page);
     if (activation === 'click') await go(page).click();
     else await page.keyboard.press(activation);
-    await toastText(page, 'Copied · Round 1');
+    await toastMessage(page, 'Copied 2 notes');
     expect(await writes(page)).toBe(1);
   });
 }
@@ -142,8 +142,8 @@ test('zip downloads once on primary activation', async ({ page }) => {
   await untouched(page);
   expect(downloads).toEqual([]);
   await go(page).click();
-  await toastText(page, 'Copied · Round 1');
   await expect.poll(() => downloads).toEqual([expect.stringMatching(/\.zip$/)]);
+  await toastMessage(page, `Exported ${downloads[0]}`);
 });
 
 test.describe('compact toolbar', () => {

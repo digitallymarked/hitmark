@@ -4,12 +4,11 @@ import { expect } from '@playwright/test';
 
 export const ui = (page, sel) => page.locator(`hitmark-overlay ${sel}`);
 
-export async function completeRoundButton(page, locator = ui(page, '.panel-foot [data-fx="complete"]')) {
-  await locator.click();
-}
-
-export function holdComplete(page, locator, ms) {
-  return completeRoundButton(page, locator);
+export async function toastMessage(page, expected) {
+  const toast = ui(page, '.toast');
+  await expect(toast).toHaveAttribute('data-open', '');
+  await expect.poll(() => toast.locator('.msg').evaluate(el => el.firstChild.textContent), { timeout: 15_000 }).toBe(expected);
+  return (await toast.innerText()).replace(/\s+/g, ' ');
 }
 
 export async function ready(page) {

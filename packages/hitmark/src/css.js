@@ -279,8 +279,8 @@ kbd {
   display: grid; place-items: center; color: var(--fg2);
   transition: background-color 120ms ease, color 120ms ease, transform 160ms var(--ease-out);
 }
-@media (hover: hover) and (pointer: fine) { .tb:hover { background: var(--row-hover); color: var(--fg); } }
-.tb:active { transform: scale(0.94); }
+@media (hover: hover) and (pointer: fine) { .tb:where(:enabled):hover { background: var(--row-hover); color: var(--fg); } }
+.tb:where(:enabled):active { transform: scale(0.94); }
 .tb:focus-visible, .dot:focus-visible, .send > button:focus-visible { box-shadow: var(--ring); }
 .tb[aria-pressed="true"] { background: var(--pressed); color: var(--fg); }
 .badge {
@@ -325,11 +325,11 @@ kbd {
 .send[data-busy] .go { opacity: 0.6; pointer-events: none; }
 
 /* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Text, Copy (icon), More.
-   List, eye, the copy-target chevron and the theme row live in the '⋯ More' menu. The spacing comes from
+   History, Resolve, eye, the copy-target chevron and the theme row live in the '⋯ More' menu. The spacing comes from
    --hm-gap (JS shrinks it only if the bar would still overflow). Desktop (no data-compact) is untouched. */
 .tb-more { display: none; }
 .toolbar[data-compact] .tb-more { display: grid; }
-.toolbar[data-compact] :is(.sep, .tb[data-action="list"], .tb[data-action="eye"], .send .more, .send .go .tname) { display: none; }
+.toolbar[data-compact] :is(.sep, .tb[data-action="history"], .tb[data-action="resolve-all"], .tb[data-action="eye"], .send .more, .send .go .tname) { display: none; }
 .toolbar[data-compact] .send { margin-left: 0; }
 .toolbar[data-compact] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
 @media (min-width: 352px) and (pointer: fine), (min-width: 400px) {
@@ -513,7 +513,6 @@ kbd {
 .history-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .history-actions .btn { white-space: normal; height: auto; min-height: 30px; padding-block: 5px; }
 .history-actions [aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--fg); }
-.panel-foot .grow { flex: 1; }
 .ib {
   width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--fg2); flex: none;
   transition: background-color 120ms ease, color 120ms ease;

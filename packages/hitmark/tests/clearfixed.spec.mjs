@@ -2,7 +2,7 @@
 // toolbar offers Review / Resolve all, then automatic rollover. The demo source is changed the way an
 // LLM would change it, by serving an edited copy of demo/index.html on reload.
 import { test, expect } from '@playwright/test';
-import { ui, ready, writeNote, save, toastText } from './helpers.mjs';
+import { ui, ready, writeNote, save, toastMessage, toastText } from './helpers.mjs';
 
 const ORIGIN = 'http://127.0.0.1:4997';
 const log = (...a) => console.log('   ', ...a);
@@ -48,7 +48,7 @@ async function round(page) {
   await save(page);
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.__hitmark.copy('chat'));
-  await toastText(page, 'Copied · Round 1');
+  await toastMessage(page, 'Copied 4 notes');
 }
 
 // What the LLM did in source: two of the three text edits, and the Amount column changed.
@@ -180,7 +180,6 @@ test('fixed items: a dismissed prompt stays away until something new changes; No
   await expect(ui(page, '.pop')).not.toHaveAttribute('data-open', '');
   expect((await anns(page)).map((a) => [a.resolved, a.fixed])).toEqual([[false, null], [false, null], [false, null], [false, null]]);
   await expect(ui(page, '.pin[data-changed]')).toHaveCount(0);
-  // Nothing was resolved, so there is nothing to complete: the prompt leaves.
   await expect(prompt(page)).not.toHaveAttribute('data-open', '');
   expect(errors).toEqual([]);
   await context.close();

@@ -173,7 +173,7 @@ test('archive and the next draft survive destroy during the IndexedDB write', as
         return request;
       };
     });
-    window.handle.completeRound();
+    window.handle.resolveAll();
   });
   expect(await page.evaluate(async () => {
     const next = await window.archiveRemount;
@@ -226,7 +226,7 @@ test('project keys separate drafts, history, UI and blobs on the same origin', a
   await addNote('Design lab', true);
   const attachmentId = await page.evaluate(() => {
     const id = window.handle.batch().annotations[0].attachments[0].id;
-    window.handle.completeRound();
+    window.handle.resolveAll();
     return id;
   });
   await expect.poll(() => page.evaluate(() => window.handle.batch().annotations.length)).toBe(0);

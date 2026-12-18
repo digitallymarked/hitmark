@@ -1,8 +1,8 @@
-// Reproduce Mark's real round on the demo at 1920×963 and print the Copy for chat text/plain.
+// Reproduce Mark's notes on the demo at 1920×963 and print the Copy for chat text/plain.
 //
 //   node scripts/repro-mark-round.mjs [url] [out]   (default: the frozen fixture tests/fixtures/demo via its own companion on 4998 with your HITMARK_HOME (default ~/.hitmark); needs dist/ built)
 //
-// Round 6: two text edits (h1, lede), a point in #plan's gap, two areas (one with no note and a
+// Two text edits (h1, lede), a point in #plan's gap, two areas (one with no note and a
 // dropped video), and a note with a PDF brief and a Markdown spec attached.
 import { chromium } from '@playwright/test';
 import { startFixtureCompanion } from './fixture-companion.mjs';
@@ -97,7 +97,7 @@ if (await warn.waitFor({ timeout: 1_500 }).then(() => true, () => false)) {
   const ab = await anyway.boundingBox();
   await page.mouse.click(ab.x + ab.width / 2, ab.y + ab.height / 2);
 }
-await page.locator('hitmark-overlay .toast').filter({ hasText: 'Copied · Round' }).waitFor({ timeout: 15_000 });
+await page.locator('hitmark-overlay .toast').filter({ hasText: 'Copied 6 notes' }).waitFor({ timeout: 15_000 });
 const text = await page.evaluate(async () => {
   for (const it of await navigator.clipboard.read()) if (it.types.includes('text/plain')) return (await it.getType('text/plain')).text();
   return '';

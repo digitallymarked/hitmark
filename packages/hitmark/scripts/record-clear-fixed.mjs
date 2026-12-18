@@ -3,7 +3,7 @@
 //   node scripts/record-clear-fixed.mjs        (needs dist/ built: npm run build)
 //
 // Serves a TEMPORARY COPY of the frozen fixture tests/fixtures/demo/index.html on 127.0.0.1:4995 (demo/index.html is never touched).
-// Round 1: three text edits + one area over the Amount column, Copy for chat. Then the temp source
+// Three text edits + one area over the Amount column, Copy for chat. Then the temp source
 // file is edited on disk the way an LLM would apply the feedback (2 of the 3 text edits, and the
 // Amount column), the page reloads, and the prompt appears: Review and Resolve all fixed.
 //
@@ -204,7 +204,7 @@ async function scenario(page, film) {
   };
   const press = (k, ms = 300) => film.act(() => page.keyboard.press(k), ms);
 
-  await film.caption('Round 1: three text edits and one area note');
+  await film.caption('Three text edits and one area note');
   await film.hold(900);
   await film.click(...(await centerOf('hm:.tb[data-action=text]')));
   // Text edit 1: h1 "Billing" -> "My Billing"
@@ -271,9 +271,8 @@ async function scenario(page, film) {
   await film.hold(1400);
   await film.caption('The unfixed note (182 gB) stays open as #3');
   await film.hold(1300);
-  await film.caption('Resolve the last note to start Round 2');
-  await film.click(...(await centerOf('hm:.pin')), 450);
-  await film.click(...(await centerOf('hm:.pop .pop-foot .btn:has-text("Resolve")')), 600);
+  await film.caption('Resolve the last note to move it to History');
+  await film.click(...(await centerOf('hm:.tb[data-action=resolve-all]')), 600);
   await film.hold(2200);
   await film.caption('');
   await film.hold(400);

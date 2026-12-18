@@ -8,7 +8,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { platform } from 'node:os';
-import { seedElementNote, holdComplete, ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastText, idbSummary } from './helpers.mjs';
+import { seedElementNote, ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastMessage, toastText, idbSummary } from './helpers.mjs';
 
 const COMPANION = 'http://127.0.0.1:4997';
 const TEST_HOME = process.env.HITMARK_TEST_HOME;
@@ -112,7 +112,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await page.keyboard.press('l');
     await expect(ui(page, '.panel[aria-label=Annotations]')).toHaveAttribute('data-open', '');
     await expect(ui(page, '.panel .item')).toHaveCount(4);
-    await expect(ui(page, '.panel-foot .btn')).toHaveText(['Resolve all']);
+    await expect(ui(page, '.panel-foot .btn')).toHaveCount(0);
     await expect(ui(page, '.panel')).not.toContainText(/capture|screenshot/i);
     await page.keyboard.press('Escape');
   });
@@ -135,7 +135,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await ui(page, '.send .go').click();
     const text = await toastText(page, 'Files saved to');
     log('toast:', text);
-    expect(text).toContain('Copied · Round 1');
+    await toastMessage(page, 'Copied 4 notes');
     expect(text).not.toContain('Keep editing');
     const clip = await clipboard(page);
     md = clip['text/plain'];
@@ -257,10 +257,9 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     }
   });
 
-  await test.step('resolve all moves it to History; empty round asks before copying', async () => {
-    await page.keyboard.press('l');
-    await holdComplete(page);
-    await toastText(page, 'All notes resolved · Find them in History');
+  await test.step('resolve all moves it to History; copying with no notes asks for confirmation', async () => {
+    await ui(page, '[data-action=resolve-all]').click();
+    await expect(ui(page, '.toast[data-open] .msg small')).toHaveText('Moved to History');
     expect(await page.evaluate(() => window.__hitmark.round().round)).toBe(2);
     await page.keyboard.press('l');
     await ui(page, '.tabs button').filter({ hasText: 'History' }).click();
@@ -272,7 +271,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
       window.__hitmark.instance.renderGo();
     });
     await ui(page, '.send .go').click();
-    expect(await toastText(page, 'This round has nothing to copy.')).toContain('Copy anyway');
+    expect(await toastMessage(page, 'No notes to copy.')).toContain('Copy anyway');
   });
 
   await context.close();
@@ -480,11 +479,11 @@ test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, reso
 
   await test.step('copy keeps every pin and marks them copied', async () => {
     await page.evaluate(() => window.__hitmark.copy('chat'));
-    expect(await toastText(page, 'Copied · Round 1')).not.toContain('Keep editing');
+    expect(await toastMessage(page, 'Copied 3 notes')).not.toContain('Keep editing');
     await expect(ui(page, '.pin:not([data-hidden])')).toHaveCount(3);
     await expect(ui(page, '.pin[data-copied]')).toHaveCount(3);
     await page.keyboard.press('l');
-    await expect(ui(page, '.panel-title span')).toContainText('Round 1 · copied');
+    await expect(ui(page, '.panel-title span')).toHaveText('3 notes · 0 files');
     await page.keyboard.press('Escape');
   });
 
@@ -495,14 +494,15 @@ test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, reso
     await expect(ui(page, '.pin[data-new]')).toHaveCount(1);
     await ui(page, '.send .go').click();
     await expect(ui(page, '.confirm')).toHaveAttribute('data-open', '');
+    await expect(ui(page, '#hm-confirm-t')).toHaveText('Which notes do you want to copy?');
     await expect(ui(page, '.confirm .btn.primary')).toHaveText('Copy only new (1)');
     await ui(page, '.confirm .btn.primary').click();
-    await toastText(page, 'Copied · Round 1');
+    await toastMessage(page, 'Copied 1 note');
     const md = (await clipboard(page))['text/plain'];
     expect(md).toContain('Price weight, new after copy.');
     expect(md).not.toContain('Heading weight.');
     expect(md).toContain('## 4. ');
-    expect(md).toContain('only notes added since the last copy');
+    expect(md.split('\n')).toContain('- Scope: only notes added since the last copy');
     await expect(ui(page, '.pin[data-copied]')).toHaveCount(4);
   });
 
@@ -548,10 +548,9 @@ test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, reso
     await expect(ui(page, '.pin[data-changed]')).toHaveCount(1);
   });
 
-  await test.step('resolve remaining notes and start Round 2', async () => {
-    await page.keyboard.press('l');
-    await holdComplete(page);
-    await toastText(page, 'All notes resolved · Find them in History');
+  await test.step('resolve remaining notes and restart numbering', async () => {
+    await ui(page, '[data-action=resolve-all]').click();
+    await expect(ui(page, '.toast[data-open] .msg small')).toHaveText('Moved to History');
     expect(await page.evaluate(() => window.__hitmark.round())).toEqual({ round: 2, copied: false, copies: 0 });
     expect(await page.evaluate(() => window.__hitmark.batch().annotations)).toEqual([]);
     expect(await page.evaluate(() => window.__hitmark.history().map(h => [h.round, h.status, h.annotations.map(a => a.number)]))).toEqual([[1, 'round', [4, 1, 2, 3]]]);

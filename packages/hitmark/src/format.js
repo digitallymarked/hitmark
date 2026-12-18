@@ -33,7 +33,7 @@ const REF_TEXT = 'reference: example of the desired result';
 const DOC_REF_TEXT = 'reference: supporting file for this note (brief, spec or example), not the current page';
 const attRuns = (pathFor, names) => (att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)}) — ${isMedia(att) ? REF_TEXT : DOC_REF_TEXT}`];
 
-// Text files carry their content (first 16 KB) so the copy works without opening them.
+// Text files include their content (first 16 KB) so the copy works without opening them.
 function fileContentBlocks(B, atts, pathFor, names) {
   for (const att of atts) {
     if (att.text == null) continue;
@@ -174,7 +174,7 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
     const count = (r) => batch.annotations.filter((a) => a.route === r).length;
     head.push(['Routes covered: ', ...routes.flatMap((r, i) => [i ? ' · ' : '', { code: r }, ` (${count(r)} note${count(r) === 1 ? '' : 's'})`])]);
   }
-  if (batch.round) head.push([`Round: ${batch.round}${batch.scope === 'new' ? ' · only notes added since the last copy (earlier notes were sent before)' : ''}`]);
+  if (batch.scope === 'new') head.push(['Scope: only notes added since the last copy']);
   head.push([`Annotations: ${batch.annotations.length} · Attachments: ${nAtt}`]);
   B.push({ ul: head });
   if (attachmentsMissing && nAtt)

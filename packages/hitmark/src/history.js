@@ -27,7 +27,7 @@ export function historyNotes(batches, currentRound) {
 }
 
 export const snapshotLabel = v => v.earlier ? 'Round ' + v.round + ' · #' + v.number
-  : '#' + v.number + (v.round ? ' · Round ' + v.round : ' · Legacy');
+  : '#' + v.number + (v.round ? '' : ' · Legacy');
 
 export function snapshotText({ note, edit, targets }) {
   const s = edit?.segment;

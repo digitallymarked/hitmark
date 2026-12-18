@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { ready, save, toastText, ui, writeNote } from './helpers.mjs';
+import { ready, save, toastMessage, toastText, ui, writeNote } from './helpers.mjs';
 
 test.use({ viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-write', 'clipboard-read'] });
 
-test('crowded pins through archive, preview, restore, failed copy and undoing Resolve all', async ({ page }) => {
+test('crowded pins through archive, preview, restore, failed copy and undoing Resolve comments', async ({ page }) => {
   await page.goto('/demo/');
   await ready(page);
   const draft = () => page.evaluate(() => window.__hitmark.batch().annotations);
@@ -123,10 +123,9 @@ test('crowded pins through archive, preview, restore, failed copy and undoing Re
   await toastText(page, 'Copy for chat failed');
   expect(await draft()).toEqual(before);
   expect(await rounds()).toEqual([1]);
-  await page.keyboard.press('l');
-  await ui(page, '.tabs button').first().click();
-  await ui(page, '.panel-foot').getByRole('button', { name: 'Resolve all', exact: true }).click();
-  await toastText(page, 'All notes resolved · Find them in History');
+  await ui(page, '[data-action=resolve-all]').click();
+  await toastMessage(page, 'Resolved 2 notes');
+  await expect(ui(page, '.toast[data-open] .msg small')).toHaveText('Moved to History');
   await ui(page, '.toast .btn').first().click();
   await toastText(page, 'Undid: Resolve 2 notes');
   expect(await draft()).toEqual(before);

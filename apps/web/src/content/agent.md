@@ -1,6 +1,6 @@
 # hitmark
 
-> Point at your running UI, annotate it, and hand the round to your coding agent. A drop-in browser overlay with zero runtime dependencies.
+> Point at your running UI, annotate it, and hand the notes to your coding agent. A drop-in browser overlay with zero runtime dependencies.
 
 hitmark is made by Mark Markov (https://digitallymarked.com). It is MIT licensed.
 
@@ -19,9 +19,9 @@ A person opens their running app (localhost, a preview build or a static HTML fi
 - Point: press C, click to drop a numbered pin, or drag to draw an area rectangle.
 - Older element notes still open and can be edited.
 - Edit text: press T, click text and type the new copy in place. It becomes a before/after note.
-- Notes can carry attachments (pasted, dropped or picked files up to 50 MB). They are references the user supplied, not screenshots.
-- Copy for chat (⌘↩ / Ctrl+Enter, alias ⇧C) puts the round grouped by route on the clipboard as Markdown for an LLM: page URL, route, viewport, and for every note a unique CSS selector, the element's text, computed style, box, and for text edits a diff with the exact before/after strings.
-- Pins stay on the page after copying. When the code under a pin changes (reload, HMR or re-render), the pin is flagged "changed, check it". The person resolves notes or completes the round.
+- Notes can include attachments (pasted, dropped or picked files up to 50 MB). They are references the user supplied, not screenshots.
+- Copy for chat (⌘↩ / Ctrl+Enter, alias ⇧C) puts the open notes grouped by route on the clipboard as Markdown for an LLM: page URL, route, viewport, and for every note a unique CSS selector, the element's text, computed style, box, and for text edits a diff with the exact before/after strings.
+- Pins stay on the page after copying. When the code under a pin changes (reload, HMR or re-render), the pin is flagged "changed, check it". Resolve a note to move it to History. The toolbar’s Resolve comments button moves all open notes to History without copying. Use History to review or restore them, or press L for Batch. Numbering restarts at #1 after the last open note is resolved.
 
 All overlay UI lives in an open Shadow DOM. The SDK never contacts a server unless the companion is enabled.
 
@@ -32,7 +32,7 @@ All overlay UI lives in an open Shadow DOM. The SDK never contacts a server unle
 3. Mount it once, in development (or an explicit preview flag) only, guarded so production builds drop it.
 4. Use a stable `projectKey` per project, not per route.
 5. Run the app and confirm the toolbar appears in the bottom corner. Do not add it to server-rendered output.
-6. When the user pastes a hitmark round, apply each numbered note in source code. Locate elements by the selector, classes, text and component name in the note. Coordinates are CSS pixels.
+6. When the user pastes hitmark notes, apply each numbered note in source code. Locate elements by the selector, classes, text and component name in the note. Coordinates are CSS pixels.
 7. For text edits, replace the exact "before" string with the "after" string in the matching element only; the same string can appear elsewhere.
 8. Open attachments the note points to before editing. They describe the desired result.
 9. Reply with what you changed per note number, so the user can resolve the matching pins.
@@ -141,7 +141,7 @@ On a hosted page that can never reach 127.0.0.1, self-host `dist/hitmark.js` and
 - Copy for chat (default, works without the companion): Markdown plus HTML with inline images on the clipboard.
 - Copy with file paths (`copy('paths')`, companion): saves `notes.md`, `batch.json` and `attachments/` under `~/.hitmark/inbox/` and copies Markdown with absolute paths. Best for local agents that read files.
 - Copy files (`copy('files')`, companion on macOS): puts the files on the pasteboard.
-- Export .zip (no companion): downloads the round.
+- Export .zip (no companion): downloads the notes and attachments.
 
 The SDK never contacts the companion unless you pass `companion: true` (or a base URL) to `mountHitmark`.
 

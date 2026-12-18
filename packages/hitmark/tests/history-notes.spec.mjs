@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ready, ui, toastText } from './helpers.mjs';
+import { ready, ui, toastMessage, toastText } from './helpers.mjs';
 
 const rows = page => ui(page, '.history-note');
 const marker = page => ui(page, '.history-preview');
@@ -172,6 +172,11 @@ test('keyboard navigation ends at the last note with no whole-round actions', as
   expect(await ui(page, '.panel-body').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await button(page, 'Back').click();
   await expect(rows(page).last()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await ui(page, '.tb-more').click();
+  await ui(page, '[data-more=history]').click();
+  await expect(rows(page)).toHaveCount(3);
+  await expect(ui(page, '.history-advanced')).toHaveCount(0);
 });
 
 test('legacy restore appends to the draft, survives redo once and exports its live number', async ({ page, context }) => {
@@ -204,7 +209,7 @@ test('legacy restore appends to the draft, survives redo once and exports its li
   await ui(page, '.send .more').click();
   await ui(page, '[data-target="chat"]').click();
   await ui(page, '.send .go').click();
-  await toastText(page, 'Copied · Round 1');
+  await toastMessage(page, 'Copied 2 notes');
   const markdown = await page.evaluate(() => navigator.clipboard.readText());
   expect(markdown.match(/^## \d+\./gm)).toEqual(['## 1.', '## 3.']);
   expect(markdown).toContain('Last live');

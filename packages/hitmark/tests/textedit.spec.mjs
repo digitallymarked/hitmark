@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
-import { ui, ready, writeNote, save, center, clipboard, toastText } from './helpers.mjs';
+import { ui, ready, writeNote, save, center, clipboard, toastMessage, toastText } from './helpers.mjs';
 import { changedSegment } from '../src/textedit.js';
 
 const ORIGIN = 'http://127.0.0.1:4997';
@@ -149,7 +149,7 @@ test('edit text: hover hint, click-to-edit, Enter commits a Text edit with befor
   let md = '';
   await test.step('copy for chat: section with Type, Selector, Element, Note, diff block and changed segment', async () => {
     await page.evaluate(() => window.__hitmark.copy('chat'));
-    await toastText(page, 'Copied · Round 1');
+    await toastMessage(page, 'Copied 1 note');
     const clip = await clipboard(page);
     md = clip['text/plain'];
     log('markdown:\n' + md.split('\n').map((l) => '      ' + l).join('\n'));
@@ -170,7 +170,7 @@ test('edit text: hover hint, click-to-edit, Enter commits a Text edit with befor
 
   await test.step('other targets carry it too: paths (companion), zip notes.md + batch.json, JSON', async () => {
     await page.evaluate(() => window.__hitmark.copy('paths', { scope: 'all' }));
-    await toastText(page, 'Copied · Round 1');
+    await toastMessage(page, 'Copied 1 note');
     const paths = (await clipboard(page))['text/plain'];
     expect(paths).toContain('```diff\n- Pro plan\n+ Pro plan (billed yearly)\n```');
     await mkdir(OUT, { recursive: true });
