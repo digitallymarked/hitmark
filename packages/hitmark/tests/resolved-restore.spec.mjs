@@ -18,93 +18,67 @@ const secondNote = (page) => page.evaluate(() => {
   return { id, note, point, anchor, targets };
 });
 
-const restoreButton = (page) => ui(page, '.pop-foot').getByRole('button', { name: 'Restore note', exact: true });
+async function showSecond(page) {
+  await page.keyboard.press('l');
+  await page.getByRole('tab', { name: 'History', exact: true }).click();
+  await ui(page, '.history-note').press('Enter');
+  return page.getByRole('button', { name: 'Restore', exact: true });
+}
 
-test('resolved pins retain their number and show a corner check', async ({ page }) => {
+test('resolving the last pin by number returns focus to Notes', async ({ page }) => {
   await pointNotes(page, ['First note', 'Second note']);
   const pins = ui(page, '.pin');
-  const pin = pins.nth(1);
-  await pin.press('r');
-  await expect(pin).toHaveAttribute('data-resolved', '');
-  await expect(pin).toHaveText('2');
-  await expect(pins.first()).toHaveText('1');
-  await expect(pin).toHaveAttribute('title', 'Resolved');
-  expect(await pin.locator('.pin-badge').evaluate((el) => getComputedStyle(el, '::after').content)).toBe('"✓"');
-  await expect(pin).toHaveAccessibleName(/^Note 2 \(resolved\): Second note\. Press Enter to open and restore\.$/);
-  await pin.press('r');
-  await expect(pin).toHaveAttribute('data-resolved', '');
+  await pins.nth(1).press('r');
+  await expect(pins).toHaveCount(1);
+  await expect(pins).toHaveText('1');
+  await expect(page.getByRole('button', { name: /Notes & history/ })).toBeFocused();
+  await expect(ui(page, '.sr[aria-live]')).toContainText('Note 2 resolved');
 });
 
-test('Enter opens a resolved note and restoring preserves edits and focus', async ({ page }) => {
+test('restore from History keeps geometry, focus action opens an editable note', async ({ page }) => {
   await pointNotes(page, ['First note', 'Second note']);
   const before = await secondNote(page);
-  const pin = ui(page, `.pin[data-id="${before.id}"]`);
   await page.evaluate(() => window.__hitmark.resolve(2));
-  await expect(pin).toHaveAttribute('data-resolved', '');
-  await pin.press('Enter');
-
-  const pop = ui(page, '.pop');
-  const num = pop.locator('.pop-head .num');
-  const resolve = pop.getByRole('button', { name: 'Resolve', exact: true });
-  const restore = restoreButton(page);
-  await expect(pop).toHaveAttribute('data-open', '');
-  await expect(pop).toHaveAccessibleName('Note 2, resolved');
-  const textarea = pop.locator('textarea');
-  await expect(textarea).toHaveValue(before.note);
-  await expect(num).toHaveText('2');
-  await expect(num).toHaveAttribute('data-resolved', '');
-  await expect(restore).toBeVisible();
-  await expect(resolve).toBeHidden();
-  const edited = before.note + ' edited';
-  await textarea.fill(edited);
-  await restore.click();
-
-  await expect(pop).toHaveAttribute('data-open', '');
-  await expect(pop).toHaveAccessibleName('Note');
-  await expect(textarea).toHaveValue(edited);
-  await expect(textarea).toBeFocused();
-  await expect(num).toHaveText('2');
-  await expect(num).not.toHaveAttribute('data-resolved', '');
-  await expect(restore).toBeHidden();
-  await expect(resolve).toBeVisible();
-  await expect(pin).not.toHaveAttribute('data-resolved', '');
-  await expect(pin).toHaveText('2');
+  await (await showSecond(page)).press('Enter');
+  await expect(page.getByText('Already open as #2')).toBeVisible();
+  await page.getByRole('button', { name: 'Focus note' }).click();
+  await expect(ui(page, '.pop textarea')).toHaveValue(before.note);
+  await expect(ui(page, '.pop .num')).toHaveText('2');
+  await writeNote(page, 'Edited');
   await save(page);
-  expect(await secondNote(page)).toEqual({ ...before, note: edited });
+  expect(await secondNote(page)).toEqual({ ...before, note: 'Edited' });
+  expect(await page.evaluate(() => window.__hitmark.history()[0].annotations[0].note)).toBe(before.note);
 });
 
-test('toast Undo returns a restored note to resolved', async ({ page }) => {
+test('toast Undo removes only the restored note', async ({ page }) => {
   await pointNotes(page, ['First note', 'Second note']);
   const before = await secondNote(page);
-  const pin = ui(page, `.pin[data-id="${before.id}"]`);
   await page.evaluate(() => window.__hitmark.resolve(2));
-  await expect(pin).toHaveAttribute('data-resolved', '');
-  await pin.press('Enter');
-  await restoreButton(page).click();
-  await expect(pin).not.toHaveAttribute('data-resolved', '');
+  await (await showSecond(page)).click();
+  await toastText(page, 'Restored as #2');
   expect(await secondNote(page)).toEqual(before);
-  await toastText(page, 'Restored note 2');
   await ui(page, '.toast .btn').filter({ hasText: 'Undo' }).click();
-  await expect(pin).toHaveAttribute('data-resolved', '');
-  await expect(pin).toHaveText('2');
+  await expect(ui(page, '.pin')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible();
 });
 
 test.describe('narrow touch screen', () => {
   test.use({ viewport: { width: 375, height: 740 }, hasTouch: true, isMobile: true });
-
-  test('tap a non-draggable resolved pin to restore its note', async ({ page }) => {
+  test('tap a History note to restore its pin', async ({ page }) => {
+    await page.route('**/demo/', route => route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><main style="height:600px">Touch</main><script src="/hitmark.js" defer></script>',
+    }));
     await pointNotes(page, ['Touch note']);
     await page.evaluate(() => window.__hitmark.resolve(1));
-    const pin = ui(page, '.pin');
-    await expect(pin).toHaveAttribute('data-resolved', '');
-    await expect(pin).not.toHaveAttribute('data-movable', '');
-    await pin.tap();
-    const restore = restoreButton(page);
-    await expect(restore).toBeVisible();
-    await restore.tap();
-    await expect(pin).not.toHaveAttribute('data-resolved', '');
-    await expect(pin).toHaveText('1');
-    await expect(restore).toBeHidden();
+    await expect(ui(page, '.pin')).toHaveCount(0);
+    await ui(page, '.tb-more').tap();
+    await ui(page, '[data-more=list]').tap();
+    await page.getByRole('tab', { name: 'History', exact: true }).tap();
+    await ui(page, '.history-note').tap();
+    await page.getByRole('button', { name: 'Restore', exact: true }).tap();
+    await expect(ui(page, '.pin')).toHaveText('1');
+    await page.getByRole('button', { name: 'Focus note' }).tap();
     await expect(ui(page, '.pop textarea')).toHaveValue('Touch note');
   });
 });

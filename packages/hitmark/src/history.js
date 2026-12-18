@@ -15,9 +15,13 @@ export function historyNotes(batches) {
       };
       groups.get(key).versions.push({
         batchId: batch.id, round: batch.round ?? null, index,
-        number: Number.isInteger(a.number) && a.number > 0 ? a.number : index + 1, at: time(batch), ann,
+        number: Number.isInteger(a.number) && a.number > 0 ? a.number : index + 1, at: batch.id?.startsWith('round:') ? a.resolved || time(batch) : time(batch), ann,
       });
     });
+  }
+  // The same identity can be restored and resolved again within a round.
+  for (const { versions } of groups.values()) {
+    versions.sort((a, b) => b.at - a.at || (a.batchId === b.batchId ? b.index - a.index : 0));
   }
   return [...groups.values()];
 }

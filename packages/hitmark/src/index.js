@@ -37,8 +37,11 @@ export function mountHitmark({ companion, projectKey, targets } = {}) {
     getJSON: () => toJSON(instance.batch),
     copy: (targetId, opts) => instance.runTarget(instance.targets.get(targetId || instance.ui.target), undefined, opts),
     round: () => ({ round: instance.batch.round, copied: !!instance.batch.copiedAt, copies: (instance.batch.copies || []).length }),
-    resolve: live((n) => instance.resolveAnn(instance.batch.annotations[n - 1])),
-    completeRound: live(() => instance.completeRound()),
+    resolve: live((n) => instance.resolveAnn(instance.batch.annotations.find(a => a.number === n))),
+    resolveAll: live(() => instance.resolveAll()),
+    resolveCopied: live(signatures => instance.resolveCopied(signatures)),
+    copySignature: note => instance.copySignature(note),
+    completeRound: live(() => instance.resolveAll()),
     checkTargets: live(() => instance.checkTargets()),
     targets: instance.targets.list,
     registerTarget: (t) => {

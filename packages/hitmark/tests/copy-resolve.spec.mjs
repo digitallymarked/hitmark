@@ -44,7 +44,7 @@ test('keyboard menu action focuses Undo and keeps the selected target', async ({
   await page.keyboard.press('ArrowUp');
   await expect(item(page)).toBeFocused();
   await page.keyboard.press('Enter');
-  await toastText(page, 'Copied and resolved 1 note · Round 1 archived');
+  await toastText(page, 'Copied and resolved 1 note');
   await expect(ui(page, '.toast .btn').first()).toBeFocused();
   expect((await state(page)).target).toBe(target);
 });
@@ -77,7 +77,7 @@ test('all routes copy in order and Undo restores open notes with the copy record
   expect(archived.annotations.every((a) => a.resolved)).toBe(true);
   expect(archived.copies).toHaveLength(1);
   await ui(page, '.toast .btn').first().click();
-  await toastText(page, 'Round 1 restored');
+  await toastText(page, 'Undid: Resolve 2 notes');
   await page.reload();
   await ready(page);
   const restored = await state(page);
@@ -116,7 +116,7 @@ test('blank note keeps the action through Copy anyway', async ({ page }) => {
   expect((await state(page)).history[0].annotations[0].resolved).toBeTruthy();
 });
 
-test('pending copy carries edits and additions and resolves only unchanged notes', async ({ page }) => {
+test('pending copy keeps edits and additions and resolves only unchanged notes', async ({ page }) => {
   await add(page, 'Original');
   await add(page, 'Unchanged');
   await pending(page);
@@ -125,16 +125,18 @@ test('pending copy carries edits and additions and resolves only unchanged notes
   await page.evaluate(() => window.finishCopy());
   await toastText(page, '2 notes changed while copying and were kept open');
   const b = await state(page);
-  expect(b.round).toBe(2);
+  expect(b.round).toBe(1);
   expect(b.annotations.map((a) => [a.note, !!a.resolved])).toEqual([['Edited', false], ['New', false]]);
-  expect(b.history[0].annotations.map((a) => !!a.resolved)).toEqual([false, true, false]);
+  expect(b.annotations.map(a => a.number)).toEqual([1, 3]);
+  expect(b.annotations.every(a => !a.copiedAt)).toBe(true);
+  expect(b.history[0].annotations.map(a => a.number)).toEqual([2]);
 });
 
 test('already resolved notes retain their position and timestamp', async ({ page }) => {
   await add(page, 'Done before copy');
   await add(page, 'Include');
   await page.evaluate(() => window.__hitmark.resolve(1));
-  const first = (await state(page)).annotations[0];
+  const first = (await state(page)).history[0].annotations[0];
   await copy(page);
   await toastText(page, 'Copied and resolved 1 note');
   const b = (await state(page)).history[0];
@@ -146,10 +148,10 @@ test('already resolved notes retain their position and timestamp', async ({ page
 test('archive failure leaves copied notes open after reload', async ({ page }) => {
   await add(page, 'Keep open');
   await page.evaluate(() => {
-    window.__hitmark.instance.store.archiveRound = async () => { throw Error('Failed'); };
+    window.__hitmark.instance.store.commitDraft = async () => { throw Error('Failed'); };
   });
   await copy(page);
-  await toastText(page, 'copied but not completed');
+  await toastText(page, 'Could not resolve note');
   expect((await state(page)).annotations[0].resolved).toBeFalsy();
   await page.reload();
   await ready(page);
@@ -166,17 +168,17 @@ test('another tab completing during copy prevents a second archive', async ({ pa
   await other.goto('/demo/');
   await ready(other);
   await other.evaluate(() => window.__hitmark.completeRound());
-  await toastText(other, 'Round 1 archived');
+  await toastText(other, 'All notes resolved · Find them in History');
   await page.bringToFront();
   await page.evaluate(() => window.finishCopy());
-  await toastText(page, 'Copied · Round 1');
+  await toastText(page, 'Notes changed in another tab');
   expect((await state(page)).copies).toHaveLength(1);
   await page.reload();
   await ready(page);
   const b = await state(page);
   expect(b.round).toBe(2);
   expect(b.history).toHaveLength(1);
-  expect(b.annotations[0].resolved).toBeFalsy();
+  expect(b.annotations).toEqual([]);
 });
 
 test.describe('compact toolbar', () => {
@@ -190,7 +192,7 @@ test.describe('compact toolbar', () => {
   });
 });
 
-test('edits still in the popover are carried while the write finishes', async ({ page }) => {
+test('edits still in the popover stay open while the write finishes', async ({ page }) => {
   await add(page, 'Original');
   await pending(page);
   await ui(page, '.pin').click();

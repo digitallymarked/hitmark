@@ -1,11 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { holdComplete, idbSummary, pasteImage, ready, save, toastText, ui, waitThumbs, writeNote } from './helpers.mjs';
 
-async function archiveRound(page, archiveAll = false) {
+async function archiveRound(page) {
   await page.keyboard.press('l');
   await holdComplete(page);
-  if (archiveAll) await page.getByText('Archive all instead').click();
-  await toastText(page, 'archived');
+  await toastText(page, 'All notes resolved · Find them in History');
 }
 
 async function showHistory(page) {
@@ -18,40 +17,43 @@ async function addNoteWithReference(page) {
   await ready(page);
   await page.keyboard.press('c');
   await page.mouse.click(220, 180);
-  await writeNote(page, 'Note with a carried reference');
+  await writeNote(page, 'Note with a shared reference');
   await pasteImage(page);
   await waitThumbs(page, 1);
   await save(page);
   await page.keyboard.press('Escape');
 }
 
-test('deleting a History round persists after reload and keeps its carried attachment', async ({ page }) => {
+test('deleting a restored note keeps its archived attachment after reload', async ({ page }) => {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await addNoteWithReference(page);
   await archiveRound(page);
   const before = await idbSummary(page);
   expect(before.blobKeys).toHaveLength(1);
-  expect(before.batches.map(({ status, atts }) => [status, atts])).toEqual([['draft', 1], ['round', 1]]);
+  expect(before.batches.map(({ status, atts }) => [status, atts])).toEqual([['draft', 0], ['round', 1]]);
 
   await showHistory(page);
-  await ui(page, '.history-advanced summary').click();
-  await page.getByRole('button', { name: 'Delete from history' }).click();
-  await expect.poll(async () => ({ errors, archived: (await idbSummary(page)).batches.filter(({ status }) => status === 'round').length }))
-    .toEqual({ errors: [], archived: 0 });
-  await expect(page.getByText('No notes in History yet')).toBeVisible();
+  await ui(page, '.history-note').click();
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  await toastText(page, 'Restored as #1');
+  await page.evaluate(() => {
+    const app = window.__hitmark.instance;
+    app.deleteAnn(app.batch.annotations[0]);
+    return app.lastSave;
+  });
   await page.reload();
   await ready(page);
   await showHistory(page);
-  await expect(page.getByText('No notes in History yet')).toBeVisible();
+  await expect(ui(page, '.history-note')).toHaveCount(1);
   const after = await idbSummary(page);
-  expect(after.batches.map(({ status, atts }) => [status, atts])).toEqual([['draft', 1]]);
+  expect(after.batches).toEqual(before.batches);
   expect(after.blobKeys).toEqual(before.blobKeys);
   expect(after.blobs).toEqual(before.blobs);
   expect(errors).toEqual([]);
 });
 
-test('a failed archive preserves the draft and lets the user retry with carried attachments', async ({ page }) => {
+test('a failed archive preserves the draft and lets the user retry with shared attachments', async ({ page }) => {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await addNoteWithReference(page);
@@ -71,21 +73,21 @@ test('a failed archive preserves the draft and lets the user retry with carried 
   });
   await page.keyboard.press('l');
   await holdComplete(page);
-  await toastText(page, 'Could not archive Round 1');
+  await toastText(page, 'Could not resolve note');
   expect(await idbSummary(page)).toEqual(before);
   expect(await page.evaluate(() => [window.__hitmark.round().round, window.__hitmark.history().length])).toEqual([1, 0]);
   await archiveRound(page);
   const after = await idbSummary(page);
-  expect(after.batches.map(({ status, atts }) => [status, atts])).toEqual([['draft', 1], ['round', 1]]);
+  expect(after.batches.map(({ status, atts }) => [status, atts])).toEqual([['draft', 0], ['round', 1]]);
   expect(after.blobKeys).toEqual(before.blobKeys);
   expect(errors).toEqual([]);
 });
 
-test('a failed History deletion leaves the round and its attachment available to retry', async ({ page }) => {
+test('a failed undo of resolution leaves the round and its attachment available to retry', async ({ page }) => {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await addNoteWithReference(page);
-  await archiveRound(page, true);
+  await archiveRound(page);
   const before = await idbSummary(page);
   const { id } = before.batches.find(({ status }) => status === 'round');
   await page.evaluate((id) => {
@@ -99,15 +101,13 @@ test('a failed History deletion leaves the round and its attachment available to
       return request;
     };
   }, id);
-  await showHistory(page);
-  await ui(page, '.history-advanced summary').click();
-  const remove = page.getByRole('button', { name: 'Delete from history' });
-  await remove.click();
-  await toastText(page, 'Could not delete the round from History');
-  await expect(remove).toBeEnabled();
+  await page.evaluate(() => window.__hitmark.instance.undo());
+  await toastText(page, 'Could not update notes');
   expect(await idbSummary(page)).toEqual(before);
-  await remove.click();
+  await page.evaluate(() => window.__hitmark.instance.undo());
+  await toastText(page, 'Undid: Resolve 1 note');
+  await showHistory(page);
   await expect(page.getByText('No notes in History yet')).toBeVisible();
-  await expect.poll(async () => (await idbSummary(page)).blobKeys).toEqual([]);
+  expect((await idbSummary(page)).blobKeys).toEqual(before.blobKeys);
   expect(errors).toEqual([]);
 });

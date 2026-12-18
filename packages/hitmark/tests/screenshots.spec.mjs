@@ -67,8 +67,8 @@ for (const scheme of ['light', 'dark']) {
     await settle();
     await shot('pins');
 
-    // Popover open on pin 1 (with attachments).
-    await ui(page, '.pin').filter({ hasText: /^1$/ }).click();
+    // Popover open on pin 2 (with attachments).
+    await ui(page, '.pin').filter({ hasText: /^2$/ }).click();
     await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
     await page.mouse.move(1000, 120);
     await settle();
@@ -100,7 +100,7 @@ for (const scheme of ['light', 'dark']) {
     await page.waitForTimeout(2800); // let the toast go
     await settle();
     await shot('copied');
-    // Changed: the price text changes under note 3 (an HMR-style DOM edit); a removed lede would detach.
+    // Changed: the price text changes under note 4 (an HMR-style DOM edit); a removed lede would detach.
     await page.evaluate(() => (document.querySelector('.price').firstChild.textContent = '$24 '));
     await expect(ui(page, '.pin[data-changed]')).toHaveCount(1);
     await page.keyboard.press('c');
@@ -111,8 +111,8 @@ for (const scheme of ['light', 'dark']) {
     await page.mouse.move(640, 760);
     await settle();
     await shot('changed');
-    // Resolved: note 2 resolved, list shows the Resolved section.
-    await page.evaluate(() => window.__hitmark.resolve(2));
+    // Resolved: note 3 resolved, list keeps the remaining numbers.
+    await page.evaluate(() => window.__hitmark.resolve(3));
     await page.waitForTimeout(400);
     await page.evaluate(() => window.__hitmark.instance.hideToast());
     await page.keyboard.press('l');
@@ -229,7 +229,7 @@ for (const scheme of ['light', 'dark']) {
     await settle();
     await shot('fixed-review-changed');
     await ui(page, '.pop .rev .btn').filter({ hasText: 'Resolve' }).click();
-    await expect(prompt.locator('.btn').filter({ hasText: 'Complete round' })).toBeVisible();
+    await expect(prompt).toBeHidden();
     await page.waitForTimeout(300);
     await page.evaluate(() => window.__hitmark.instance.hideToast());
     await settle();

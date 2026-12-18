@@ -90,7 +90,7 @@ test('restore selected version once, keep archive intact and support undo', asyn
   await expect(button(page, 'Restore')).toHaveCount(0);
   await button(page, 'Back').click();
   await rows(page).first().press('Space');
-  await expect(page.getByText('Already in this round')).toBeVisible();
+  await expect(page.getByText('Already open')).toBeVisible();
   await expect(button(page, 'Focus note')).toBeVisible();
   const draft = () => page.evaluate(() => window.__hitmark.batch().annotations);
   expect(await page.evaluate(() => window.__hitmark.round().round)).toEqual(3);
@@ -98,7 +98,7 @@ test('restore selected version once, keep archive intact and support undo', asyn
   expect((await draft())[0].resolved).toBeFalsy();
   expect(await page.evaluate(() => window.__hitmark.history())).toEqual(original);
   await page.keyboard.press('ControlOrMeta+z');
-  expect(await draft()).toEqual([]);
+  await expect.poll(draft).toEqual([]);
 });
 
 test('archived point follows its moved anchor instead of stale page coordinates', async ({ page }) => {
@@ -141,7 +141,7 @@ test('legacy point inherits the batch route and restores only once', async ({ pa
   await toastText(page, 'Restored as #1');
   await button(page, 'Back').click();
   await row.click();
-  await expect(page.getByText('Already in this round')).toBeVisible();
+  await expect(page.getByText('Already open')).toBeVisible();
   await expect(button(page, 'Restore')).toHaveCount(0);
   expect(await page.evaluate(() => window.__hitmark.batch().annotations)).toMatchObject([
     { note: 'Legacy point', route: '/demo/' },
@@ -161,37 +161,17 @@ test.describe('touch', () => {
   });
 });
 
-test('round tools are opt-in, keyboard accessible and reset on reopening', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-write', 'clipboard-read']);
+test('keyboard navigation ends at the last note with no whole-round actions', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await archive(page);
-  const advanced = ui(page, '.history-advanced');
-  const summary = advanced.locator('summary');
-  const items = advanced.locator('.item');
-  await expect(rows(page).first()).toBeVisible();
-  await expect(page.getByText('Rounds', { exact: true })).toHaveCount(0);
-  await expect(summary).toHaveText('Advanced: round tools');
-  await expect(advanced).toHaveJSProperty('open', false);
-  await expect(ui(page, '.panel .item:visible')).toHaveCount(0);
+  await expect(ui(page, '.history-advanced')).toHaveCount(0);
   await rows(page).last().press('ArrowDown');
-  await expect(summary).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  await expect(summary).toBeFocused();
+  await expect(rows(page).last()).toBeFocused();
   await page.keyboard.press('Enter');
-  await page.keyboard.press('ArrowDown');
-  await expect(items.first()).toBeFocused();
+  await expect(button(page, 'Back')).toBeFocused();
   expect(await ui(page, '.panel-body').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await items.first().getByRole('button', { name: 'Copy' }).click();
-  await toastText(page, 'Copied · Round 2 (History)');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('Updated area');
-  await items.first().getByRole('button', { name: 'Delete from history' }).click();
-  await expect(items).toHaveCount(1);
-  await expect(items.first()).toBeVisible();
-  await expect(items.first()).toContainText('Round 1');
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('l');
-  await expect(summary).toBeVisible();
-  await expect(advanced).toHaveJSProperty('open', false);
+  await button(page, 'Back').click();
+  await expect(rows(page).last()).toBeFocused();
 });
 
 test('legacy restore appends to the draft, survives redo once and exports its live number', async ({ page, context }) => {
@@ -207,25 +187,25 @@ test('legacy restore appends to the draft, survives redo once and exports its li
   await expect(page.getByText('Restores as #2')).toBeVisible();
   await button(page, 'Restore').click();
   expect(await toastText(page, 'Restored as #2')).toContain('Was #8 · Legacy');
-  await expect(page.getByText('Already in this round as #2')).toBeVisible();
+  await expect(page.getByText('Already open as #2')).toBeVisible();
   await expect(button(page, 'Restore')).toHaveCount(0);
   await ui(page, '.toast .btn').first().click();
-  expect(await draft()).toHaveLength(1);
+  await expect.poll(draft).toHaveLength(1);
   await page.keyboard.press('ControlOrMeta+Shift+z');
-  expect(await draft()).toHaveLength(2);
+  await expect.poll(draft).toHaveLength(2);
   await page.keyboard.press('ControlOrMeta+z');
-  expect(await draft()).toHaveLength(1);
+  await expect.poll(draft).toHaveLength(1);
   await button(page, 'Restore').click();
   await button(page, 'Back').click();
   await rows(page).last().click();
-  await expect(page.getByText('Already in this round as #2')).toBeVisible();
-  expect(await draft()).toHaveLength(2);
+  await expect(page.getByText('Already open as #3')).toBeVisible();
+  await expect.poll(draft).toHaveLength(2);
   await page.keyboard.press('Escape');
   await ui(page, '.send .more').click();
   await ui(page, '[data-target="chat"]').click();
   await toastText(page, 'Copied · Round 1');
   const markdown = await page.evaluate(() => navigator.clipboard.readText());
-  expect(markdown.match(/^## \d+\./gm)).toEqual(['## 1.', '## 2.']);
+  expect(markdown.match(/^## \d+\./gm)).toEqual(['## 1.', '## 3.']);
   expect(markdown).toContain('Last live');
 });
 

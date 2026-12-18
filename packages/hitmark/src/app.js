@@ -4,7 +4,7 @@ import { icon } from './icons.js';
 import { h, clamp, isMac, modKey, altKey, undoKeys, redoKeys, isUndoKey, isEditableEvent, prefersReducedMotion } from './dom.js';
 import { describe, resolve, shortLabel, isContainer, nearestMeaningful, visibleText, isMeaningful, overlapsIn, robustSelector, isHollowHit, insertionAt } from './inspect.js';
 import { assignNames, toMarkdown, toHTML, toJSON, slugFor, extFor, fmtSize, isMedia } from './format.js';
-import { createStore, pageKey, draftId, routeKey } from './store.js';
+import { createStore, newDraft, roundId, appendResolved, copySignature, mergeDrafts, routeKey } from './store.js';
 import { createTargets } from './targets/index.js';
 import { detectPageTheme } from './theme.js';
 import { measureObstacles, neighbourhood, choose, GAP } from './pinplace.js';
@@ -45,11 +45,7 @@ export function pageMeta() {
   };
 }
 
-const newDraft = (round = 1) => ({ id: draftId(), pageKey: pageKey(), status: 'draft', round, created: Date.now(), annotations: [] });
 // Round helpers. A round is the draft batch; copying marks it, it never clears it.
-const isOpen = (a) => !a.resolved;
-const copySignature = (a) => JSON.stringify(a, (k, v) =>
-  k.startsWith('_') || ['copiedAt', 'fp', 'changed', 'fixed'].includes(k) ? undefined : v);
 const isNewSinceCopy = (b, a) => !!b.copiedAt && !a.copiedAt;
 const allAtts = (batch) => batch.annotations.flatMap((a) => a.attachments || []);
 // Blob ids to free with a batch. Older builds also stored a batch-level `screenshot` attachment.
@@ -60,7 +56,7 @@ const stamp = (d = new Date()) => {
 };
 const fmtTime = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-// Undo history: in memory only, one stack per round, capped.
+// Undo history: in memory only, one stack per mount, capped.
 const UNDO_CAP = 50;
 const cloneAnn = (a) => JSON.parse(JSON.stringify(a, (k, v) => (k.startsWith('_') || k === 'draft' ? undefined : v)));
 const attIds = (a) => (a?.attachments || []).map((x) => x.id);
@@ -104,24 +100,16 @@ export class Hitmark {
   async load() {
     try {
       await this.store.migrateRoutes().catch((e) => console.warn('[hitmark] could not merge per-route rounds', e));
-      await this.store.waitForArchive(draftId());
-      const saved = await this.store.getBatch(draftId());
-      const history = await this.store.listHistory();
+      const { draft, history } = await this.store.loadDraft();
       if (this.destroyed) return;
       this.history = history;
-      if (saved) this.batch = saved;
-      if (!saved || !this.batch.round) this.batch.round = 1 + history.reduce((m, b) => Math.max(m, b.round || 0), 0);
+      this.batch = draft;
     } catch (e) {
       console.warn('[hitmark] IndexedDB unavailable; notes will not persist.', e);
     }
     if (this.destroyed) return;
     this.loaded = true;
     this.host.inert = false;
-    const recovered = this.store.pendingDraft(this.batch.id);
-    if (recovered && (recovered.round || 1) >= (this.batch.round || 1)) {
-      this.batch = recovered;
-      this.flush();
-    }
     this.persist(false);
     this.applyEdits();
     this.schedule();
@@ -241,7 +229,7 @@ export class Hitmark {
 
   dotTip() {
     if (!this.ui.collapsed) return 'Collapse · drag to move';
-    const open = this.batch.annotations.filter(isOpen);
+    const open = this.batch.annotations;
     const here = open.filter((a) => this.isHere(a)).length;
     return here === open.length ? 'Open hitmark · drag to move' : `${here} here · ${open.length - here} on other routes · drag to move`;
   }
@@ -284,7 +272,7 @@ export class Hitmark {
     this.revNot = h('button', { class: 'btn', type: 'button', title: 'Keep this note open; clear the flag' }, 'Not fixed');
     this.popReview = h('div', { class: 'rev', role: 'group', 'aria-label': 'Review fixed notes' }, h('i', { class: 'rev-dot', 'aria-hidden': 'true' }), this.revLabel, h('span', { class: 'grow' }), this.revNot);
     this.popResolve = h('button', { class: 'btn', type: 'button', title: `Mark as done (R on a focused pin; undo: ${undoKeys})` }, icon('check'), 'Resolve');
-    this.popRestore = h('button', { class: 'btn', type: 'button' }, icon('undo'), 'Restore note');
+
     this.popSave = h('button', { class: 'btn primary', type: 'button' }, 'Save', h('kbd', null, modEnter));
     this.pop = h(
       'div',
@@ -301,7 +289,7 @@ export class Hitmark {
       this.popDrop,
       this.popThumbs,
       h('div', { class: 'actions' }, this.actAttach),
-      h('div', { class: 'pop-foot' }, this.popDelete, this.popRevert, this.popResolve, this.popRestore, h('span', { class: 'grow' }), this.popSave),
+      h('div', { class: 'pop-foot' }, this.popDelete, this.popRevert, this.popResolve, h('span', { class: 'grow' }), this.popSave),
     );
 
     // ---- List panel (batch + history)
@@ -467,6 +455,10 @@ export class Hitmark {
       t.addEventListener(ev, fn, opt);
       (this.offs ||= []).push(() => t.removeEventListener(ev, fn, opt));
     };
+    on(document, 'visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.refreshNotes();
+    });
+    this.offs.push(this.store.watch(() => this.refreshNotes()));
     on(window, 'keydown', (e) => this.onKey(e), true);
     on(window, 'scroll', () => {
       if (this.tipHandle) this.hideTip();
@@ -572,7 +564,7 @@ export class Hitmark {
     this.popSave.addEventListener('click', () => this.closeActive(true));
     this.popDelete.addEventListener('click', () => this.active && this.deleteAnn(this.active.ann));
     this.popResolve.addEventListener('click', () => this.active && this.resolveAnn(this.active.ann));
-    this.popRestore.addEventListener('click', () => this.active && this.restoreNote(this.active.ann));
+
     this.popRevert.addEventListener('click', () => this.active && this.revertEdit(this.active.ann));
     this.revNot.addEventListener('click', () => this.active && this.notFixed(this.active.ann));
     this.popNote.addEventListener('keydown', (e) => {
@@ -625,7 +617,7 @@ export class Hitmark {
     this.tabHist.addEventListener('click', () => this.setTab('history'));
     this.lClear.addEventListener('click', () => this.clearBatch());
     this.lBody.addEventListener('keydown', (e) => {
-      const items = [...this.lBody.querySelectorAll('.history-note, .history-advanced summary, .item')]
+      const items = [...this.lBody.querySelectorAll('.history-note, .item')]
         .filter(el => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
       const i = items.indexOf(this.shadow.activeElement);
       if (i < 0) return;
@@ -1011,7 +1003,7 @@ export class Hitmark {
     let best = null;
     let size = Infinity;
     for (const a of this.batch.annotations) {
-      if (a.kind !== 'area' || a.resolved || a.detached || a._leaving || !this.isHere(a)) continue;
+      if (a.kind !== 'area' || a.detached || !this.isHere(a)) continue;
       const g = this.geom(a);
       if (!g || x < g.x - 1 || x > g.x + g.w + 1 || y < g.y - 1 || y > g.y + g.h + 1) continue;
       if (g.w * g.h < size) (best = a), (size = g.w * g.h);
@@ -1285,12 +1277,11 @@ export class Hitmark {
   }
 
   movable(ann) {
-    return ann && !ann.draft && ann.kind !== 'text' && !ann.resolved && !ann._leaving && !this.archiving && this.isHere(ann);
+    return ann && !ann.draft && ann.kind !== 'text' && !this.archiving && this.isHere(ann);
   }
 
   moveAnn(ann, x, y) {
-    const i = this.batch.annotations.indexOf(ann);
-    if (i < 0 || !this.movable(ann)) return;
+    if (!this.batch.annotations.includes(ann) || !this.movable(ann)) return;
     const rect = ann.kind === 'area' && { left: x, top: y, w: ann.area.w, h: ann.area.h };
     if (rect && (x >= innerWidth || y >= innerHeight || x + rect.w <= 0 || y + rect.h <= 0)) return;
     const el = !rect && this.elementAt(x, y);
@@ -1306,7 +1297,7 @@ export class Hitmark {
       ]);
     };
     if (placement(next) === placement(ann)) return;
-    const entry = this.record(`Move note ${i + 1}`, [this.stateOf(ann)]);
+    const entry = this.record(`Move note ${ann.number}`, [this.stateOf(ann)]);
     for (const key of Object.keys(ann)) if (!(key in next)) delete ann[key];
     Object.assign(ann, next);
     delete ann.detached;
@@ -1448,7 +1439,7 @@ export class Hitmark {
     const path = e.composedPath();
     if (e.key === ' ' || e.key === 'Enter') {
       if (e.repeat && path.includes(this.toast)) return e.preventDefault();
-      if (path.includes(this.host) && path[0]?.dataset?.fx === 'complete') {
+      if (path.includes(this.host) && ['complete', 'resolve'].includes(path[0]?.dataset?.fx)) {
         if (e.repeat || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) e.preventDefault();
         if (!e.metaKey && !e.ctrlKey) return;
       }
@@ -1651,12 +1642,24 @@ export class Hitmark {
   }
 
   // ================================================================ Batch & annotations
+  creationDraft() {
+    const b = this.batch;
+    return !b.annotations.length && this.history.some(h => h.id === roundId(b))
+      ? newDraft(b.round + 1) : b;
+  }
+
+  addNote(ann) {
+    this.batch = this.creationDraft();
+    ann.number = this.batch.nextNumber++;
+    this.batch.annotations.push(ann);
+  }
+
   changed(ann) {
     if (ann.draft && (ann.note.trim() || ann.attachments.length)) {
       delete ann.draft;
       ann.fp = this.fingerprint(ann);
-      this.batch.annotations.push(ann);
-      this.record(`Add note ${this.batch.annotations.length}`, [{ id: ann.id, index: this.batch.annotations.length - 1, state: null }]);
+      this.addNote(ann);
+      this.record(`Add note ${ann.number}`, [{ id: ann.id, index: this.batch.annotations.length - 1, state: null }]);
     }
     this.persist();
     this.schedule();
@@ -1667,7 +1670,7 @@ export class Hitmark {
       this.clearAfter(this.saveT);
       this.saveT = this.after(() => this.flush(), 150);
     }
-    const n = this.batch.annotations.filter(isOpen).length;
+    const n = this.batch.annotations.length;
     this.setCount(this.listBadge, n);
     this.setCount(this.dotBadge, n);
     this.setCount(this.moreBadge, n);
@@ -1681,12 +1684,91 @@ export class Hitmark {
     if (this.panel === 'list') this.renderList();
   }
 
+  async refreshNotes() {
+    const clean = () => this.loaded && !this.destroyed && !this.saving && !this.saveFailed && !this.saveT &&
+      !this.archiving && !this.active && !this.editing && !this.moving && !this.busy;
+    if (!clean()) return;
+    try {
+      const latest = await this.store.refresh(clean);
+      if (latest) this.adoptNotes(latest);
+    } catch (e) {
+      console.warn('[hitmark] refresh failed', e);
+    }
+  }
+
+  adoptNotes({ draft, history, mine, renumbered = [] }) {
+    // Typing can continue while a debounced save is in flight.
+    if (mine && this.saveT) {
+      const newer = mergeDrafts(mine, this.snapshot(), draft);
+      draft = newer.draft;
+      renumbered = [...renumbered, ...newer.renumbered];
+    }
+    const live = new Map(this.batch.annotations.map(a => [a.id, a]));
+    const changed = new Set(live.keys());
+    draft.annotations = draft.annotations.map(a => {
+      const old = live.get(a.id);
+      if (!old) {
+        changed.add(a.id);
+        return a;
+      }
+      if (JSON.stringify({ ...cloneAnn(old), number: a.number }) !== JSON.stringify(a)) return a;
+      changed.delete(a.id);
+      old.number = a.number;
+      return old;
+    });
+    for (const id of changed) if (live.has(id)) this.unapplyEdit(live.get(id));
+    // A stale inverse must never replace somebody else's history or edited note.
+    for (const entry of [...this.undoStack, ...this.redoStack]) {
+      const historyId = entry.change?.id;
+      const snapshotChanged = historyId && JSON.stringify(this.history.find(b => b.id === historyId)) !==
+        JSON.stringify(history.find(b => b.id === historyId));
+      if (snapshotChanged || entry.boundary || entry.meta || entry.items.some(it => changed.has(it.id))) entry.stale = true;
+      for (const item of entry.items) {
+        const move = renumbered.find(r => r.id === item.id);
+        if (move && item.state) item.state.number = move.to;
+      }
+    }
+    this.batch = draft;
+    this.history = history;
+    if (this.active) {
+      const { ann } = this.active;
+      if (changed.has(ann.id)) {
+        this.pop.removeAttribute('data-open');
+        this.active = null;
+      } else {
+        if (this.active.before) {
+          this.active.before.index = draft.annotations.indexOf(ann);
+          this.active.before.state.number = ann.number;
+        }
+        this.popNum.textContent = String(ann.number ?? this.creationDraft().nextNumber);
+        this.popDelete.setAttribute('aria-label', 'Delete note ' + this.popNum.textContent);
+      }
+    }
+    this.applyEdits();
+    this.persist(false);
+    this.layout();
+    if (renumbered.length) this.showToast({
+      msg: 'Notes changed in another tab — merged',
+      detail: renumbered.map(r => `Your note #${r.from} is now #${r.to}`).join('. '),
+    });
+  }
+
   flush() {
     this.clearAfter(this.saveT);
     this.saveT = 0;
     if (!this.loaded || this.destroyed || this.archiving) return this.lastSave;
-    this.lastSave = this.store.saveDraft(this.batch).catch((e) => console.warn('[hitmark] save failed', e));
-    return this.lastSave;
+    const save = this.store.saveDraft(this.batch).then(result => {
+      this.saveFailed = false;
+      if (result?.draft && !this.destroyed && this.saving === save) this.adoptNotes(result);
+    }).catch(e => {
+      this.saveFailed = true;
+      console.warn('[hitmark] save failed', e);
+      if (!this.destroyed) this.showToast({ msg: 'Could not save notes — your changes are still open', error: true });
+    }).finally(() => {
+      if (this.saving === save) this.saving = null;
+    });
+    this.saving = this.lastSave = save;
+    return save;
   }
 
   deleteAnn(ann) {
@@ -1694,9 +1776,8 @@ export class Hitmark {
     const wasDraft = ann.draft;
     const ids = attIds(ann);
     if (wasDraft) return void this.store.deleteBlobs(ids);
-    const i = this.batch.annotations.indexOf(ann);
-    if (i < 0) return;
-    const entry = this.record(`Delete note ${i + 1}`, [this.stateOf(ann)]);
+    if (!this.batch.annotations.includes(ann)) return;
+    const entry = this.record(`Delete note ${ann.number}`, [this.stateOf(ann)]);
     this.batch.annotations = this.batch.annotations.filter((a) => a !== ann);
     this.persist();
     this.flush();
@@ -1716,7 +1797,7 @@ export class Hitmark {
     this.togglePanel(null);
     if (this.editing) this.cancelEdit();
     for (const a of b.annotations) this.unapplyEdit(a);
-    this.batch = newDraft(b.round || 1);
+    this.batch = { ...newDraft(b.round), nextNumber: b.nextNumber };
     this.persist();
     this.flush();
     this.schedule();
@@ -1741,7 +1822,7 @@ export class Hitmark {
   }
 
   record(label, items, { meta } = {}) {
-    const entry = { label, items, meta: meta ? this.roundMeta() : null };
+    const entry = { label, items, round: this.batch.round, meta: meta ? this.roundMeta() : null };
     this.undoStack.push(entry);
     if (this.undoStack.length > UNDO_CAP) this.undoStack.shift();
     this.redoStack = [];
@@ -1749,17 +1830,20 @@ export class Hitmark {
     return entry;
   }
 
-  resetHistory() {
-    this.undoStack = [];
-    this.redoStack = [];
-    this.gcBlobs();
-  }
-
-  // Swap the entry's states in; returns the states they replaced (the inverse entry).
-  applyStates(entry) {
+  // Construct the inverse without changing live notes or the page before IDB commits.
+  async applyStates(entry) {
+    if (entry.stale) {
+      this.showToast({ msg: 'Notes changed in another tab — this action can no longer be undone' });
+      return;
+    }
+    if (entry.round !== this.batch.round || (entry.boundary && entry.boundary.round < entry.round &&
+        (this.batch.annotations.length || this.batch.nextNumber !== 1 || this.batch.copiedAt))) {
+      this.showToast({ msg: 'Can’t undo — notes changed since', detail: 'Your newer work was kept. Restore from History instead.' });
+      return;
+    }
     const anns = this.batch.annotations;
     const inverse = {
-      label: entry.label,
+      label: entry.label, round: entry.boundary?.round ?? entry.round,
       items: entry.items.map((it) => {
         const cur = anns.find((a) => a.id === it.id);
         return cur ? { id: it.id, index: anns.indexOf(cur), state: cloneAnn(cur) } : { id: it.id, index: it.index, state: null };
@@ -1767,19 +1851,26 @@ export class Hitmark {
       meta: entry.meta ? this.roundMeta() : null,
     };
     const ids = new Set(entry.items.map((it) => it.id));
-    for (const a of anns) if (ids.has(a.id)) this.unapplyEdit(a);
     const next = anns.filter((a) => !ids.has(a.id));
     for (const it of entry.items.filter((x) => x.state).sort((a, b) => a.index - b.index)) {
       const a = JSON.parse(JSON.stringify(it.state));
       next.splice(clamp(it.index, 0, next.length), 0, a);
       a.fp ||= this.fingerprint(a);
     }
-    this.batch.annotations = next;
-    if (entry.meta) for (const k of ROUND_META) entry.meta[k] == null ? delete this.batch[k] : (this.batch[k] = entry.meta[k]);
+    const draft = { ...(entry.boundary || this.batch), annotations: next };
+    if (entry.boundary) inverse.boundary = this.draftFields();
+    if (entry.meta) for (const k of ROUND_META) entry.meta[k] == null ? delete draft[k] : (draft[k] = entry.meta[k]);
+    const change = entry.change || { id: roundId(this.batch) };
+    if (entry.change) inverse.change = this.inverseChange(change);
+    if (!await this.commit(draft, change, 'Could not update notes')) return;
+    for (const a of anns) if (ids.has(a.id)) {
+      this.unapplyEdit(a);
+      if (change.batch) this.fadeNote(a.id);
+    }
+    this.batch = draft;
     this.applyEdits();
-    this.persist();
-    this.flush();
-    this.schedule();
+    this.persist(false);
+    this.layout();
     return inverse;
   }
 
@@ -1791,27 +1882,26 @@ export class Hitmark {
     if (entry && this.active && entry.items.some((it) => it.id === this.active.ann.id)) this.closeActive(true, true);
   }
 
-  undo() {
-    this.settleForHistory(this.undoStack[this.undoStack.length - 1]);
-    const entry = this.undoStack.pop();
-    if (!entry) return this.showToast({ msg: 'Nothing to undo' });
-    this.redoStack.push(this.applyStates(entry));
-    this.showToast({ msg: `Undid: ${entry.label}`, detail: `${redoKeys} to redo` });
-    this.announce(`Undid: ${entry.label}`);
-  }
+  undo() { return this.swapHistory(this.undoStack, this.redoStack, 'Undid', redoKeys); }
+  redo() { return this.swapHistory(this.redoStack, this.undoStack, 'Redid', undoKeys); }
 
-  redo() {
-    this.settleForHistory(this.redoStack[this.redoStack.length - 1]);
-    const entry = this.redoStack.pop();
-    if (!entry) return this.showToast({ msg: 'Nothing to redo' });
-    this.undoStack.push(this.applyStates(entry));
-    this.showToast({ msg: `Redid: ${entry.label}`, detail: `${undoKeys} to undo` });
-    this.announce(`Redid: ${entry.label}`);
+  async swapHistory(from, to, verb, shortcut) {
+    if (this.archiving) return;
+    this.settleForHistory(from.at(-1));
+    const entry = from.at(-1);
+    if (!entry) return this.showToast({ msg: 'Nothing to ' + (verb === 'Undid' ? 'undo' : 'redo') });
+    const inverse = await this.applyStates(entry);
+    if (!inverse) return;
+    from.pop();
+    to.push(inverse);
+    this.showToast({ msg: `${verb}: ${entry.label}`, detail: `${shortcut} to ${verb === 'Undid' ? 'redo' : 'undo'}` });
+    this.announce(`${verb}: ${entry.label}`);
   }
 
   // A toast's Undo button undoes its own action, and only while it is still the latest one.
   undoEntry(entry) {
-    if (this.undoStack[this.undoStack.length - 1] === entry) this.undo();
+    if (this.undoStack.at(-1) === entry) return this.undo();
+    this.showToast({ msg: 'Can’t undo — notes changed since', detail: 'Your newer work was kept. Restore from History instead.' });
   }
 
   // Blobs leave IndexedDB only when nothing can bring their note back: not the round, not History,
@@ -1830,7 +1920,7 @@ export class Hitmark {
     if (free.length) this.store.deleteBlobs(free);
   }
 
-  // ================================================================ Rounds: fingerprints, resolve, complete
+  // ================================================================ Fingerprints and resolution
   // The element an annotation is anchored to (point target, area container, picked element).
   targetEl(ann) {
     if (ON_ELEMENT(ann)) return this.elementsOf(ann)[0] || null;
@@ -1870,7 +1960,7 @@ export class Hitmark {
     if (!this.batch || this.settling || this.archiving) return;
     let dirty = false;
     for (const a of this.batch.annotations) {
-      if (a.resolved || !a.fp || !this.isHere(a)) continue;
+      if (!a.fp || !this.isHere(a)) continue;
       if (a.fp.missing && !needsElementDescription(a)) continue;
       if (a.kind === 'text' && this.editing) continue;
       const el = resolve(a.fp.sel);
@@ -1903,194 +1993,158 @@ export class Hitmark {
     }
   }
 
-  resolveAnn(ann, { silent, entry } = {}) {
-    if (this.archiving || !ann || ann.draft || ann.resolved) return;
-    const i0 = this.batch.annotations.indexOf(ann);
-    if (entry) entry.items.push(this.stateOf(ann));
-    else entry = this.record(`Resolve note ${i0 + 1}`, [this.stateOf(ann)]);
-    ann._leaving = true;
-    if (this.active?.ann === ann) this.closeActive(true, true);
-    const i = this.batch.annotations.indexOf(ann);
-    ann.resolved = Date.now();
-    delete ann.changed;
-    this.persist();
-    this.flush();
-    this.schedule();
-    const done = () => {
-      delete ann._leaving;
-      if (!ann.resolved || !this.batch.annotations.includes(ann)) return;
-      this.schedule();
-      if (this.review?.current === ann.id) this.reviewNext();
-    };
-    if (prefersReducedMotion()) done();
-    else this.after(done, 190);
-    this.announce(`Note ${i + 1} resolved`);
-    if (!silent) this.showToast({ msg: `Resolved note ${i + 1}`, undo: () => this.undoEntry(entry) });
+  draftFields() {
+    const { annotations, ...fields } = this.snapshot();
+    return fields;
   }
 
-  unresolveAnn(ann) {
-    const entry = ann.resolved && this.record(`Reopen note ${this.batch.annotations.indexOf(ann) + 1}`, [this.stateOf(ann)]);
-    delete ann.resolved;
-    delete ann._leaving;
-    ann.fp = this.fingerprint(ann);
-    this.persist();
-    this.flush();
-    this.schedule();
-    return entry;
+  inverseChange(change) {
+    if (!change.batch && !change.remove) return change;
+    const batch = this.history.find(b => b.id === change.id);
+    return { id: change.id, batch, remove: !batch };
   }
 
-  restoreNote(ann) {
-    if (this.archiving || !ann || !ann.resolved) return;
-    const n = this.batch.annotations.indexOf(ann) + 1;
-    const entry = this.unresolveAnn(ann);
-    if (this.active?.ann === ann) {
-      this.active.before = this.stateOf(ann);
-      this.syncPopStatus(ann);
-      this.popNote.focus({ preventScroll: true });
-    } else this.openPop(ann);
-    this.announce(`Note ${n} restored`);
-    this.showToast({ msg: `Restored note ${n}`, undo: () => this.undoEntry(entry) });
+  async commit(draft, change, failure) {
+    if (this.saveT) this.flush();
+    this.archiving = true;
+    const focused = this.shadow.activeElement;
+    this.host.inert = true;
+    try {
+      const saved = await this.store.commitDraft(draft, change);
+      if (this.destroyed) return false;
+      if (!saved) {
+        this.showToast({ msg: 'Notes changed in another tab — refreshing notes', error: true });
+        const latest = await this.store.saveDraft(this.batch, true);
+        if (!this.destroyed) this.adoptNotes(latest);
+        return false;
+      }
+      if (change.batch || change.remove) {
+        this.history = this.history.filter(b => b.id !== change.id);
+        if (change.batch) this.history.unshift(change.batch);
+        this.history.sort((a, b) => (b.completedAt || b.copiedAt || 0) - (a.completedAt || a.copiedAt || 0));
+      }
+      return true;
+    } catch {
+      if (!this.destroyed) this.showToast({ msg: failure, error: true });
+      return false;
+    } finally {
+      this.archiving = false;
+      this.host.inert = false;
+      focused?.focus({ preventScroll: true });
+    }
+  }
+
+  copySignature(note) { return copySignature(note); }
+
+  async resolveAnn(ann, opts = {}) {
+    if (!ann || ann.draft || this.archiving || !this.batch.annotations.includes(ann)) return 0;
+    return this.archiveNotes([ann], { ...opts, single: true });
+  }
+
+  async resolveAll(input) {
+    if (this.archiving || !this.loaded || this.destroyed) return 0;
+    this.endReview();
+    this.closeActive(true, true);
+    if (!this.batch.annotations.length) {
+      this.showToast({ msg: 'No open notes' });
+      return 0;
+    }
+    this.togglePanel(null);
+    this.setMode(null);
+    return this.archiveNotes(this.batch.annotations, { input });
+  }
+
+  async resolveCopied(signatures) {
+    if (!signatures.size || this.archiving || this.destroyed) return 0;
+    const notes = this.batch.annotations.filter(a => signatures.get(a.id) === copySignature(a));
+    return notes.length ? this.archiveNotes(notes, { copied: true }) : 0;
+  }
+
+  async archiveNotes(notes, { single, fixed, copied, input } = {}) {
+    if (this.archiving || !notes.length || this.destroyed) return 0;
+    const focus = this.shadow.activeElement;
+    const row = focus?.closest('.irow');
+    const moveFocus = row || focus?.closest('.pin') || this.pop.contains(focus);
+    if (notes.includes(this.active?.ann)) {
+      this.reviewing = true;
+      this.closeActive(true, true);
+      this.reviewing = false;
+    }
+    const b = this.batch;
+    const selected = new Set(notes);
+    notes = b.annotations.filter(a => selected.has(a));
+    if (!notes.length) return 0;
+    const states = notes.map(a => this.stateOf(a));
+    const at = Date.now();
+    const archived = appendResolved(this.snapshot(), this.history.find(h => h.id === roundId(b)),
+      states.map(({ state }) => ({ ...state, route: state.route || this.route, resolved: at })));
+    const remaining = b.annotations.filter(a => !selected.has(a));
+    const rolled = !remaining.length;
+    const next = rolled ? newDraft(b.round + 1) : { ...b, annotations: remaining };
+    const change = { id: archived.id, batch: archived };
+    const inverse = this.inverseChange(change);
+    const boundary = rolled && this.draftFields();
+    if (!await this.commit(next, change, 'Could not resolve note — it is still open')) return 0;
+
+    const n = notes[0].number;
+    const label = single ? 'note ' + n : plural(notes.length, fixed ? 'fixed note' : 'note');
+    const entry = this.record('Resolve ' + label, states);
+    Object.assign(entry, { change: inverse, boundary, round: next.round });
+    for (const a of notes) {
+      this.unapplyEdit(a);
+      this.fadeNote(a.id);
+    }
+    this.batch = next;
+    this.persist(false);
+    this.layout();
+    const kept = remaining.length;
+    const msg = (copied ? 'Copied and resolved ' : 'Resolved ') + label;
+    const detail = copied && kept ? `${plural(kept, 'note')} changed while copying and ${kept === 1 ? 'was' : 'were'} kept open`
+      : rolled ? 'All notes resolved · Find them in History' : 'Find it under History';
+    this.showToast({ msg, detail, actions: [{ label: 'Undo', fn: () => this.undoEntry(entry) }] });
+    this.announce((single ? `Note ${n} resolved` : msg) + (rolled ? '. All notes resolved' : ''));
+    if (input === 'keyboard') this.toast.querySelector('.btn').focus({ preventScroll: true });
+    else if (moveFocus || input) {
+      const candidates = [...(row ? this.lBody.querySelectorAll('.item') : this.pins.querySelectorAll('.pin:not([data-hidden])'))];
+      const neighbour = remaining.filter(a => a.number > n).sort((a, b) => a.number - b.number)
+        .map(a => candidates.find(el => el.dataset.id === a.id)).find(Boolean);
+      if (neighbour) neighbour.focus({ preventScroll: true });
+      else this.focusNotes();
+    }
+    if (notes.some(a => this.review?.current === a.id)) this.reviewNext();
+    return notes.length;
+  }
+
+  // Only decorative copies animate. Layout removes the interactive originals immediately.
+  fadeNote(id) {
+    if (this.hoverPin?.id === id) this.hoverPin = null;
+    if (this.hoverArea === id) this.setHoverArea(null);
+    if (prefersReducedMotion()) return;
+    for (const layer of [this.pins, this.marks]) {
+      const el = [...layer.children].find(node => node.dataset.id === id);
+      if (!el || el.hasAttribute('data-hidden')) continue;
+      const ghost = el.cloneNode(true);
+      ghost.inert = true;
+      ghost.dataset.exitId = id;
+      ghost.removeAttribute('data-id');
+      ghost.removeAttribute('data-mark');
+      ghost.className = layer === this.pins ? 'exit-pin' : 'exit-area';
+      ghost.style.pointerEvents = 'none';
+      this.root.append(ghost);
+      ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: 'forwards' }).onfinish = () => ghost.remove();
+    }
   }
 
   completeButton() {
     const b = h('button', { type: 'button', class: 'btn primary complete', 'data-fx': 'complete' }, 'Complete round');
     b.addEventListener('click', (e) => {
-      if (!b.closest('[data-open]') || performance.now() < this.completeAfter) return;
+      if (!b.closest('[data-open]')) return;
       this.completeRound(e.detail === 0 ? 'keyboard' : 'pointer');
     });
     return b;
   }
 
-  completeRound(input) {
-    if (this.archiving) return;
-    if (!this.batch.annotations.length) return this.showToast({ msg: 'Nothing in this round yet' });
-    return this.finishRound(true, input);
-  }
-
-  // Archive the round to History (re-copyable) and start the next one, with a short exit fade.
-  async finishRound(carry, input, signatures) {
-    if (this.archiving) return;
-    this.endReview();
-    this.closeActive(true, true);
-    this.togglePanel(null);
-    this.setMode(null);
-    this.flush();
-    const b = this.snapshot();
-    const n = b.round || 1;
-    const at = Date.now();
-    let resolved = 0;
-    if (signatures) {
-      for (const a of b.annotations) {
-        if (isOpen(a) && signatures.get(a.id) === copySignature(a)) {
-          a.resolved = at;
-          resolved++;
-        }
-      }
-    }
-    const open = b.annotations.filter(isOpen);
-    const archived = { ...b, id: `r_${at}_${uid()}`, status: 'round', round: n, completedAt: at, copiedAt: b.copiedAt || null, copies: b.copies || [], carried: carry ? open.length : 0 };
-    const next = newDraft(n + 1);
-    if (carry)
-      next.annotations = open.map((a) => {
-        const c = { ...a };
-        for (const k of ['copiedAt', 'changed', 'detached', 'resolved', 'fixed']) delete c[k];
-        c.fp = this.fingerprint(c);
-        return c;
-      });
-    this.archiving = true;
-    this.host.inert = true;
-    this.root.setAttribute('data-leaving', '');
-    const [saved] = await Promise.all([
-      this.store.archiveRound(archived, next).then(() => true, () => false),
-      this.wait(prefersReducedMotion() ? 0 : 200),
-    ]);
-    if (this.destroyed) return;
-    this.archiving = false;
-    this.host.inert = false;
-    this.root.removeAttribute('data-leaving');
-    if (!saved && signatures) return this.showToast({ msg: `Round ${n} copied but not completed`, detail: 'Your notes were kept open.', error: true });
-    if (!saved) return this.showToast({ msg: `Could not archive Round ${n}`, detail: 'Your draft is unchanged. Try again.', error: true });
-    if (input) this.completeAfter = performance.now() + 600;
-    const restore = { batch: this.batch, handled: this.fixHandled, applied: this.batch.annotations.filter((a) => a._applied) };
-    this.history.unshift(archived);
-    this.fixSeen = this.fixHandled = false;
-    // Carried text edits stay live on the page; archived ones put the original text back.
-    const live = new Map(this.batch.annotations.map((a) => [a.id, a]));
-    const carried = new Set(next.annotations.map((a) => a.id));
-    for (const a of this.batch.annotations) if (!carried.has(a.id)) this.unapplyEdit(a);
-    for (const a of next.annotations) {
-      const o = live.get(a.id);
-      if (o?._applied) (a._applied = true), (a._node = o._node);
-    }
-    this.batch = next;
-    this.resetHistory(); // one undo history per round
-    this.persist(false);
-    this.layout(); // Remove old pin hit targets before the next pointer event.
-    this.showRoundResult(archived, restore, signatures && resolved);
-    if (input === 'keyboard') this.toast.querySelector('.btn').focus({ preventScroll: true });
-    else if (input) this.focusNotes();
-  }
-
-  showRoundResult(archived, restore, resolved) {
-    const n = archived.round;
-    const msg = resolved == null ? `Round ${n} archived · Round ${n + 1} started` : `Copied and resolved ${plural(resolved, 'note')} · Round ${n} archived`;
-    const kept = archived.carried;
-    const detail = resolved != null && kept
-      ? `${plural(kept, 'note')} changed while copying and ${kept === 1 ? 'was' : 'were'} kept open`
-      : kept ? `${plural(kept, 'unresolved note')} carried over` : 'Find it under History';
-    const expected = { draft: JSON.stringify(this.snapshot()), history: JSON.stringify(archived) };
-    const actions = [{ label: 'Undo', fn: () => this.changeRound(archived, expected, restore, true) }];
-    if (archived.carried) actions.push({ label: 'Archive all instead', fn: () => this.changeRound(archived, expected, restore, false) });
-    this.announce(msg);
-    this.showToast({ msg, ok: true, actions, detail });
-  }
-
-  async changeRound(archived, expected, restore, undo) {
-    // Don't overwrite work added in the new round while the toast was visible.
-    if (this.archiving) return this.showToast({ msg: 'A round is already being saved' });
-    if (!this.history.includes(archived)) return this.showToast({ msg: `Round ${archived.round} is no longer in History` });
-    if (this.active || this.editing) return this.showToast({ msg: 'Finish editing your note first' });
-    if (JSON.stringify(this.snapshot()) !== expected.draft) {
-      return this.showToast({ msg: `Round ${this.batch.round} already has changes`, detail: 'Your new work was kept.' });
-    }
-    this.archiving = true;
-    this.host.inert = true;
-    const draft = undo ? restore.batch : { ...this.batch, annotations: [] };
-    try {
-      const saved = await this.store.changeRound(archived, draft, expected, undo);
-      if (!saved) {
-        this.showToast({ msg: 'Round or History changed in another tab', detail: 'Your work was kept. Reload to see the latest changes.' });
-        return;
-      }
-    } catch {
-      if (!this.destroyed) this.showToast({ msg: 'Could not update the round', error: true });
-      return;
-    } finally {
-      this.archiving = false;
-      this.host.inert = false;
-      if (!this.destroyed) this.focusNotes();
-    }
-    if (this.destroyed) return;
-    if (undo) {
-      this.history = this.history.filter((r) => r !== archived);
-      this.fixHandled = restore.handled;
-      this.batch = draft;
-      // Resolved edits can still have been live at completion.
-      for (const a of restore.applied) if (this.isHere(a)) this.syncEdit(a, true);
-    } else {
-      for (const a of this.batch.annotations) if (a._applied && this.isHere(a)) this.unapplyEdit(a);
-      for (const a of restore.applied) {
-        a._applied = false;
-        a._node = null;
-      }
-      archived.carried = 0;
-      this.batch = draft;
-    }
-    this.persist(false);
-    this.layout();
-    if (undo) this.showToast({ msg: `Round ${archived.round} restored`, ok: true });
-    else this.showRoundResult(archived, restore);
-  }
+  completeRound(input) { return this.resolveAll(input); }
 
   // ================================================================ Clear fixed items
   // Copied notes whose target changed after a reload / HMR / DOM edit are flagged once:
@@ -2098,36 +2152,25 @@ export class Hitmark {
   // The flag outlives opening the popover; it clears on Resolve (kept for Undo), Not fixed, or a new copy.
   flagFixed() {
     for (const a of this.batch.annotations) {
-      if (a.resolved || !a.copiedAt || !a.changed || a.fixed) continue;
+      if (!a.copiedAt || !a.changed || a.fixed) continue;
       a.fixed = { level: a.kind === 'text' && a.edit?.landed ? 'fixed' : 'changed', at: a.changed };
     }
   }
 
   fixState() {
     const b = this.batch;
-    const pending = b.annotations.filter((a) => a.fixed && !a.resolved && this.isHere(a)); // other routes: flagged when visited
+    const pending = b.annotations.filter((a) => a.fixed && this.isHere(a)); // other routes: flagged when visited
     if (pending.length) {
       const fixed = pending.filter((a) => a.fixed.level === 'fixed');
       return { kind: 'fixed', pending, fixed, changed: pending.length - fixed.length, sig: 'f:' + pending.map((a) => `${a.id}.${a.fixed.level}`).sort().join(',') };
     }
-    const resolved = b.annotations.filter((a) => a.resolved);
-    const open = b.annotations.length - resolved.length;
-    if (resolved.length && (!open || this.fixHandled)) return { kind: 'complete', resolved: resolved.length, open, sig: 'c:' + resolved.map((a) => a.id).sort().join(',') };
     return null;
   }
 
   updateFixPrompt() {
     if (!this.fixp) return;
-    let st = this.fixState();
+    const st = this.fixState();
     const blocked = !!this.panel || this.confirmEl.hasAttribute('data-open');
-    // Once every flagged note is handled, the prompt offers Complete round (if anything got resolved).
-    if (st?.kind === 'fixed') this.fixSeen = true;
-    else if (this.fixSeen) {
-      this.fixSeen = false;
-      this.fixHandled = true;
-      st = this.fixState();
-      if (!st) this.fixHandled = false;
-    }
     const show = st && this.batch.fixDismissed !== st.sig && !blocked;
     if (!show) {
       if (this.fixp.contains(this.shadow.activeElement)) this.btn.list.focus({ preventScroll: true });
@@ -2143,26 +2186,18 @@ export class Hitmark {
     const focusedAction = this.fixp.contains(this.shadow.activeElement) ? this.shadow.activeElement.dataset.fx : null;
     const btn = (fx, label, { primary, aria, title } = {}) => {
       const b = h('button', { class: `btn${primary ? ' primary' : ''}`, type: 'button', 'data-fx': fx, 'aria-label': aria || null, title: title || null }, label);
-      b.addEventListener('click', () => this.onFixAction(fx));
+      b.addEventListener('click', e => this.onFixAction(fx, e.detail === 0 ? 'keyboard' : 'pointer'));
       return b;
     };
     const close = h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Dismiss', title: 'Dismiss until something else changes', 'data-fx': 'dismiss' }, icon('close'));
     close.addEventListener('click', () => this.onFixAction('dismiss'));
-    let title;
-    let sub;
     const actions = [];
-    if (st.kind === 'fixed') {
-      const n = st.pending.length;
-      const f = st.fixed.length;
-      title = f ? `${n} ${n === 1 ? 'note looks' : 'notes look'} fixed` : `${n} ${n === 1 ? 'note' : 'notes'} changed`;
-      sub = [f && `${f} fixed`, st.changed && `${st.changed} changed`].filter(Boolean).join(' · ') + (f ? '' : ', check it');
-      actions.push(btn('review', 'Review'));
-      if (f) actions.push(btn('resolve', 'Resolve all', { primary: true, aria: `Resolve all ${plural(f, 'fixed note')}${st.changed ? `; ${st.changed} changed stays for review` : ''}` }));
-    } else {
-      title = st.open ? `${st.resolved} resolved · ${st.open} open` : `All ${plural(st.resolved, 'note')} resolved`;
-      sub = `Round ${this.batch.round || 1}${st.open ? ' · open notes can carry over' : ''}`;
-      actions.push(this.completeButton());
-    }
+    const n = st.pending.length;
+    const f = st.fixed.length;
+    const title = f ? `${n} ${n === 1 ? 'note looks' : 'notes look'} fixed` : `${n} ${n === 1 ? 'note' : 'notes'} changed`;
+    const sub = [f && `${f} fixed`, st.changed && `${st.changed} changed`].filter(Boolean).join(' · ') + (f ? '' : ', check it');
+    actions.push(btn('review', 'Review'));
+    if (f) actions.push(btn('resolve', 'Resolve all', { primary: true, aria: `Resolve all ${plural(f, 'fixed note')}${st.changed ? `; ${st.changed} changed stays for review` : ''}` }));
     this.fixp.dataset.kind = st.kind;
     this.fixp.replaceChildren(
       h('span', { class: 'fx-ic', 'aria-hidden': 'true' }, icon('check')),
@@ -2195,7 +2230,7 @@ export class Hitmark {
     this.fixp.style.setProperty('--dy', below ? '-6px' : '6px');
   }
 
-  onFixAction(fx) {
+  onFixAction(fx, input) {
     const st = this.fixState();
     if (fx === 'dismiss') {
       this.endReview();
@@ -2207,24 +2242,20 @@ export class Hitmark {
     if (!st || st.kind !== 'fixed') return;
     if (fx === 'review') return this.startReview(st.pending);
     if (fx === 'resolve') {
-      const list = st.fixed.slice();
-      const entry = this.record(`Resolve ${plural(list.length, 'fixed note')}`, []);
-      for (const a of list) this.resolveAnn(a, { silent: true, entry });
-      this.showToast({ msg: `Resolved ${plural(list.length, 'fixed note')}`, undo: () => this.undoEntry(entry) });
+      return this.archiveNotes(st.fixed, { fixed: true, input });
     }
   }
 
   // Review: step through the flagged notes by number; each opens at its pin with Resolve / Not fixed.
   startReview(pending) {
-    const order = new Map(this.batch.annotations.map((a, i) => [a.id, i]));
-    this.review = { ids: pending.map((a) => a.id).sort((x, y) => order.get(x) - order.get(y)), current: null };
+    this.review = { ids: pending.slice().sort((a, b) => a.number - b.number).map(a => a.id), current: null };
     this.reviewNext();
   }
 
   reviewNext() {
     const rv = this.review;
     if (!rv) return;
-    const live = (a) => a && a.fixed && !a.resolved && !a._leaving && !a.detached && a.id !== rv.current;
+    const live = (a) => a && a.fixed && !a.detached && a.id !== rv.current;
     const anns = rv.ids.map((id) => this.batch.annotations.find((a) => a.id === id));
     const at = rv.ids.indexOf(rv.current);
     const next = anns.find((a, i) => i > at && live(a)) || anns.find(live);
@@ -2238,7 +2269,7 @@ export class Hitmark {
     if (offscreen && el) el.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
     else if (offscreen) scrollTo({ top: (next.point || next.area).y - innerHeight / 3, behavior: smooth ? 'smooth' : 'auto' });
     const openIt = () => {
-      if (this.review?.current !== next.id || next.resolved || next._leaving) return;
+      if (this.review?.current !== next.id || !this.batch.annotations.includes(next)) return;
       this.reviewing = true;
       this.openPop(next);
       this.reviewing = false;
@@ -2256,7 +2287,7 @@ export class Hitmark {
 
   renderReview(ann) {
     const rv = this.review;
-    const on = !!rv && rv.current === ann.id && !!ann.fixed && !ann.resolved;
+    const on = !!rv && rv.current === ann.id && !!ann.fixed;
     this.popReview.style.display = on ? '' : 'none';
     // One Resolve button: it moves into the review bar while reviewing, back to the footer after.
     this.popResolve.classList.toggle('primary', on);
@@ -2283,7 +2314,7 @@ export class Hitmark {
     this.persist();
     this.flush();
     this.schedule();
-    this.announce(`Note ${this.batch.annotations.indexOf(ann) + 1} kept open`);
+    this.announce(`Note ${ann.number} kept open`);
     if (reviewing) this.reviewNext();
   }
 
@@ -2771,10 +2802,9 @@ export class Hitmark {
         ann.reviewSelectors = [this.guest.selector(ed.el)];
       }
       if (this.ui.marksHidden) this.setMarksHidden(false);
-      this.batch.annotations.push(ann);
+      this.addNote(ann);
     }
-    const num = this.batch.annotations.indexOf(ann) + 1;
-    this.record(prior ? `Edit text ${num}` : `Add text edit ${num}`, [prior || { id: ann.id, index: num - 1, state: null }]);
+    this.record(prior ? `Edit text ${ann.number}` : `Add text edit ${ann.number}`, [prior || { id: ann.id, index: this.batch.annotations.indexOf(ann), state: null }]);
     if (!field) ann.edit.occurrences = this.occurrencesOf(ann, ed.node);
     ann._applied = true;
     ann._node = field ? ed.field : ed.node;
@@ -2783,8 +2813,7 @@ export class Hitmark {
     this.persist();
     this.flush();
     this.schedule();
-    const n = this.batch.annotations.indexOf(ann) + 1;
-    this.announce(`Text edit saved as note ${n}`);
+    this.announce(`Text edit saved as note ${ann.number}`);
   }
 
   // Where an edit lives in source: the element's markup before the edit and its parent.
@@ -2806,7 +2835,7 @@ export class Hitmark {
   // The unresolved text annotation already recorded for this text node / field, if any.
   textAnnFor(el, node, attr) {
     return this.batch.annotations.find((a) => {
-      if (a.kind !== 'text' || a.resolved || !this.isHere(a)) return false;
+      if (a.kind !== 'text' || !this.isHere(a)) return false;
       if (attr) return a.edit.attr === attr && this.elementsOf(a)[0] === el;
       if (a.edit.attr) return false;
       const loc = this.locateEdit(a);
@@ -2849,8 +2878,8 @@ export class Hitmark {
 
   // Returns true when a flag changed. A live edit whose node was replaced or reset (framework
   // re-render, HMR) is flagged, never re-applied over the framework and never dropped.
-  syncEdit(a, restore = false) {
-    if (a.kind !== 'text' || (a.resolved && !restore) || this.editing || this.guest?.isIdle()) return false;
+  syncEdit(a) {
+    if (a.kind !== 'text' || this.editing || this.guest?.isIdle()) return false;
     const e = a.edit;
     if (a._applied) {
       const n = a._node;
@@ -2890,7 +2919,7 @@ export class Hitmark {
 
   revertEdit(ann, { msg, before } = {}) {
     if (this.active?.ann === ann) this.closeActive(false, true);
-    const n = this.batch.annotations.indexOf(ann) + 1;
+    const n = ann.number;
     const entry = this.record(`Revert text edit ${n}`, [before || this.stateOf(ann)]);
     this.unapplyEdit(ann);
     this.batch.annotations = this.batch.annotations.filter((a) => a !== ann);
@@ -2943,7 +2972,7 @@ export class Hitmark {
   drawEdits() {
     const boxes = [];
     for (const a of this.batch.annotations) {
-      if (a.kind !== 'text' || a.resolved || a.detached || !a._applied || this.ui.collapsed || this.settling || !this.isHere(a)) continue;
+      if (a.kind !== 'text' || a.detached || !a._applied || this.ui.collapsed || this.settling || !this.isHere(a)) continue;
       for (const r of this.editRects(a)) {
         if (r.bottom < 0 || r.top > innerHeight) continue;
         boxes.push([r, this.active?.ann === a]);
@@ -2961,14 +2990,9 @@ export class Hitmark {
 
   // ================================================================ Popover
   syncPopStatus(ann) {
-    this.popRevert.style.display = ann.kind === 'text' && !ann.resolved ? '' : 'none';
-    this.popResolve.style.display = ann.draft || ann.resolved ? 'none' : '';
-    this.popRestore.style.display = ann.resolved ? '' : 'none';
-    this.popNum.toggleAttribute('data-resolved', !!ann.resolved);
-    const name = ann.resolved ? `Note ${this.popNum.textContent}, resolved` : 'Note';
-    if (ann.resolved) this.popNum.title = name;
-    else this.popNum.removeAttribute('title');
-    this.pop.setAttribute('aria-label', name);
+    this.popRevert.style.display = ann.kind === 'text' ? '' : 'none';
+    this.popResolve.style.display = ann.draft ? 'none' : '';
+    this.pop.setAttribute('aria-label', 'Note');
     this.renderReview(ann);
   }
 
@@ -2978,8 +3002,8 @@ export class Hitmark {
     this.togglePanel(null);
     // Saved notes: remember how they looked, so a change made in the popover is one undo step.
     this.active = { ann, before: ann.draft || !this.batch.annotations.includes(ann) ? null : this.stateOf(ann) };
-    const idx = this.batch.annotations.indexOf(ann);
-    this.popNum.textContent = String(idx >= 0 ? idx + 1 : this.batch.annotations.length + 1);
+    this.popNum.textContent = String(ann.number ?? this.creationDraft().nextNumber);
+    this.popDelete.setAttribute('aria-label', 'Delete note ' + this.popNum.textContent);
     const t = ann.targets[0];
     let titleText = KIND_LABEL[ann.kind];
     let sub = '';
@@ -3067,7 +3091,7 @@ export class Hitmark {
     if (!a) return;
     const ann = a.ann;
     if (save) ann.note = this.popNote.value;
-    if (this.review && !this.reviewing && this.review.current === ann.id && !ann._leaving) this.review = null;
+    if (this.review && !this.reviewing && this.review.current === ann.id) this.review = null;
     this.pop.removeAttribute('data-open');
     // Hand keys back to the page: a hidden-but-focused textarea would swallow Esc and shortcuts.
     if (this.pop.contains(this.shadow.activeElement)) this.shadow.activeElement.blur();
@@ -3075,7 +3099,7 @@ export class Hitmark {
     const empty = !ann.note.trim() && !ann.attachments.length && ann.kind !== 'text';
     const b = a.before;
     const edited = b && this.batch.annotations.includes(ann) && (b.state.note !== ann.note || JSON.stringify(attIds(b.state)) !== JSON.stringify(attIds(ann)));
-    if (edited) this.record(`${!ann.draft && empty && save ? 'Delete' : 'Edit'} note ${b.index + 1}`, [b]);
+    if (edited) this.record(`${!ann.draft && empty && save ? 'Delete' : 'Edit'} note ${ann.number}`, [b]);
     if (ann.draft && !empty && save) this.changed(ann);
     else if (!ann.draft && empty && save) this.batch.annotations = this.batch.annotations.filter((x) => x !== ann);
     this.persist();
@@ -3098,7 +3122,6 @@ export class Hitmark {
     if (focus && this.panel === 'overflow' && this.omenu.contains(focus)) this.btn.overflow.focus({ preventScroll: true });
     this.previewHistory();
     this.historySelection = null;
-    this.historyAdvanced = null;
     this.list.removeAttribute('data-open');
     this.menu.removeAttribute('data-open');
     this.omenu.removeAttribute('data-open');
@@ -3113,7 +3136,7 @@ export class Hitmark {
       this.renderList();
       this.list.setAttribute('data-open', '');
       this.placeNear(this.list);
-      (this.lBody.querySelector('.history-note, .history-advanced summary, .item, .btn') || this.tabBatch).focus({ preventScroll: true });
+      (this.lBody.querySelector('.history-note, .item, .btn') || this.tabBatch).focus({ preventScroll: true });
     } else if (next === 'menu') {
       this.renderMenu();
       this.more.setAttribute('aria-expanded', 'true');
@@ -3133,7 +3156,6 @@ export class Hitmark {
   setTab(tab) {
     this.previewHistory();
     this.historySelection = null;
-    this.historyAdvanced = null;
     this.tab = tab;
     this.tabBatch.setAttribute('aria-selected', String(tab === 'batch'));
     this.tabHist.setAttribute('aria-selected', String(tab === 'history'));
@@ -3141,9 +3163,9 @@ export class Hitmark {
     this.placeNear(this.list);
   }
 
-  renderList(keepAdvanced = false) {
+  renderList() {
     const b = this.batch;
-    const open = b.annotations.filter((a) => !a.resolved);
+    const open = b.annotations;
     const n = open.length;
     const nAtt = allAtts(b).length;
     const nNew = open.filter((a) => isNewSinceCopy(b, a)).length;
@@ -3152,7 +3174,7 @@ export class Hitmark {
     for (const el of [this.lClear, this.lComplete]) el.style.display = this.tab === 'batch' ? '' : 'none';
     this.lClear.disabled = !b.annotations.length;
     this.list.toggleAttribute('data-history', this.tab === 'history' && !!this.history.length);
-    if (this.tab === 'history') return this.renderHistory(keepAdvanced);
+    if (this.tab === 'history') return this.renderHistory();
     const nodes = [];
     if (!b.annotations.length) {
       nodes.push(
@@ -3160,7 +3182,7 @@ export class Hitmark {
           'div',
           { class: 'empty' },
           h('b', null, this.guest ? 'Point, describe, share' : 'Point, describe, copy'),
-          this.guest ? 'Notes stay here until you choose to share them.' : 'Notes collect here. Copying keeps them on the page until you resolve them or complete the round.',
+          this.guest ? 'Notes stay here until you choose to share them.' : 'Notes collect here. Copying keeps them on the page until you resolve them.',
           h(
             'div',
             { class: 'steps' },
@@ -3171,7 +3193,7 @@ export class Hitmark {
         ),
       );
     } else {
-      const row = (a, i) => {
+      const row = (a) => {
         const t = a.targets[0];
         const where =
           a.kind === 'point'
@@ -3183,16 +3205,13 @@ export class Hitmark {
                 : (t.component?.name ? t.component.name + ' · ' : '') + t.selector;
         const edited = a.kind === 'text' ? `“${norm(a.edit.segment.before)}” → “${norm(a.edit.segment.after)}”` : null;
         const tags = [];
-        if (a.resolved) tags.push(h('span', { class: 'tag' }, 'Resolved'));
-        else {
-          if (a.changed) tags.push(h('span', { class: 'tag', 'data-tone': 'changed' }, a.edit?.landed ? 'Likely fixed, check it' : 'Changed, check it'));
-          if (isNewSinceCopy(b, a)) tags.push(h('span', { class: 'tag' }, 'New since copy'));
-          else if (a.copiedAt) tags.push(h('span', { class: 'tag' }, 'Copied'));
-        }
+        if (a.changed) tags.push(h('span', { class: 'tag', 'data-tone': 'changed' }, a.edit?.landed ? 'Likely fixed, check it' : 'Changed, check it'));
+        if (isNewSinceCopy(b, a)) tags.push(h('span', { class: 'tag' }, 'New since copy'));
+        else if (a.copiedAt) tags.push(h('span', { class: 'tag' }, 'Copied'));
         const item = h(
           'button',
           { class: 'item', type: 'button', 'data-id': a.id, 'data-detached': a.detached ? '' : null },
-          h('span', { class: 'num' }, String(i + 1)),
+          h('span', { class: 'num' }, String(a.number)),
           h(
             'span',
             { class: 'meta' },
@@ -3203,21 +3222,17 @@ export class Hitmark {
             a.attachments.length ? h('span', { class: 'thumbs sm' }, a.attachments.slice(0, 6).map((att) => this.thumb(att, { small: true }))) : null,
           ),
         );
-        if (!a.resolved && !a.detached) item.addEventListener('click', () => this.goToNote(a));
+        if (!a.detached) item.addEventListener('click', () => this.goToNote(a));
         else item.addEventListener('click', () => this.openPopDetached(a));
-        const act = a.resolved
-          ? h('button', { class: 'ib sm', type: 'button', 'aria-label': `Undo resolve of note ${i + 1}`, title: 'Undo resolve', 'data-unresolve': a.id }, icon('undo'))
-          : h('button', { class: 'ib sm', type: 'button', 'aria-label': `Resolve note ${i + 1}`, title: 'Resolve', 'data-resolve': a.id }, icon('check'));
+        const act = h('button', { class: 'ib sm', type: 'button', 'aria-label': `Resolve note ${a.number}`, title: 'Resolve', 'data-resolve': a.id }, icon('check'));
         act.addEventListener('click', (e) => {
           e.stopPropagation();
-          a.resolved ? this.unresolveAnn(a) : this.resolveAnn(a);
+          this.resolveAnn(a);
         });
-        return h('div', { class: 'irow', 'data-resolved': a.resolved ? '' : null }, item, act);
+        return h('div', { class: 'irow' }, item, act);
       };
-      const idx = new Map(b.annotations.map((a, i) => [a, i]));
-      const active = b.annotations.filter((a) => !a.resolved && !a.detached);
-      const detached = b.annotations.filter((a) => !a.resolved && a.detached);
-      const resolved = b.annotations.filter((a) => a.resolved);
+      const active = b.annotations.filter((a) => !a.detached);
+      const detached = b.annotations.filter((a) => a.detached);
       // Notes on other routes: a section per route (current route first, highlighted), else a flat list.
       const routeOf = (a) => a.route || this.route;
       const groups = new Map([[this.route, []]]);
@@ -3228,17 +3243,16 @@ export class Hitmark {
           const here = route === this.route;
           nodes.push(
             h('div', { class: 'sec route', 'data-route': route, 'data-current': here ? '' : null, title: here ? 'This page' : `On ${route}: click a note to go there` }, h('span', { class: 'rt' }, route), h('span', { class: 'rc' }, String(list.length)), here ? h('span', { class: 'rh' }, 'here') : null),
-            ...list.map((a) => row(a, idx.get(a))),
+            ...list.map(row),
           );
         }
-      } else nodes.push(...active.map((a) => row(a, idx.get(a))));
-      if (detached.length) nodes.push(h('div', { class: 'sec', 'data-sec': 'detached' }, `Detached · target not found (${detached.length})`), ...detached.map((a) => row(a, idx.get(a))));
-      if (resolved.length) nodes.push(h('div', { class: 'sec', 'data-sec': 'resolved' }, `Resolved (${resolved.length})`), ...resolved.map((a) => row(a, idx.get(a))));
+      } else nodes.push(...active.map(row));
+      if (detached.length) nodes.push(h('div', { class: 'sec', 'data-sec': 'detached' }, `Detached · target not found (${detached.length})`), ...detached.map(row));
     }
     this.lBody.replaceChildren(...nodes);
   }
 
-  // Detached / resolved notes have no pin: open the popover centred so the note stays editable.
+  // Detached notes have no pin: open the popover centred so the note stays editable.
   openPopDetached(ann) {
     this.togglePanel(null);
     this.openPop(ann);
@@ -3325,13 +3339,12 @@ export class Hitmark {
     const show = found ? action('Show on page', () => this.previewHistory(a, status, true))
       : !here && sameOriginPath(a.route, location.origin) ? action('Go to ' + a.route, () => this.goToNote({ route: a.route })) : null;
     const notes = this.batch.annotations;
-    const liveIndex = notes.findIndex(n => n.id === restoreId(v));
-    const existing = notes[liveIndex];
+    const existing = notes.find(n => n.id === restoreId(v));
     const restore = existing
-      ? [h('small', null, 'Already in this round as #' + (liveIndex + 1)), action('Focus note', () =>
-          existing.resolved || existing.detached ? this.openPopDetached(existing) : this.goToNote(existing))]
+      ? [h('small', null, 'Already open as #' + existing.number), action('Focus note', () =>
+          existing.detached ? this.openPopDetached(existing) : this.goToNote(existing))]
       : [action('Restore', () => this.restoreHistory(v), { class: 'btn primary', disabled: !canRestore(a) }),
-          canRestore(a) ? h('small', null, 'Restores as #' + (notes.length + 1)) : null];
+          canRestore(a) ? h('small', null, 'Restores as #' + this.restoreNumber(v)) : null];
     const versions = group.versions.map((version, i) => action(snapshotLabel(version), () => {
       selection.version = i;
       this.renderHistory();
@@ -3349,9 +3362,18 @@ export class Hitmark {
     back.focus({ preventScroll: true });
   }
 
-  restoreHistory(v) {
-    const notes = this.batch.annotations;
-    if (notes.some(a => a.id === restoreId(v))) return this.renderHistory();
+  restoreNumber(v) {
+    const b = this.creationDraft();
+    const original = this.history.find(h => h.id === roundId(b))?.annotations.find(a => a.id === restoreId(v));
+    return original?.number ?? b.nextNumber;
+  }
+
+  async restoreHistory(v) {
+    if (this.archiving) return;
+    const existing = this.batch.annotations.find(a => a.id === restoreId(v));
+    if (existing) return this.showToast({ msg: 'Already open as #' + existing.number,
+      action: { label: 'Focus note', fn: () => existing.detached ? this.openPopDetached(existing) : this.goToNote(existing) } });
+    const b = this.creationDraft();
     const a = restoredNote(v, Date.now());
     if (needsElementDescription(a)) {
       const sel = a.targets[0].selector;
@@ -3362,80 +3384,32 @@ export class Hitmark {
         a.fp = { sel, missing: true };
       }
     } else a.fp = this.fingerprint(a);
-    const entry = this.record('Restore note ' + (notes.length + 1), [{ id: a.id, index: notes.length, state: null }]);
-    notes.push(a);
+    a.number = this.restoreNumber(v);
+    const annotations = [...b.annotations, a].sort((a, b) => a.number - b.number);
+    const next = { ...b, annotations, nextNumber: Math.max(b.nextNumber, a.number + 1) };
+    const change = { id: roundId(b), sourceId: v.batchId };
+    if (!await this.commit(next, change, 'Could not restore note')) return;
+    this.batch = next;
+    const entry = this.record('Restore note ' + a.number, [{ id: a.id, index: annotations.indexOf(a), state: null }]);
+    entry.change = change;
     if (a.kind === 'text' && this.isHere(a)) this.syncEdit(a);
-    this.persist();
-    this.flush();
-    this.schedule();
-    this.showToast({ msg: 'Restored as #' + notes.length, detail: 'Was ' + snapshotLabel(v), undo: () => this.undoEntry(entry) });
+    this.persist(false);
+    this.layout();
+    this.showToast({ msg: 'Restored as #' + a.number, detail: 'Was ' + snapshotLabel(v), undo: () => this.undoEntry(entry) });
   }
 
-  renderHistory(keepAdvanced = false) {
-    const expanded = keepAdvanced && this.historyAdvanced?.open;
-    this.historyAdvanced = null;
+  renderHistory() {
     this.previewHistory();
     if (!this.history.length) {
-      this.lBody.replaceChildren(h('div', { class: 'empty' }, h('b', null, 'No notes in History yet'), 'Complete round or Copy for chat & resolve archives your notes here.'));
+      this.lBody.replaceChildren(h('div', { class: 'empty' }, h('b', null, 'No notes in History yet'), 'Resolved notes appear here.'));
       return;
     }
-    const target = this.targets.get(this.ui.target);
     const groups = historyNotes(this.history);
     const selected = this.historySelection;
     const index = selected ? groups.findIndex(g => g.key === selected.key) : -1;
     if (index >= 0 && groups[index].versions[selected.version]) return this.renderHistoryDetail(groups[index], index);
     this.historySelection = null;
-    const advanced = h('details', { class: 'history-advanced' },
-      h('summary', { class: 'sec' }, 'Advanced: round tools'),
-      ...this.history.map((hb) => {
-        const copies = hb.copies || [];
-        const last = copies[copies.length - 1];
-        const again = h('button', { class: 'btn', type: 'button', title: this.guest ? 'Preview this round' : `Run “${target.label}” on this batch` }, icon('resend'), this.guest ? 'Share feedback' : 'Copy');
-        again.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.primaryAction(hb);
-        });
-        const del = h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Delete from history' }, icon('trash'));
-        del.addEventListener('click', async (e) => {
-          e.stopPropagation();
-          del.disabled = true;
-          try {
-            await this.store.deleteBatch(hb.id);
-          } catch (error) {
-            del.disabled = false;
-            if (!this.destroyed) this.showToast({ msg: 'Could not delete the round from History', detail: error?.message || 'Try again.', error: true });
-            return;
-          }
-          this.history = this.history.filter(({ id }) => id !== hb.id);
-          // Carried-over notes share blobs with the round they came from.
-          this.releaseBlobs(blobIds(hb));
-          if (!this.destroyed) this.renderList(this.historyAdvanced === advanced);
-        });
-        return h(
-          'div',
-          { class: 'item', tabindex: '0', 'data-id': hb.id },
-          h(
-            'span',
-            { class: 'meta' },
-            h('span', { class: 'n' }, `${hb.round ? `Round ${hb.round} · ` : ''}${plural(hb.annotations.length, 'note')} · ${plural(allAtts(hb).length, 'file')}`),
-            h('span', { class: 's' }, hb.page?.route || ''),
-            h(
-              'span',
-              { class: 'status' },
-              h('i'),
-              hb.completedAt
-                ? `Completed · ${fmtTime(hb.completedAt)}${copies.length ? ` · copied ${copies.length}×` : ' · never copied'}${hb.carried ? ` · ${hb.carried} carried` : ''}`
-                : `Copied ${last ? `· ${last.label}` : ''} · ${fmtTime(hb.copiedAt)}${copies.length > 1 ? ` · ${copies.length}×` : ''}`,
-            ),
-          ),
-          again,
-          del,
-        );
-      }),
-    );
-    if (expanded) advanced.open = true;
-    this.historyAdvanced = advanced;
-    this.lBody.replaceChildren(...groups.map((group, i) => this.historyRow(group, i)), advanced);
+    this.lBody.replaceChildren(...groups.map((group, i) => this.historyRow(group, i)));
   }
 
   focusAnn(ann) {
@@ -3446,7 +3420,9 @@ export class Hitmark {
     const smooth = !prefersReducedMotion();
     if (el) el.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
     else if (pageY != null && (!g || g.y < 0 || g.y > innerHeight)) scrollTo({ top: pageY - innerHeight / 3, behavior: smooth ? 'smooth' : 'auto' });
-    this.after(() => this.openPop(ann), smooth ? 300 : 0);
+    this.after(() => {
+      if (this.batch.annotations.includes(ann) && this.isHere(ann)) this.openPop(ann);
+    }, smooth ? 300 : 0);
   }
 
   async checkCompanion() {
@@ -3700,52 +3676,46 @@ export class Hitmark {
       this.showToast({ msg: `${target.label} is unavailable here`, detail: 'It needs the local companion. Use Copy for chat or Export .zip.', error: true });
       return;
     }
-    const isDraft = batch === this.batch;
-    if (opts.resolve && !isDraft) return;
+    if (batch !== this.batch) return;
     const round = batch.round;
-    if (isDraft && this.active) this.closeActive(true, true);
-    let payload = batch;
-    let chosen = null;
-    if (isDraft) {
-      batch.page = pageMeta();
-      // A round copies its unresolved notes. After a copy, offer "only new" vs "all" when both exist.
-      const open = batch.annotations.filter(isOpen);
-      const fresh = open.filter((a) => isNewSinceCopy(batch, a));
-      let scope = opts.scope || 'all';
-      if (target.finishes && !opts.scope && fresh.length && fresh.length < open.length) {
-        this.confirm({
-          title: `Copy Round ${batch.round || 1} again`,
-          body: `${plural(fresh.length, 'note')} added since the last copy.`,
-          options: [
-            { label: `Copy only new (${fresh.length})`, primary: true, fn: () => this.runTarget(target, batch, { ...opts, scope: 'new' }) },
-            { label: `Copy all (${open.length})`, fn: () => this.runTarget(target, batch, { ...opts, scope: 'all' }) },
-            { label: 'Cancel', ghost: true },
-          ],
-        });
-        return;
-      }
-      chosen = scope === 'new' ? fresh : open;
-      // A note with no words and nothing attached leaves the LLM guessing: say so before copying.
-      // Text edits carry a diff; any attachment (file, image, video) carries the intent.
-      const blank = target.finishes && !opts.allowBlank
-        ? chosen.filter((a) => a.kind !== 'text' && !(a.note || '').trim() && !(a.attachments || []).length)
-        : [];
-      if (blank.length) {
-        const n = blank.length;
-        this.showToast({
-          msg: `${plural(n, 'note')} ${n === 1 ? 'has' : 'have'} no description`,
-          detail: n === 1 ? `Note ${batch.annotations.indexOf(blank[0]) + 1}` : `Notes ${blank.map((a) => batch.annotations.indexOf(a) + 1).join(', ')}`,
-          actions: [
-            { label: 'Add', fn: () => this.focusAnn(blank[0]) },
-            { label: 'Copy anyway', fn: () => this.runTarget(target, batch, { ...opts, scope, allowBlank: true }) },
-          ],
-        });
-        return;
-      }
-      this.backfill(chosen);
-      const number = new Map(batch.annotations.map((a, i) => [a, i + 1]));
-      payload = { ...batch, scope, annotations: chosen.map((a) => ({ ...a, route: a.route || this.route, number: number.get(a) })) };
+    if (this.active) this.closeActive(true, true);
+    batch.page = pageMeta();
+    // A round copies its unresolved notes. After a copy, offer "only new" vs "all" when both exist.
+    const open = batch.annotations.slice();
+    const fresh = open.filter((a) => isNewSinceCopy(batch, a));
+    const scope = opts.scope || 'all';
+    if (target.finishes && !opts.scope && fresh.length && fresh.length < open.length) {
+      this.confirm({
+        title: `Copy Round ${batch.round || 1} again`,
+        body: `${plural(fresh.length, 'note')} added since the last copy.`,
+        options: [
+          { label: `Copy only new (${fresh.length})`, primary: true, fn: () => this.runTarget(target, batch, { ...opts, scope: 'new' }) },
+          { label: `Copy all (${open.length})`, fn: () => this.runTarget(target, batch, { ...opts, scope: 'all' }) },
+          { label: 'Cancel', ghost: true },
+        ],
+      });
+      return;
     }
+    const chosen = scope === 'new' ? fresh : open;
+    // A note with no words and nothing attached leaves the LLM guessing: say so before copying.
+    // Text edits carry a diff; any attachment (file, image, video) carries the intent.
+    const blank = target.finishes && !opts.allowBlank
+      ? chosen.filter((a) => a.kind !== 'text' && !(a.note || '').trim() && !(a.attachments || []).length)
+      : [];
+    if (blank.length) {
+      const n = blank.length;
+      this.showToast({
+        msg: `${plural(n, 'note')} ${n === 1 ? 'has' : 'have'} no description`,
+        detail: n === 1 ? `Note ${blank[0].number}` : `Notes ${blank.map((a) => a.number).join(', ')}`,
+        actions: [
+          { label: 'Add', fn: () => this.focusAnn(blank[0]) },
+          { label: 'Copy anyway', fn: () => this.runTarget(target, batch, { ...opts, scope, allowBlank: true }) },
+        ],
+      });
+      return;
+    }
+    this.backfill(chosen);
+    const payload = { ...batch, scope, annotations: chosen.map((a) => ({ ...a, route: a.route || this.route })) };
     if (opts.resolve && !payload.annotations.length) return this.showToast({ msg: 'This round has nothing to copy.' });
     if (target.finishes && !payload.annotations.length && !opts.force) {
       this.showToast({ msg: 'This round has nothing to copy.', action: { label: 'Copy anyway', fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
@@ -3755,10 +3725,9 @@ export class Hitmark {
     if (signatures) payload.annotations = payload.annotations.map(cloneAnn);
     this.busy = true;
     this.send.setAttribute('data-busy', '');
-    let res, stored;
+    let res;
     try {
       res = await target.run(this.makeContext(payload));
-      if (signatures) stored = await this.store.getBatch(batch.id).catch(() => null);
     } catch (e) {
       if (!this.destroyed) this.showToast({ msg: `${target.label} failed`, detail: e.message || String(e), error: true });
       return;
@@ -3770,35 +3739,37 @@ export class Hitmark {
     const entry = { target: target.id, label: target.label, at: Date.now(), detail: res?.detail || '', scope: payload.scope, n: payload.annotations.length };
     let msg = res?.message || 'Done';
     if (target.finishes) {
-      // Copying never clears the screen: mark the round and the notes that went out.
+      msg = `Copied · Round ${round}`;
+      if (this.batch.round !== round || this.archiving) {
+        this.showToast({ msg, ok: true });
+        return res;
+      }
+      // A partial resolve can replace the draft while the clipboard write is pending.
+      batch = this.batch;
       batch.copies = [...(batch.copies || []), entry];
       batch.copiedAt = entry.at;
-      if (isDraft) {
-        for (const a of chosen) {
-          a.copiedAt = entry.at;
-          a.fp = this.fingerprint(a);
-          delete a.changed;
-          delete a.fixed;
-        }
-        delete batch.fixDismissed;
-        msg = `Copied · Round ${batch.round || 1}`;
-        if (signatures) {
-          if (batch !== this.batch || round !== batch.round || this.archiving || stored === null || (stored && stored.round !== round)) {
-            this.showToast({ msg, ok: true });
-            return res;
-          }
-          this.lastResult = { target: target.id, ...res };
-          await this.finishRound(true, opts.input, signatures);
-          return res;
-        }
-        this.persist();
-        await this.flush();
-        this.schedule();
-      } else {
-        await this.store.putBatch(batch);
-        msg = `Copied · Round ${batch.round || '?'} (History)`;
+      const sent = signatures ? batch.annotations.filter(a => signatures.get(a.id) === copySignature(a)) : chosen;
+      for (const a of sent) {
+        a.copiedAt = entry.at;
+        a.fp = this.fingerprint(a);
+        delete a.changed;
+        delete a.fixed;
       }
-      if (this.panel === 'list') this.renderList(!isDraft);
+      delete batch.fixDismissed;
+      this.persist();
+      if (signatures) {
+        this.lastResult = { target: target.id, ...res };
+        const count = await this.resolveCopied(signatures);
+        if (!sent.length) {
+          await this.flush();
+          const kept = batch.annotations.length;
+          this.showToast({ msg, detail: `${plural(kept, 'note')} changed while copying and ${kept === 1 ? 'was' : 'were'} kept open` });
+        } else if (count && opts.input === 'keyboard') this.toast.querySelector('.btn').focus({ preventScroll: true });
+        return res;
+      }
+      await this.flush();
+      this.schedule();
+      if (this.panel === 'list') this.renderList();
     }
     if (this.destroyed) return;
     this.goIcon.setAttribute('data-done', '');
@@ -3867,7 +3838,7 @@ export class Hitmark {
     // to another area somewhere else on the page.
     const want = new Map();
     for (const a of this.batch.annotations.concat(this.active?.ann.draft ? [this.active.ann] : [])) {
-      if ((a.resolved && !a._leaving) || a.detached || a.kind !== 'area' || this.settling || !this.isHere(a)) continue;
+      if (a.detached || a.kind !== 'area' || this.settling || !this.isHere(a)) continue;
       const g = this.geom(a);
       if (g && this.moving?.ann === a) Object.assign(g, { x: this.moving.x, y: this.moving.y });
       if (g) want.set(a.id, [a, g]);
@@ -3881,7 +3852,6 @@ export class Hitmark {
         this.marks.append(m);
       }
       place(m, g, this.active?.ann === a);
-      m.toggleAttribute('data-leaving', !!a._leaving);
       m.toggleAttribute('data-hover', !a.draft && (this.hoverArea === id || this.hoverPin?.id === id || this.focusPin === id));
     }
 
@@ -3941,7 +3911,7 @@ export class Hitmark {
     // Keep numbers stable even when a detached note has no pin.
     const counts = [0, 0];
     const nearest = [null, null];
-    const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => !a.detached && !this.settling && this.isHere(a)));
+    const want = new Map(anns.filter(a => !a.detached && !this.settling && this.isHere(a)).map(a => [a.id, a]));
     for (const pin of [...this.pins.children]) {
       if (want.has(pin.dataset.id)) continue;
       if (this.tipHandle === pin) this.hideTip();
@@ -3949,7 +3919,7 @@ export class Hitmark {
       pin.remove();
     }
     const todo = [];
-    for (const [id, [ann, i]] of want) {
+    for (const [id, ann] of want) {
       let pin = this.pins.querySelector(`.pin[data-id="${id}"]`);
       if (!pin) {
         pin = h('button', { class: 'pin', type: 'button', 'data-id': id, 'data-kind': ann.kind }, h('span'), h('i', { class: 'pin-badge', 'aria-hidden': 'true' }), h('i', { class: 'cd', 'aria-hidden': 'true' }));
@@ -4009,23 +3979,19 @@ export class Hitmark {
         pin.addEventListener('blur', () => ((this.focusPin = null), this.schedule()));
         pin.addEventListener('pointerleave', () => ((this.hoverPin = null), this.schedule()));
       }
-      const resolved = !!ann.resolved;
-      const copied = !resolved && !!ann.copiedAt && !isNewSinceCopy(this.batch, ann);
-      // Carry preserves the note's creation time and clears copiedAt until the next handoff.
-      const needsWork = !resolved && !copied && this.batch.round > 1 && ann.created < this.batch.created;
-      const state = resolved ? 'Resolved' : copied ? 'Copied' : needsWork ? 'Needs work' : '';
-      pin.firstChild.textContent = String(i + 1);
+      const copied = !!ann.copiedAt && !isNewSinceCopy(this.batch, ann);
+      const state = copied ? 'Copied' : '';
+      const number = ann.number ?? this.creationDraft().nextNumber;
+      pin.firstChild.textContent = String(number);
       pin.toggleAttribute('data-movable', !!this.movable(ann));
-      pin.toggleAttribute('data-resolved', resolved);
-      pin.toggleAttribute('data-needs-work', needsWork);
       pin.toggleAttribute('data-copied', copied);
       pin.toggleAttribute('data-changed', !!ann.changed);
-      pin.toggleAttribute('data-new', !resolved && isNewSinceCopy(this.batch, ann));
+      pin.toggleAttribute('data-new', isNewSinceCopy(this.batch, ann));
       pin.title = ann.changed ? 'Changed, check it' : state;
-      pin.setAttribute('aria-label', `Note ${i + 1}${state ? ' (' + state.toLowerCase() + ')' : ''}${ann.changed ? ' (changed, check it)' : ''}${ann.note ? ': ' + ann.note.slice(0, 60) : ''}.${resolved ? ' Press Enter to open and restore.' : ' Press R to resolve.'}`);
+      pin.setAttribute('aria-label', `Note ${number}${state ? ' (' + state.toLowerCase() + ')' : ''}${ann.changed ? ' (changed, check it)' : ''}${ann.note ? ': ' + ann.note.slice(0, 60) : ''}. Press R to resolve.`);
       pin.toggleAttribute('data-active', this.active?.ann === ann);
       const g = this.geom(ann);
-      if (g && !ann.draft && !resolved && (g.y + g.h < 0 || g.y >= innerHeight)) {
+      if (g && !ann.draft && (g.y + g.h < 0 || g.y >= innerHeight)) {
         const dir = g.y < 0 ? 0 : 1;
         const distance = dir ? g.y - innerHeight : -g.y - g.h;
         counts[dir]++;
@@ -4213,19 +4179,6 @@ export class Hitmark {
     });
     this.frames.add(id);
     return id;
-  }
-
-  wait(ms) {
-    const { signal } = this.lifetime;
-    if (signal.aborted) return Promise.resolve(false);
-    return new Promise((resolve) => {
-      const abort = () => resolve(false);
-      this.after(() => {
-        signal.removeEventListener('abort', abort);
-        resolve(true);
-      }, ms);
-      signal.addEventListener('abort', abort, { once: true });
-    });
   }
 
   destroy() {

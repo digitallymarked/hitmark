@@ -1,8 +1,8 @@
 // "Clear fixed items": after the fix lands (reload / HMR / DOM change), one calm prompt near the
-// toolbar offers Review / Resolve all, then Complete round. The demo source is changed the way an
+// toolbar offers Review / Resolve all, then automatic rollover. The demo source is changed the way an
 // LLM would change it, by serving an edited copy of demo/index.html on reload.
 import { test, expect } from '@playwright/test';
-import { holdComplete, ui, ready, writeNote, save, toastText } from './helpers.mjs';
+import { ui, ready, writeNote, save, toastText } from './helpers.mjs';
 
 const ORIGIN = 'http://127.0.0.1:4997';
 const log = (...a) => console.log('   ', ...a);
@@ -65,7 +65,7 @@ async function fixSource(page, { h1 = true, seats = true, amounts = true } = {})
 
 const prompt = (page) => ui(page, '.fixp');
 
-test('fixed items: one calm prompt "2 fixed · 1 changed", Review steps through, Resolve all with Undo, then Complete round', async ({ browser }) => {
+test('fixed items: one calm prompt "2 fixed · 1 changed", Review steps through, Resolve all with Undo, then automatic rollover', async ({ browser }) => {
   const { context, page, errors } = await open(browser);
   await round(page);
   await expect(prompt(page)).not.toHaveAttribute('data-open', '');
@@ -114,7 +114,7 @@ test('fixed items: one calm prompt "2 fixed · 1 changed", Review steps through,
   await test.step('Resolve all resolves only the high-confidence ones, with Undo; review moves on to the changed area', async () => {
     await prompt(page).locator('.btn').filter({ hasText: 'Resolve all' }).click();
     await toastText(page, 'Resolved 2 fixed notes');
-    await expect.poll(async () => (await anns(page)).map((a) => a.resolved)).toEqual([true, true, false, false]);
+    await expect.poll(async () => (await anns(page)).map((a) => a.resolved)).toEqual([false, false]);
     await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
     await expect(ui(page, '.pop .num')).toHaveText('4');
     await expect(ui(page, '.pop .rev')).toContainText('Changed, check it · 3 of 3');
@@ -123,31 +123,26 @@ test('fixed items: one calm prompt "2 fixed · 1 changed", Review steps through,
     await expect.poll(async () => (await anns(page)).map((a) => a.resolved)).toEqual([false, false, false, false]);
     await expect(prompt(page)).toContainText('2 fixed · 1 changed');
     await prompt(page).locator('.btn').filter({ hasText: 'Resolve all' }).click();
-    await expect.poll(async () => (await anns(page)).map((a) => a.resolved)).toEqual([true, true, false, false]);
+    await expect.poll(async () => (await anns(page)).map((a) => a.resolved)).toEqual([false, false]);
   });
 
-  await test.step('resolving the last flagged note turns the prompt into Complete round; badge counts only unresolved', async () => {
+  await test.step('resolving the last flagged note dismisses the prompt; badge counts only unresolved', async () => {
     await expect(ui(page, '.pop .num')).toHaveText('4');
     await ui(page, '.pop .rev .btn').filter({ hasText: 'Resolve' }).click();
-    await expect.poll(async () => (await anns(page)).map((a) => a.resolved)).toEqual([true, true, false, true]);
+    await expect.poll(async () => (await anns(page)).map((a) => a.resolved)).toEqual([false]);
     await expect(ui(page, '.pop')).not.toHaveAttribute('data-open', '');
-    await expect(prompt(page)).toContainText('3 resolved · 1 open');
-    await expect(prompt(page).locator('.btn').filter({ hasText: 'Complete round' })).toBeVisible();
+    await expect(prompt(page)).toBeHidden();
     await page.keyboard.press('Alt+KeyD');
     await expect(ui(page, '.tbar-ind .badge')).toHaveText('1');
     await page.keyboard.press('Alt+KeyD');
   });
 
-  await test.step('Complete round runs the existing flow: carry the unresolved note into Round 2', async () => {
-    await holdComplete(page, prompt(page).locator('[data-fx="complete"]'));
-    await expect(prompt(page)).not.toHaveAttribute('data-open', '');
-    await toastText(page, 'Round 1 archived · Round 2 started');
-    expect(await page.evaluate(() => window.__hitmark.round().round)).toBe(2);
+  await test.step('unflagged edit stays live until the last resolve', async () => {
+    expect(await page.evaluate(() => window.__hitmark.round().round)).toBe(1);
     expect(await anns(page)).toEqual([{ n: '', kind: 'text', resolved: false, fixed: null }]);
-    // Archiving never undoes the real fix: the source now says "My Billing" / "Seats taken"; the
-    // carried, unfixed edit stays live on the page.
     expect(await page.evaluate(() => [document.querySelector('main > h1').textContent, document.querySelector('.stat:nth-child(3) span').textContent, document.querySelector('.stat:nth-child(2) b').textContent])).toEqual(['My Billing', 'Seats taken', '182 gB']);
-    await page.waitForTimeout(300);
+    await page.evaluate(() => window.__hitmark.resolve(3));
+    expect(await page.evaluate(() => window.__hitmark.round().round)).toBe(2);
     await expect(prompt(page)).not.toHaveAttribute('data-open', '');
   });
   expect(errors).toEqual([]);

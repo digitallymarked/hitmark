@@ -138,8 +138,6 @@ export const css = /* css */ `
      (white on #d93036 = 4.74:1; #e5484d would be 3.91:1 and fail AA). */
   --hm-annotation-fill: #d93036;
   --hm-annotation-fg: #ffffff;
-  --hm-annotation-work: #bf4307;
-  --hm-annotation-resolved: #138047;
 ${CHROME_LIGHT}
 ${PAGE_LIGHT}
 }
@@ -386,22 +384,22 @@ kbd {
 .chip[data-on] { display: flex; }
 .chip .sel { overflow: hidden; text-overflow: ellipsis; }
 .chip .dim { color: var(--chip-fg2); flex: none; font-variant-numeric: tabular-nums; }
-.drawing, .outline { position: fixed; left: 0; top: 0; pointer-events: none; }
+.drawing, .exit-area, .outline { position: fixed; left: 0; top: 0; pointer-events: none; }
 .drawing { display: none; border-radius: 4px; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-soft); }
 .drawing[data-on] { display: block; }
-.outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--hm-annotation); background: var(--hm-annotation-soft); }
-.outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-faint); }
+.exit-area, .outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--hm-annotation); background: var(--hm-annotation-soft); }
+.exit-area, .outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-faint); }
 .outline[data-mark][data-active] { border-style: solid; background: var(--hm-annotation-soft); }
 /* Saved areas are hit targets outside modes (in modes the catcher hit-tests them). Hover / a focused
    pin: solid border plus a 1px ring, no geometry change. Never while collapsed or leaving. */
-.root:not([data-mode]):not([data-collapsed]) .outline[data-mark]:not([data-leaving]) { pointer-events: auto; cursor: pointer; }
+.root:not([data-mode]):not([data-collapsed]) .outline[data-mark] { pointer-events: auto; cursor: pointer; }
 .outline[data-mark][data-hover],
-.root:not([data-mode]):not([data-collapsed]) .outline[data-mark]:not([data-leaving]):hover { border-style: solid; box-shadow: 0 0 0 1px var(--hm-annotation); }
+.root:not([data-mode]):not([data-collapsed]) .outline[data-mark]:hover { border-style: solid; box-shadow: 0 0 0 1px var(--hm-annotation); }
 .catcher[data-area] { cursor: pointer; }
 
 /* ---------- Pins ---------- */
 .pins { isolation: isolate; }
-.pin {
+.pin, .exit-pin {
   z-index: 2;
   position: fixed; left: 0; top: 0; min-width: 18px; height: 18px; padding: 0 2px;
   display: grid; place-items: center; pointer-events: auto;
@@ -420,21 +418,21 @@ kbd {
    (u/d, r/l) and the sharp corner faces the anchor. Point pins add a 6px tip dot exactly on the
    recorded point at --tx/--ty; a leader joins body and dot only when the body was pushed further out.
    Scale (enter/exit/hover) is about the body's centre; a point pin's about its tip, so the dot never moves. */
-.pin[data-kind="point"] { transform-origin: var(--tx, 50%) var(--ty, 50%); }
-.pin[data-q="ur"] { border-radius: 999px 999px 999px 3px; }
-.pin[data-q="ul"] { border-radius: 999px 999px 3px 999px; }
-.pin[data-q="dr"] { border-radius: 3px 999px 999px 999px; }
-.pin[data-q="dl"] { border-radius: 999px 3px 999px 999px; }
-.pin[data-kind="point"]::after {
+:is(.pin, .exit-pin)[data-kind="point"] { transform-origin: var(--tx, 50%) var(--ty, 50%); }
+:is(.pin, .exit-pin)[data-q="ur"] { border-radius: 999px 999px 999px 3px; }
+:is(.pin, .exit-pin)[data-q="ul"] { border-radius: 999px 999px 3px 999px; }
+:is(.pin, .exit-pin)[data-q="dr"] { border-radius: 3px 999px 999px 999px; }
+:is(.pin, .exit-pin)[data-q="dl"] { border-radius: 999px 3px 999px 999px; }
+:is(.pin, .exit-pin)[data-kind="point"]::after {
   content: ""; position: absolute; left: calc(var(--tx, -8px) - 3px); top: calc(var(--ty, 26px) - 3px); width: 6px; height: 6px; border-radius: 999px;
   background: var(--ink); box-shadow: 0 0 0 1.5px #fff, 0 0 0 2px #222; pointer-events: none;
 }
-.pin[data-lead]::before {
+:is(.pin, .exit-pin)[data-lead]::before {
   content: ""; position: absolute; left: var(--lx); top: calc(var(--ly) - 0.5px); width: var(--ll); height: 1px;
   background: var(--ink); box-shadow: 0 0 0 0.5px #fff; transform-origin: 0 50%; rotate: var(--la); pointer-events: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  .pin:hover:not([data-resolved], [data-dragging], [data-settling], [data-active]) { scale: 1.06; }
+  .pin:hover:not([data-dragging], [data-settling], [data-active]) { scale: 1.06; }
 }
 .pin > span { animation: pin-in 250ms var(--spring); display: block; }
 .pin:is([data-active], [data-highlight], :focus-visible), .edge:focus-visible { outline: 3px solid var(--page-ring); outline-offset: 6px; }
@@ -446,7 +444,7 @@ kbd {
 }
 .grip[data-q$="r"] { --ax: calc(var(--grip) - var(--grip-in)); }
 .grip[data-q^="d"] { --ay: calc(var(--grip) - var(--grip-in)); }
-.root:not([data-leaving], [data-peek], [data-marks-hidden], [data-collapsed]) .pin[data-movable]:not([data-hidden]) + .grip {
+.root:not([data-peek], [data-marks-hidden], [data-collapsed]) .pin[data-movable]:not([data-hidden]) + .grip {
   display: block; pointer-events: auto; touch-action: none; cursor: grab;
 }
 .grip::after {
@@ -471,31 +469,23 @@ kbd {
 .drag-line { left: 0; top: -0.5px; width: 1px; height: 1px; transform-origin: 0 50%; }
 .drag-dot { left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--page-halo); z-index: 2; }
 .pin[data-hidden] { display: none; }
-.pin[data-copied] { background: #fff; color: var(--ink); box-shadow: var(--halo), inset 0 0 0 2px var(--ink), var(--drop); }
-.pin[data-resolved] { --ink: var(--hm-annotation-resolved); scale: 0.85; font-weight: 800; }
-.pin[data-needs-work] { --ink: var(--hm-annotation-work); }
+:is(.pin, .exit-pin)[data-copied] { background: #fff; color: var(--ink); box-shadow: var(--halo), inset 0 0 0 2px var(--ink), var(--drop); }
 .pin-badge { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
-.pin[data-needs-work] .pin-badge { outline: 2px dashed var(--ink); outline-offset: 3px; }
 .pin-badge::after {
   position: absolute; right: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%;
   background: var(--ink); color: #fff; box-shadow: 0 0 0 1px #fff; font: bold 11px/12px var(--font);
 }
-.pin[data-copied] .pin-badge::after { content: "↗"; }
-.pin[data-resolved] .pin-badge::after { content: "✓"; }
-.pin[data-needs-work] .pin-badge::after { content: "!"; }
-.pin .cd { display: none; position: absolute; top: -3px; left: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--hm-changed-page); box-shadow: 0 0 0 1.5px #fff; }
-.pin[data-changed] .cd { display: block; }
-.pin[data-q="dl"] .pin-badge::after, .pin[data-q="dr"] .cd { top: auto; bottom: -6px; }
+:is(.pin, .exit-pin)[data-copied] .pin-badge::after { content: "↗"; }
+:is(.pin, .exit-pin) .cd { display: none; position: absolute; top: -3px; left: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--hm-changed-page); box-shadow: 0 0 0 1.5px #fff; }
+:is(.pin, .exit-pin)[data-changed] .cd { display: block; }
+:is(.pin, .exit-pin)[data-q="dl"] .pin-badge::after, .pin[data-q="dr"] .cd { top: auto; bottom: -6px; }
 .edge {
   position: fixed; left: 50%; translate: -50% 0; min-width: 44px; height: 28px; padding: 0 12px; border-radius: 99px;
   pointer-events: auto; background: var(--chip-bg); color: var(--chip-fg); font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,0.25);
 }
 @media (pointer: coarse) { .edge { height: 44px; } }
-.root:is([data-marks-hidden], [data-peek], [data-collapsed], [data-leaving]) .edge { display: none; }
-/* Resolve / complete-round exits. */
+.root:is([data-marks-hidden], [data-peek], [data-collapsed]) .edge { display: none; }
 .pin, .outline[data-mark] { transition: box-shadow 120ms ease, background-color 120ms ease, opacity 180ms ease, scale 180ms var(--ease-out); }
-.outline[data-mark][data-leaving], .root[data-leaving] .pin:not([data-resolved]), .root[data-leaving] .outline[data-mark] { opacity: 0; scale: 0.6; pointer-events: none; }
-.outline[data-mark][data-leaving], .root[data-leaving] .outline[data-mark] { scale: 1; }
 @keyframes pin-in { from { opacity: 0; scale: 0.6; } to { opacity: 1; scale: 1; } }
 
 /* ---------- Panels ---------- */
@@ -509,10 +499,6 @@ kbd {
 .panel[data-history] { height: min(568px, calc(100vh - 88px)); }
 .panel[data-history] .panel-body { flex: 1; }
 .panel[data-history] .item { flex: none; }
-.history-advanced { flex: none; min-width: 0; }
-.history-advanced summary.sec { display: list-item; list-style-position: inside; font-weight: 600; cursor: pointer; border-radius: 6px; }
-.history-advanced summary:focus-visible { box-shadow: var(--ring); }
-.history-advanced .item { margin-top: 4px; }
 .history-note { flex: none; display: grid; gap: 3px; padding: 9px; border-radius: 8px; background: var(--row); text-align: left; font-size: 12px; }
 .history-note:focus-visible { box-shadow: var(--ring); }
 @media (hover: hover) { .history-note:hover { background: var(--row-hover); } }
@@ -619,7 +605,6 @@ kbd {
   min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--primary); color: var(--primary-fg);
   font-size: 11px; font-weight: 600; line-height: 20px; text-align: center; flex: none; font-variant-numeric: tabular-nums;
 }
-.pop-head .num[data-resolved] { background: var(--hm-annotation-resolved); color: #fff; }
 .target { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .target b { font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .target span { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -658,10 +643,6 @@ kbd {
 .item .meta .n { font-size: 12px; line-height: 17px; color: var(--fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .item .meta .n.muted { color: var(--fg3); }
 .item[data-detached] .num { background: var(--fg3); }
-.item .when { font-size: 11px; color: var(--fg3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.item .status { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--fg2); }
-.item .status i { width: 6px; height: 6px; border-radius: 9px; background: #3fb950; }
-.item .status.err i { background: var(--danger); }
 
 /* Menu (send targets) */
 .menu, .omenu { width: 320px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 4px; }
@@ -700,9 +681,6 @@ kbd {
 .irow { display: flex; align-items: flex-start; gap: 4px; }
 .irow > .item { flex: 1; min-width: 0; }
 .irow > .ib { margin-top: 6px; flex: none; }
-.irow[data-resolved] .item { opacity: 1; } /* was .7: failed 4.5:1; the state shows in the --fg2 number and --fg3 badge */
-.irow[data-resolved] .item .meta .n { color: var(--fg2); }
-.irow[data-resolved] .num { background: var(--fg3); }
 .confirm { width: 320px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
 .confirm b { font-size: 13px; line-height: 18px; font-weight: 600; }
 .confirm p { margin: 0; font-size: 12px; line-height: 17px; color: var(--fg2); }
