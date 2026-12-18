@@ -228,3 +228,40 @@ test('legacy restore appends to the draft, survives redo once and exports its li
   expect(markdown.match(/^## \d+\./gm)).toEqual(['## 1.', '## 2.']);
   expect(markdown).toContain('Last live');
 });
+
+async function restoreLegacyElement(page, selector) {
+  await archive(page, [{ id: 'legacy', status: 'round', round: 1, completedAt: 10, route: '/demo/',
+    annotations: [{ kind: 'element', selector }],
+  }]);
+  await rows(page).first().click();
+  await button(page, 'Restore').click();
+  await toastText(page, 'Restored as #1');
+  await page.getByRole('tab', { name: 'Batch' }).click();
+}
+
+test('legacy element opens in Detached and recovers its pin when the target appears', async ({ page }) => {
+  await restoreLegacyElement(page, '#missing');
+  const detached = ui(page, '[data-sec="detached"]');
+  await expect.soft(detached).toBeVisible();
+  await ui(page, '.panel .item').click();
+  await expect(ui(page, '.pop textarea')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    const el = document.createElement('button');
+    el.id = 'missing';
+    el.textContent = 'New target';
+    document.body.prepend(el);
+  });
+  await expect(ui(page, '.pin:not([data-hidden])')).toBeVisible();
+  await page.keyboard.press('l');
+  await expect(ui(page, '.panel .item')).toBeVisible();
+  await expect(detached).toHaveCount(0);
+});
+
+test('legacy element restores live target metadata when present', async ({ page }) => {
+  await restoreLegacyElement(page, '#plan');
+  expect(await page.evaluate(() => window.__hitmark.batch().annotations[0].targets)).toMatchObject([
+    { tag: 'section', id: 'plan', classes: ['card', 'plan-card'], style: expect.any(Object) },
+  ]);
+  await expect(ui(page, '.pin:not([data-hidden])')).toBeVisible();
+});

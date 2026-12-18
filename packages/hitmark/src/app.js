@@ -29,6 +29,7 @@ const extOf = (name) => (/\.([a-z0-9]+)$/i.exec(name || '') || [])[1]?.toLowerCa
 const MODES = { point: 'Point', text: 'Edit text' };
 const KIND_LABEL = { point: 'Point', area: 'Area', element: 'Element', text: 'Text edit' };
 // Kinds anchored to one element (pin at its top-right, resolved by selector).
+const needsElementDescription = (a) => a.kind === 'element' && (!a.targets[0]?.tag || !a.targets[0]?.classes);
 const ON_ELEMENT = (a) => a.kind === 'element' || a.kind === 'text';
 
 export function pageMeta() {
@@ -1856,16 +1857,28 @@ export class Hitmark {
     }).join(' | ');
   }
 
+  // Selector-only snapshots need their first live description and fingerprint together.
+  restoreElementTarget(a, el) {
+    delete a._els;
+    a.targets[0] = describe(el, { style: true });
+    a.fp = this.fingerprint(a);
+  }
+
   // Never clears anything: flags `changed` (sticky until the note is opened or resolved) and
   // `detached` (target gone; the note moves to the list's Detached section until it comes back).
   checkTargets() {
     if (!this.batch || this.settling || this.archiving) return;
     let dirty = false;
     for (const a of this.batch.annotations) {
-      if (a.resolved || !a.fp || a.fp.missing || !this.isHere(a)) continue;
+      if (a.resolved || !a.fp || !this.isHere(a)) continue;
+      if (a.fp.missing && !needsElementDescription(a)) continue;
       if (a.kind === 'text' && this.editing) continue;
       const el = resolve(a.fp.sel);
       const detached = !el;
+      if (el && a.fp.missing) {
+        this.restoreElementTarget(a, el);
+        dirty = true;
+      }
       if (!!a.detached !== detached) {
         a.detached = detached || undefined;
         dirty = true;
@@ -2981,7 +2994,7 @@ export class Hitmark {
       titleText = `${ed.attr === 'placeholder' ? 'Placeholder edit' : 'Text edit'} on ${t.tag} “${norm(ed.segment.before).slice(0, 28) || '∅'}”`;
       sub = t.selector;
     } else {
-      titleText = `${t.component?.name ? t.component.name + ' · ' : ''}${shortLabel(this.elementsOf(ann)[0] || { localName: t.tag, id: '', classList: t.classes })}`;
+      titleText = `${t.component?.name ? t.component.name + ' · ' : ''}${shortLabel(this.elementsOf(ann)[0] || { localName: t.tag || KIND_LABEL.element, id: '', classList: t.classes || [] })}`;
       sub = t.selector + (ann.targets.length > 1 ? `  +${ann.targets.length - 1}` : '');
     }
     this.popTitle.textContent = titleText;
@@ -3340,7 +3353,15 @@ export class Hitmark {
     const notes = this.batch.annotations;
     if (notes.some(a => a.id === restoreId(v))) return this.renderHistory();
     const a = restoredNote(v, Date.now());
-    a.fp = this.fingerprint(a);
+    if (needsElementDescription(a)) {
+      const sel = a.targets[0].selector;
+      const el = this.isHere(a) && resolve(sel);
+      if (el) this.restoreElementTarget(a, el);
+      else {
+        if (this.isHere(a)) a.detached = true;
+        a.fp = { sel, missing: true };
+      }
+    } else a.fp = this.fingerprint(a);
     const entry = this.record('Restore note ' + (notes.length + 1), [{ id: a.id, index: notes.length, state: null }]);
     notes.push(a);
     if (a.kind === 'text' && this.isHere(a)) this.syncEdit(a);

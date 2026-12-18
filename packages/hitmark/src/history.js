@@ -4,7 +4,7 @@ export function historyNotes(batches) {
   const time = b => b.completedAt || b.copiedAt || 0;
   for (const batch of [...batches].sort((a, b) => time(b) - time(a))) {
     batch.annotations.forEach((a, index) => {
-      const key = a.id ? 'note:' + a.id : JSON.stringify([batch.id, index]);
+      const key = 'note:' + restoreId({ ann: a, batchId: batch.id, index });
       if (!groups.has(key)) groups.set(key, { key, versions: [] });
       const ann = {
         ...a,

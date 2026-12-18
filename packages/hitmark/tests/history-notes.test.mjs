@@ -66,3 +66,13 @@ test('legacy subset numbers are positive integers and never determine anonymous 
   assert.equal(new Set(groups.map(g => g.key)).size, annotations.length);
   assert.equal(new Set(snapshots.map(v => restoredNote(v, 1).id)).size, annotations.length);
 });
+
+test('an anonymous snapshot and its re-archived restore share one version history', () => {
+  const batch = { id: 'old/round', completedAt: 1, annotations: [{ number: 8 }] };
+  const [original] = historyNotes([batch]);
+  const restored = restoredNote(original.versions[0], 2);
+  const groups = historyNotes([batch, { id: 'new', completedAt: 3, annotations: [restored] }]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].key, original.key);
+  assert.deepEqual(groups[0].versions.map(v => v.batchId), ['new', 'old/round']);
+});
