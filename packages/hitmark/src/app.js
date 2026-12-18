@@ -273,10 +273,16 @@ export class Hitmark {
     this.popNum = h('span', { class: 'num' });
     this.popTitle = h('b');
     this.popSub = h('span');
-    this.popNote = h('textarea', { class: 'note', rows: '3', placeholder: this.guest ? 'What should change? You can attach a PNG or JPEG.' : 'What should change? Paste or drop images, videos or files here.', maxlength: this.guest ? 8000 : null, spellcheck: 'true', 'aria-label': 'Note' });
-    this.popDrop = h('div', { class: 'drop' }, this.popNote);
+    this.popNote = h('textarea', { class: 'note', rows: '2', placeholder: this.guest ? 'What should change? You can attach a PNG or JPEG.' : 'What should change? Paste or drop images, videos or files here.', maxlength: this.guest ? 8000 : null, spellcheck: 'true', 'aria-label': 'Note' });
     this.popThumbs = h('div', { class: 'thumbs', 'aria-label': 'Attachments' });
-    this.actAttach = h('button', { class: 'act', type: 'button', title: this.guest ? 'Attach PNG or JPEG (up to 5 MiB)' : 'Attach images, videos or files (max 50 MB each)' }, icon('clip'), 'Attach');
+    this.actAttach = h('button', { class: 'act attach', type: 'button', title: this.guest ? 'Attach PNG or JPEG (up to 5 MiB)' : 'Attach images, videos or files (max 50 MB each)' }, icon('clip'), h('span', { class: 'sr' }, 'Attach'));
+    this.popDrop = h(
+      'div',
+      { class: 'drop composer' },
+      this.popNote,
+      this.popThumbs,
+      h('div', { class: 'composer-bar' }, this.actAttach),
+    );
     this.popDelete = h('button', { class: 'btn danger', type: 'button', title: `Delete note (undo: ${undoKeys})` }, icon('trash'), 'Delete');
     this.popRevert = h('button', { class: 'btn', type: 'button', title: `Put the original text back and drop this edit (undo: ${undoKeys})` }, icon('undo'), 'Revert');
     this.popDiff = h('div', { class: 'pdiff', 'aria-label': 'Text change' });
@@ -299,8 +305,6 @@ export class Hitmark {
       this.popReview,
       this.popDiff,
       this.popDrop,
-      this.popThumbs,
-      h('div', { class: 'actions' }, this.actAttach),
       h('div', { class: 'pop-foot' }, this.popDelete, this.popRevert, this.popResolve, this.popRestore, h('span', { class: 'grow' }), this.popSave),
     );
 
@@ -613,9 +617,20 @@ export class Hitmark {
       e.preventDefault();
       this.addFiles(this.active.ann, files, 'drop');
     });
-    this.actAttach.addEventListener('click', () => this.fileInput.click());
+    this.popDrop.addEventListener('click', (e) => {
+      if (e.target.matches('.composer, .composer-bar, .thumbs')) this.popNote.focus({ preventScroll: true });
+    });
+    let restoreNoteFocus = false;
+    this.actAttach.addEventListener('pointerdown', (e) => e.preventDefault());
+    this.actAttach.addEventListener('click', () => {
+      restoreNoteFocus = this.shadow.activeElement === this.popNote;
+      this.fileInput.click();
+    });
     this.fileInput.addEventListener('change', () => {
-      if (this.active && this.fileInput.files.length) this.addFiles(this.active.ann, [...this.fileInput.files], 'file');
+      if (this.active && this.fileInput.files.length) {
+        this.addFiles(this.active.ann, [...this.fileInput.files], 'file');
+        if (restoreNoteFocus) this.popNote.focus({ preventScroll: true });
+      }
       this.fileInput.value = '';
     });
 
@@ -3058,7 +3073,7 @@ export class Hitmark {
   autosize() {
     const ta = this.popNote;
     ta.style.height = 'auto';
-    ta.style.height = `${Math.min(180, Math.max(64, ta.scrollHeight))}px`;
+    ta.style.height = `${Math.min(180, Math.max(48, ta.scrollHeight))}px`;
   }
 
   // save=true keeps edits; drafts with nothing in them vanish either way.
