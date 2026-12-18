@@ -1,177 +1,59 @@
 /*! hitmark v0.4.0 | MIT */
 (() => {
-  // src/dom.js
-  function h(tag, attrs, ...children) {
-    const el = document.createElement(tag);
-    if (attrs) {
-      for (const [k, v] of Object.entries(attrs)) {
-        if (v == null || v === false) continue;
-        if (k === "class") el.className = v;
-        else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
-        else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2).toLowerCase(), v);
-        else if (k === "html") el.innerHTML = v;
-        else if (k in el && typeof v !== "string") el[k] = v;
-        else el.setAttribute(k, v === true ? "" : String(v));
-      }
-    }
-    append(el, children);
-    return el;
-  }
-  function append(el, children) {
-    for (const c of children) {
-      if (c == null || c === false) continue;
-      if (Array.isArray(c)) append(el, c);
-      else el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-    }
-  }
-  var clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  var platform = typeof navigator === "undefined" ? "" : navigator.userAgentData && navigator.userAgentData.platform || navigator.platform || navigator.userAgent || "";
-  var isMac = /mac|iphone|ipad|ios/i.test(platform);
-  var modKey = isMac ? "\u2318" : "Ctrl";
-  var altKey = isMac ? "\u2325" : "Alt";
-  var undoKeys = isMac ? "\u2318Z" : "Ctrl+Z";
-  var redoKeys = isMac ? "\u21E7\u2318Z" : "Ctrl+Y";
-  function isUndoKey(e) {
-    if (e.altKey) return null;
-    const k = (e.key || "").toLowerCase();
-    if (isMac) {
-      if (!e.metaKey || e.ctrlKey || k !== "z") return null;
-      return e.shiftKey ? "redo" : "undo";
-    }
-    if (!e.ctrlKey || e.metaKey) return null;
-    if (k === "z") return e.shiftKey ? "redo" : "undo";
-    if (k === "y" && !e.shiftKey) return "redo";
-    return null;
-  }
-  function prefersReducedMotion() {
-    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  }
-  function isEditableEvent(e) {
-    const t = e.composedPath && e.composedPath()[0] || e.target;
-    if (!t || t.nodeType !== 1) return false;
-    if (t.isContentEditable) return true;
-    const tag = t.tagName;
-    if (tag === "TEXTAREA" || tag === "SELECT") return true;
-    if (tag === "INPUT") return !/^(checkbox|radio|button|submit|reset|range|color|file)$/i.test(t.type);
-    return false;
-  }
-
-  // src/hold.js
-  var DURATION = 800;
-  function vibrate(ms) {
-    try {
-      navigator.vibrate?.(ms);
-    } catch {
-    }
-  }
-  function bindHold(button, { start, cancel, commit, hint }) {
-    const status = button.querySelector(".hold-status");
-    const observer = new MutationObserver(() => {
-      if (!button.isConnected) abort();
-    });
-    let down;
-    let began;
-    let frame;
-    let full;
-    let reduced;
-    let ignoreClick = false;
-    const paint = (fraction) => button.style.setProperty("--progress", fraction * 100 + "%");
-    const advance = () => {
-      const fraction = Math.min(1, (performance.now() - began) / DURATION);
-      if (!reduced) paint(fraction);
-      if (fraction < 1) frame = requestAnimationFrame(advance);
-      else if (!full) {
-        full = true;
-        status.textContent = "Release \u2713";
-        vibrate(10);
-      }
-    };
-    const stop = (release = false) => {
-      if (!down) return;
-      cancelAnimationFrame(frame);
-      const fraction = Math.min(1, (performance.now() - began) / DURATION);
-      if (release && !full && fraction === 1) advance();
-      const success = release && full;
-      ignoreClick = success || !release;
-      const id = down.pointerId;
-      down = null;
-      observer.disconnect();
-      window.removeEventListener("blur", abort);
-      if (id != null && button.isConnected && button.hasPointerCapture(id)) button.releasePointerCapture(id);
-      status.textContent = "";
-      button.removeAttribute("data-holding");
-      if (success || reduced) paint(0);
-      else {
-        const end = performance.now() + 200;
-        const rewind = () => {
-          const left = Math.max(0, (end - performance.now()) / 200);
-          paint(fraction * left * left);
-          if (left) frame = requestAnimationFrame(rewind);
+  // src/history.js
+  function historyNotes(batches) {
+    const groups = /* @__PURE__ */ new Map();
+    const time = (b) => b.completedAt || b.copiedAt || 0;
+    for (const batch of [...batches].sort((a, b) => time(b) - time(a))) {
+      batch.annotations.forEach((a, index) => {
+        const key = "note:" + restoreId({ ann: a, batchId: batch.id, index });
+        if (!groups.has(key)) groups.set(key, { key, versions: [] });
+        const ann = {
+          ...a,
+          route: a.route || batch.route || batch.page?.route || "/",
+          targets: a.targets?.length ? a.targets : a.selector ? [{ selector: a.selector }] : [],
+          attachments: a.attachments || [],
+          note: a.note || ""
         };
-        rewind();
-      }
-      if (success) {
-        vibrate(20);
-        commit(id == null ? "keyboard" : "pointer");
-      } else cancel();
-    };
-    const abort = () => stop();
-    const begin = (e) => {
-      if (down) return;
-      ignoreClick = true;
-      if (!start(abort)) return;
-      down = e;
-      observer.observe(button.getRootNode(), { childList: true, subtree: true });
-      if (e.pointerId != null) {
-        try {
-          button.setPointerCapture(e.pointerId);
-        } catch {
-        }
-      }
-      window.addEventListener("blur", abort);
-      cancelAnimationFrame(frame);
-      began = performance.now();
-      full = false;
-      reduced = prefersReducedMotion();
-      button.dataset.holding = "";
-      const coarse = e.pointerType === "touch" || matchMedia("(pointer: coarse)").matches;
-      button.dataset.variant = reduced ? "still" : coarse ? "ring" : "fill";
-      if (reduced) status.textContent = "Keep holding\u2026";
-      advance();
-    };
-    button.addEventListener("contextmenu", (e) => e.preventDefault());
-    button.addEventListener("blur", abort);
-    button.addEventListener("pointerdown", (e) => {
-      if (e.button === 0) begin(e);
-    });
-    const moved = (e) => Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 10;
-    button.addEventListener("pointermove", (e) => {
-      if (down?.pointerId === e.pointerId && moved(e)) abort();
-    });
-    button.addEventListener("pointerup", (e) => {
-      if (down?.pointerId === e.pointerId) stop(!moved(e));
-    });
-    for (const type of ["pointercancel", "lostpointercapture"]) button.addEventListener(type, (e) => {
-      if (down?.pointerId === e.pointerId) abort();
-    });
-    for (const type of ["keydown", "keyup"]) button.addEventListener(type, (e) => {
-      if (e.key !== " " && e.key !== "Enter") return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) {
-        if (down?.key === e.key) abort();
-        return;
-      }
-      if (type === "keydown") {
-        if (!e.repeat) begin(e);
-      } else if (down?.key === e.key) stop(true);
-    });
-    button.addEventListener("click", (e) => {
-      e.preventDefault();
-      if (!ignoreClick && !down) hint();
-      ignoreClick = false;
-    });
+        groups.get(key).versions.push({
+          batchId: batch.id,
+          round: batch.round ?? null,
+          index,
+          number: Number.isInteger(a.number) && a.number > 0 ? a.number : index + 1,
+          at: time(batch),
+          ann
+        });
+      });
+    }
+    return [...groups.values()];
   }
+  var snapshotLabel = (v) => "#" + v.number + (v.round ? " \xB7 Round " + v.round : " \xB7 Legacy");
+  function snapshotText({ note, edit, targets }) {
+    const s = edit?.segment;
+    const diff = s && "\u201C" + s.before + "\u201D \u2192 \u201C" + s.after + "\u201D";
+    return [diff, note].filter(Boolean).join("\n") || targets[0]?.selector || "No note";
+  }
+  function canRestore(a) {
+    const p = a[a.kind];
+    if (a.kind === "point" || a.kind === "area")
+      return Number.isFinite(p?.x) && Number.isFinite(p?.y) && (a.kind === "point" || Number.isFinite(p.w) && p.w > 0 && Number.isFinite(p.h) && p.h > 0);
+    return !!a.targets[0]?.selector && (a.kind === "element" || a.kind === "text" && !!a.edit?.segment);
+  }
+  function sameOriginPath(route, origin) {
+    if (typeof route !== "string" || !/^\/(?![\/\\])/.test(route)) return false;
+    try {
+      return new URL(route, origin).origin === origin;
+    } catch {
+      return false;
+    }
+  }
+  function restoredNote(version, at) {
+    const { batchId, round, ann } = version;
+    const copy = JSON.parse(JSON.stringify(ann, (k, v) => k.startsWith("_") ? void 0 : v));
+    for (const k of ["number", "draft", "copiedAt", "changed", "detached", "resolved", "fixed", "fp"]) delete copy[k];
+    return { ...copy, id: restoreId(version), restoredFrom: { batchId, round, number: version.number, at } };
+  }
+  var restoreId = ({ ann, batchId, index, number }) => ann.id || "legacy_" + encodeURIComponent(batchId) + "_" + (index == null ? number : index + 1);
 
   // src/css.js
   var SPRING = "linear(0, 0.067, 0.215, 0.393, 0.565, 0.714, 0.832, 0.918, 0.976, 1.012, 1.031, 1.038, 1.037, 1.032, 1.026, 1.019, 1.013, 1.008, 1.004, 1.002, 1)";
@@ -251,7 +133,6 @@
   --hm-annotation-soft: rgba(229, 72, 77, 0.1);
   --hm-annotation-faint: rgba(229, 72, 77, 0.05);
   --hm-changed-page: #d97706;
-  --hl-content: rgba(229, 72, 77, 0.14);
   --hl-line: rgba(229, 72, 77, 0.9);
   --edit-line: #737373; /* neutral: hovering/typing is not yet an annotation */
   --edit-halo: rgba(115, 115, 115, 0.18);
@@ -269,7 +150,6 @@
   --hm-annotation-soft: rgba(255, 97, 102, 0.14);
   --hm-annotation-faint: rgba(255, 97, 102, 0.06);
   --hm-changed-page: #f5a524;
-  --hl-content: rgba(255, 97, 102, 0.16);
   --hl-line: rgba(255, 97, 102, 0.9);
   --edit-line: #a1a1a1;
   --edit-halo: rgba(161, 161, 161, 0.22);
@@ -304,9 +184,6 @@
   --spring-pop: ${SPRING_POP};
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
-  --hl-margin: rgba(246, 166, 35, 0.22);
-  --hl-border: rgba(255, 214, 102, 0.4);
-  --hl-padding: rgba(80, 180, 110, 0.22);
   /* Annotation red on the chrome (badges): the filled red carries white digits in both themes
      (white on #d93036 = 4.74:1; #e5484d would be 3.91:1 and fail AA). */
   --hm-annotation-fill: #d93036;
@@ -320,7 +197,7 @@ ${PAGE_LIGHT}
 /* Two independent themes (src/theme.js sets both on .root):
    data-chrome: the tool's own surfaces (toolbar, collapsed circle, popovers, menus, list, toasts,
      tooltips, the clear-fixed prompt, focus rings). Inverse of the page, or the user's override.
-   data-page: marks drawn ON the page (pins, area/selection/hover outlines, edit markers, the
+   data-page: marks drawn ON the page (pins, area/hover outlines, edit markers, the
      selector chip). Always the page's own theme, so they contrast with the page, not the chrome. */
 .root[data-chrome="dark"] {
 ${CHROME_DARK}
@@ -499,7 +376,7 @@ kbd {
 .send > button:active { transform: scale(0.97); }
 .send[data-busy] .go { opacity: 0.6; pointer-events: none; }
 
-/* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Element, Text, Copy (icon), More.
+/* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Text, Copy (icon), More.
    List, eye, the copy-target chevron and the theme row live in the '\u22EF More' menu. The spacing comes from
    --hm-gap (JS shrinks it only if the bar would still overflow). Desktop (no data-compact) is untouched. */
 .tb-more { display: none; }
@@ -539,10 +416,9 @@ kbd {
 .tip[data-open] { opacity: 1; }
 .tip[data-hint]:not([data-open]) { transition: none; }
 
-/* ---------- Pick overlay, highlight, drawing ---------- */
+/* ---------- Catcher, highlight, drawing ---------- */
 .catcher { position: fixed; inset: 0; pointer-events: auto; cursor: crosshair; display: none; }
 .catcher[data-on] { display: block; }
-.catcher[data-mode="element"] { cursor: default; }
 .catcher[data-mode="text"] { cursor: text; }
 /* Edit text: neutral hover outline (chrome), neutral ring while typing, red marks once recorded. */
 .ehl, .ering, .emark { position: fixed; left: 0; top: 0; pointer-events: none; display: none; }
@@ -551,13 +427,6 @@ kbd {
 .ering { border-radius: 4px; box-shadow: 0 0 0 1.5px var(--edit-line), 0 0 0 4px var(--edit-halo); }
 .emarks .emark { display: block; background: var(--hm-annotation-faint); border-bottom: 1.5px dashed var(--hm-annotation); border-radius: 2px 2px 0 0; }
 .emarks .emark[data-active] { background: var(--hm-annotation-soft); border-bottom-style: solid; }
-.hl { position: fixed; left: 0; top: 0; pointer-events: none; display: none; }
-.hl[data-on] { display: block; }
-.hl .m, .hl .b, .hl .p, .hl .c { position: absolute; box-sizing: border-box; border-style: solid; }
-.hl .m { border-color: var(--hl-margin); }
-.hl .b { border-color: var(--hl-border); outline: 1px solid var(--hl-line); }
-.hl .p { border-color: var(--hl-padding); }
-.hl .c { background: var(--hl-content); border-width: 0; }
 .chip {
   position: fixed; left: 0; top: 0; display: none; align-items: center; gap: 6px;
   max-width: min(440px, calc(100vw - 16px)); height: 22px; padding: 0 7px; border-radius: 6px;
@@ -570,8 +439,7 @@ kbd {
 .drawing, .outline { position: fixed; left: 0; top: 0; pointer-events: none; }
 .drawing { display: none; border-radius: 4px; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-soft); }
 .drawing[data-on] { display: block; }
-.outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--hm-annotation), 0 0 0 4px var(--hm-annotation-soft); }
-.outline[data-soft] { box-shadow: 0 0 0 1.5px var(--hm-annotation); background: var(--hm-annotation-soft); }
+.outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--hm-annotation); background: var(--hm-annotation-soft); }
 .outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-faint); }
 .outline[data-mark][data-active] { border-style: solid; background: var(--hm-annotation-soft); }
 /* Saved areas are hit targets outside modes (in modes the catcher hit-tests them). Hover / a focused
@@ -582,7 +450,9 @@ kbd {
 .catcher[data-area] { cursor: pointer; }
 
 /* ---------- Pins ---------- */
+.pins { isolation: isolate; }
 .pin {
+  z-index: 2;
   position: fixed; left: 0; top: 0; min-width: 18px; height: 18px; padding: 0 2px;
   display: grid; place-items: center; pointer-events: auto;
   --ink: var(--hm-annotation-fill);
@@ -618,16 +488,32 @@ kbd {
 }
 .pin > span { animation: pin-in 250ms var(--spring); display: block; }
 .pin:is([data-active], [data-highlight], :focus-visible), .edge:focus-visible { outline: 3px solid var(--page-ring); outline-offset: 6px; }
-.grip { position: fixed; left: -12px; top: -12px; width: 24px; height: 24px; display: none; pointer-events: none; }
+.grip {
+  --grip: 32px; --grip-in: 10px;
+  --ax: var(--grip-in); --ay: var(--grip-in);
+  position: fixed; z-index: 1; left: calc(0px - var(--ax)); top: calc(0px - var(--ay));
+  width: var(--grip); height: var(--grip); display: none; pointer-events: none;
+}
+.grip[data-q$="r"] { --ax: calc(var(--grip) - var(--grip-in)); }
+.grip[data-q^="d"] { --ay: calc(var(--grip) - var(--grip-in)); }
 .root:not([data-leaving], [data-peek], [data-marks-hidden], [data-collapsed]) .pin[data-movable]:not([data-hidden]) + .grip {
   display: block; pointer-events: auto; touch-action: none; cursor: grab;
 }
-.pin:not([data-dragging]) + .grip:hover::after {
-  content: ""; position: absolute; inset: 5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--hm-annotation); background: var(--hm-annotation-soft);
+.grip::after {
+  content: ""; position: absolute; left: calc(var(--ax) - 8px); top: calc(var(--ay) - 8px);
+  box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--hm-annotation);
+  opacity: 0; transition: opacity 120ms ease; pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pin:not([data-dragging]) + .grip:hover::after { opacity: 0.7; }
+}
+@media (pointer: coarse) {
+  .grip { --grip: 44px; --grip-in: 12px; }
+  .pin:not([data-dragging]) + .grip::after { opacity: 0.35; }
 }
 .pin[data-movable]:not([data-kind="point"]) { touch-action: none; cursor: grab; }
 .root[data-dragging], .root[data-dragging] * { cursor: grabbing !important; }
-.root .pin:is([data-dragging], [data-settling]) { scale: none; transition: none; z-index: 1; }
+.root .pin:is([data-dragging], [data-settling]) { scale: none; transition: none; z-index: 3; }
 .root .pin[data-dragging] { pointer-events: none; }
 .pin:is([data-dragging], [data-settling])::before, .pin:is([data-dragging], [data-settling])::after { display: none; }
 .root .pins .pin[data-dragging] { opacity: 1; --drop: 0 10px 22px rgba(0,0,0,0.32); }
@@ -636,8 +522,7 @@ kbd {
 .drag-dot { left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--page-halo); z-index: 2; }
 .pin[data-hidden] { display: none; }
 .pin[data-copied] { background: #fff; color: var(--ink); box-shadow: var(--halo), inset 0 0 0 2px var(--ink), var(--drop); }
-.pin[data-resolved] { --ink: var(--hm-annotation-resolved); border-radius: 50%; scale: 0.85; font-weight: 800; }
-.pin[data-resolved] > span { animation: none; font-size: 13px; position: absolute; }
+.pin[data-resolved] { --ink: var(--hm-annotation-resolved); scale: 0.85; font-weight: 800; }
 .pin[data-needs-work] { --ink: var(--hm-annotation-work); }
 .pin-badge { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
 .pin[data-needs-work] .pin-badge { outline: 2px dashed var(--ink); outline-offset: 3px; }
@@ -646,6 +531,7 @@ kbd {
   background: var(--ink); color: #fff; box-shadow: 0 0 0 1px #fff; font: bold 11px/12px var(--font);
 }
 .pin[data-copied] .pin-badge::after { content: "\u2197"; }
+.pin[data-resolved] .pin-badge::after { content: "\u2713"; }
 .pin[data-needs-work] .pin-badge::after { content: "!"; }
 .pin .cd { display: none; position: absolute; top: -3px; left: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--hm-changed-page); box-shadow: 0 0 0 1.5px #fff; }
 .pin[data-changed] .cd { display: block; }
@@ -670,6 +556,27 @@ kbd {
 .panel-title span { font-size: 11px; line-height: 14px; color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .panel-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px; scrollbar-width: thin; display: flex; flex-direction: column; gap: 4px; }
 .panel-foot { display: flex; align-items: center; gap: 4px; padding: 8px; flex: none; border-top: 1px solid var(--line); }
+.panel[data-history] { height: min(568px, calc(100vh - 88px)); }
+.panel[data-history] .panel-body { flex: 1; }
+.panel[data-history] .item { flex: none; }
+.history-advanced { flex: none; min-width: 0; }
+.history-advanced summary.sec { display: list-item; list-style-position: inside; font-weight: 600; cursor: pointer; border-radius: 6px; }
+.history-advanced summary:focus-visible { box-shadow: var(--ring); }
+.history-advanced .item { margin-top: 4px; }
+.history-note { flex: none; display: grid; gap: 3px; padding: 9px; border-radius: 8px; background: var(--row); text-align: left; font-size: 12px; }
+.history-note:focus-visible { box-shadow: var(--ring); }
+@media (hover: hover) { .history-note:hover { background: var(--row-hover); } }
+.history-note .n { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.history-note .s, .history-note .when { color: var(--fg2); font-size: 11px; line-height: 15px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.history-note .s { font-family: var(--mono); }
+.history-preview { position: fixed; pointer-events: none; border-radius: 4px; background: var(--hm-annotation-soft); box-shadow: inset 0 0 0 2px var(--hm-annotation), 0 0 0 1px white; }
+.history-preview[data-kind="point"] { border-radius: 50%; background: var(--hm-annotation); box-shadow: 0 0 0 2px white, 0 0 0 6px var(--hm-annotation-soft); }
+.history-detail { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 6px; overflow-wrap: anywhere; }
+.history-detail small, .history-detail .mono { color: var(--fg2); font-size: 11px; }
+.history-content { white-space: pre-wrap; user-select: text; padding: 10px; border-radius: 8px; width: 100%; background: var(--row); }
+.history-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.history-actions .btn { white-space: normal; height: auto; min-height: 30px; padding-block: 5px; }
+.history-actions [aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--fg); }
 .panel-foot .grow { flex: 1; }
 .ib {
   width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--fg2); flex: none;
@@ -691,24 +598,6 @@ kbd {
 .btn:focus-visible { box-shadow: var(--ring); }
 .btn.primary { background: var(--fg); color: var(--bg-solid); }
 @media (hover: hover) and (pointer: fine) { .btn.primary:hover { background: var(--fg); opacity: 0.88; } }
-.btn.hold {
-  position: relative; isolation: isolate; touch-action: none;
-  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
-}
-.btn.hold:hover { opacity: 1; }
-.hold[data-holding]:not([data-variant="still"]) { transform: scale(0.97); }
-.hold:has(.hold-status:not(:empty)) span:first-child { visibility: hidden; }
-.hold-status { position: absolute; inset-inline: 0; text-align: center; }
-.hold::before { content: ''; position: absolute; inset: 0; border-radius: inherit; z-index: -1; pointer-events: none; }
-.hold[data-variant="fill"]::before {
-  background: var(--ok); clip-path: inset(0 calc(100% - var(--progress, 0%)) 0 0);
-}
-.hold[data-variant="ring"]::before {
-  inset: -5px; border-radius: 13px; padding: 3px;
-  background: conic-gradient(var(--ok) var(--progress, 0%), transparent 0);
-  mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
-  mask-composite: exclude;
-}
 .btn.primary kbd { background: transparent; color: inherit; opacity: 0.7; box-shadow: inset 0 0 0 1px currentColor; }
 .btn.ghost { background: transparent; color: var(--fg2); }
 @media (hover: hover) and (pointer: fine) { .btn.ghost:hover { background: var(--row-hover); color: var(--fg); } }
@@ -780,6 +669,7 @@ kbd {
   min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--primary); color: var(--primary-fg);
   font-size: 11px; font-weight: 600; line-height: 20px; text-align: center; flex: none; font-variant-numeric: tabular-nums;
 }
+.pop-head .num[data-resolved] { background: var(--hm-annotation-resolved); color: #fff; }
 .target { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .target b { font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .target span { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -829,7 +719,7 @@ kbd {
 .mi { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 9px; color: var(--fg); text-align: left; }
 .mi > .ic { color: var(--fg2); align-self: flex-start; margin-top: 1px; }
 .mi .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.mi .t { font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.mi .t, .mi .action-title { font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
 .mi .d { color: var(--fg3); font-size: 11px; line-height: 14px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .mi .ck { width: 16px; height: 16px; flex: none; color: var(--fg); }
 .mi:focus-visible, .mi:hover { background: var(--row-hover); }
@@ -931,7 +821,7 @@ kbd {
   .dot { transition: none; }
   .dot:active { transform: none; }
   .pin > span { animation: none; }
-  .pin, .outline[data-mark] { transition: none; }
+  .pin, .grip::after, .outline[data-mark] { transition: none; }
   .pins, .marks, .emarks, .root:is([data-marks-hidden], [data-peek]) :is(.pins, .marks, .emarks) { transition: none; }
   .tb, .btn, .act, .send > button, .swap > .ic { transition: none; }
   .tb:active, .btn:active, .act:active, .send > button:active { transform: none; }
@@ -979,6 +869,62 @@ kbd {
     const filled = name === "dots";
     span.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="${filled ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${P[name] || ""}</svg>`;
     return span;
+  }
+
+  // src/dom.js
+  function h(tag, attrs, ...children) {
+    const el = document.createElement(tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v == null || v === false) continue;
+        if (k === "class") el.className = v;
+        else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+        else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2).toLowerCase(), v);
+        else if (k === "html") el.innerHTML = v;
+        else if (k in el && typeof v !== "string") el[k] = v;
+        else el.setAttribute(k, v === true ? "" : String(v));
+      }
+    }
+    append(el, children);
+    return el;
+  }
+  function append(el, children) {
+    for (const c of children) {
+      if (c == null || c === false) continue;
+      if (Array.isArray(c)) append(el, c);
+      else el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    }
+  }
+  var clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  var platform = typeof navigator === "undefined" ? "" : navigator.userAgentData && navigator.userAgentData.platform || navigator.platform || navigator.userAgent || "";
+  var isMac = /mac|iphone|ipad|ios/i.test(platform);
+  var modKey = isMac ? "\u2318" : "Ctrl";
+  var altKey = isMac ? "\u2325" : "Alt";
+  var undoKeys = isMac ? "\u2318Z" : "Ctrl+Z";
+  var redoKeys = isMac ? "\u21E7\u2318Z" : "Ctrl+Y";
+  function isUndoKey(e) {
+    if (e.altKey) return null;
+    const k = (e.key || "").toLowerCase();
+    if (isMac) {
+      if (!e.metaKey || e.ctrlKey || k !== "z") return null;
+      return e.shiftKey ? "redo" : "undo";
+    }
+    if (!e.ctrlKey || e.metaKey) return null;
+    if (k === "z") return e.shiftKey ? "redo" : "undo";
+    if (k === "y" && !e.shiftKey) return "redo";
+    return null;
+  }
+  function prefersReducedMotion() {
+    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  function isEditableEvent(e) {
+    const t = e.composedPath && e.composedPath()[0] || e.target;
+    if (!t || t.nodeType !== 1) return false;
+    if (t.isContentEditable) return true;
+    const tag = t.tagName;
+    if (tag === "TEXTAREA" || tag === "SELECT") return true;
+    if (tag === "INPUT") return !/^(checkbox|radio|button|submit|reset|range|color|file)$/i.test(t.type);
+    return false;
   }
 
   // src/inspect.js
@@ -2463,10 +2409,11 @@ kbd {
   }
   function candidates(anchor, w, h2) {
     const out = [];
+    const gap = anchor.gap ?? GAP;
     const add = (q, cx, cy, sx, sy, cost) => {
       for (let k = 0; k <= PUSHES; k++) {
-        const ox = cx + sx * (GAP + k * PUSH);
-        const oy = cy + sy * (GAP + k * PUSH);
+        const ox = cx + sx * (gap + k * PUSH);
+        const oy = cy + sy * (gap + k * PUSH);
         out.push({ q, k, cost: cost + k * PUSH_COST, c: box(sx > 0 ? ox : ox - w, sy > 0 ? oy : oy - h2, w, h2), ax: cx, ay: cy });
       }
     };
@@ -2674,8 +2621,9 @@ kbd {
   var TEXT_EXT = /^(md|markdown|txt|json|css|html?|csv)$/;
   var TYPE_BY_EXT = { md: "text/markdown", markdown: "text/markdown", txt: "text/plain", csv: "text/csv", json: "application/json", css: "text/css", html: "text/html", htm: "text/html", pdf: "application/pdf" };
   var extOf = (name) => (/\.([a-z0-9]+)$/i.exec(name || "") || [])[1]?.toLowerCase() || "";
-  var MODES = { point: "Point", element: "Element", text: "Edit text" };
+  var MODES = { point: "Point", text: "Edit text" };
   var KIND_LABEL = { point: "Point", area: "Area", element: "Element", text: "Text edit" };
+  var needsElementDescription = (a) => a.kind === "element" && (!a.targets[0]?.tag || !a.targets[0]?.classes);
   var ON_ELEMENT = (a) => a.kind === "element" || a.kind === "text";
   function pageMeta() {
     const dark = detectPageTheme().theme === "dark";
@@ -2691,6 +2639,7 @@ kbd {
   }
   var newDraft = (round = 1) => ({ id: draftId(), pageKey: pageKey(), status: "draft", round, created: Date.now(), annotations: [] });
   var isOpen = (a) => !a.resolved;
+  var copySignature = (a) => JSON.stringify(a, (k, v) => k.startsWith("_") || ["copiedAt", "fp", "changed", "fixed"].includes(k) ? void 0 : v);
   var isNewSinceCopy = (b, a) => !!b.copiedAt && !a.copiedAt;
   var allAtts = (batch) => batch.annotations.flatMap((a) => a.attachments || []);
   var blobIds = (batch) => [...allAtts(batch), ...batch.screenshot ? [batch.screenshot] : []].map((a) => a.id);
@@ -2717,7 +2666,6 @@ kbd {
       this.route = routeKey();
       this.history = [];
       this.mode = null;
-      this.selection = [];
       this.hoverEl = null;
       this.active = null;
       this.panel = null;
@@ -2802,7 +2750,6 @@ kbd {
       queueMicrotask(() => !this.destroyed && routeKey() !== this.route && this.routeChanged());
     }
     routeChanged() {
-      this.cancelHold?.();
       this.cancelMove();
       const from = this.route;
       if (this.editing) this.commitEdit();
@@ -2816,7 +2763,6 @@ kbd {
         delete a._els;
         delete a._anchor;
       }
-      this.selection = [];
       this.hoverEl = null;
       this.route = routeKey();
       this.settling = true;
@@ -2864,7 +2810,7 @@ kbd {
         return;
       }
       try {
-        sessionStorage.setItem(this.store.openKey, ann.id);
+        if (ann.id) sessionStorage.setItem(this.store.openKey, ann.id);
       } catch {
       }
       this.flush();
@@ -2883,7 +2829,6 @@ kbd {
       const shadow = this.shadow = host.attachShadow({ mode: "open" });
       shadow.append(h("style", null, css));
       this.catcher = h("div", { class: "catcher", "aria-hidden": "true" });
-      this.hl = h("div", { class: "hl" }, h("div", { class: "m" }, h("div", { class: "b" }, h("div", { class: "p" }, h("div", { class: "c" })))));
       this.drawing = h("div", { class: "drawing" });
       this.marks = h("div", { class: "marks" });
       this.outlines = h("div");
@@ -2912,6 +2857,7 @@ kbd {
       this.revNot = h("button", { class: "btn", type: "button", title: "Keep this note open; clear the flag" }, "Not fixed");
       this.popReview = h("div", { class: "rev", role: "group", "aria-label": "Review fixed notes" }, h("i", { class: "rev-dot", "aria-hidden": "true" }), this.revLabel, h("span", { class: "grow" }), this.revNot);
       this.popResolve = h("button", { class: "btn", type: "button", title: `Mark as done (R on a focused pin; undo: ${undoKeys})` }, icon("check"), "Resolve");
+      this.popRestore = h("button", { class: "btn", type: "button" }, icon("undo"), "Restore note");
       this.popSave = h("button", { class: "btn primary", type: "button" }, "Save", h("kbd", null, modEnter));
       this.pop = h(
         "div",
@@ -2928,7 +2874,7 @@ kbd {
         this.popDrop,
         this.popThumbs,
         h("div", { class: "actions" }, this.actAttach),
-        h("div", { class: "pop-foot" }, this.popDelete, this.popRevert, this.popResolve, h("span", { class: "grow" }), this.popSave)
+        h("div", { class: "pop-foot" }, this.popDelete, this.popRevert, this.popResolve, this.popRestore, h("span", { class: "grow" }), this.popSave)
       );
       this.lCount = h("span");
       this.tabBatch = h("button", { type: "button", role: "tab", "aria-selected": "true" }, "Batch");
@@ -2963,12 +2909,11 @@ kbd {
       this.dotBadge = h("span", { class: "badge" });
       this.btn = {
         point: tb("point", icon("point"), `Point or drag an area \xB7 ${altKey}-click inside an area drops a pin`, "C"),
-        element: tb("element", icon("element"), "Pick elements", "S"),
         text: tb("text", icon("text"), "Edit text", "T"),
         list: tb("list", [icon("list"), this.listBadge], "Notes & history", "L"),
         eye: tb("eye", [icon("eye"), icon("eyeOff")], "Hide annotations", "H")
       };
-      for (const k of ["point", "element", "text", "list", "eye"]) this.btn[k].setAttribute("aria-pressed", "false");
+      for (const k of ["point", "text", "list", "eye"]) this.btn[k].setAttribute("aria-pressed", "false");
       this.goIcon = h("span", { class: "swap" }, icon("copy"), icon("check"));
       this.goLabel = h("span", { class: "tname" });
       this.go = h("button", { class: "go", type: "button", "data-tip": "Copy", "data-keys": modEnter }, this.goIcon, this.goLabel);
@@ -2983,7 +2928,6 @@ kbd {
         "div",
         { class: "tbar-tools" },
         this.btn.point,
-        this.btn.element,
         this.btn.text,
         h("span", { class: "sep", role: "separator" }),
         this.btn.list,
@@ -3004,7 +2948,6 @@ kbd {
         "div",
         { class: "root" },
         this.catcher,
-        this.hl,
         this.ehl,
         this.emarks,
         this.ering,
@@ -3130,7 +3073,7 @@ kbd {
         const b = e.target.closest("[data-action]");
         if (!b) return;
         const a = b.dataset.action;
-        if (a === "point" || a === "element" || a === "text") this.toggleMode(a);
+        if (a === "point" || a === "text") this.toggleMode(a);
         else if (a === "list") this.togglePanel("list");
         else if (a === "eye") this.setMarksHidden(!this.ui.marksHidden);
         else if (a === "overflow") this.togglePanel("overflow");
@@ -3187,6 +3130,7 @@ kbd {
       this.popSave.addEventListener("click", () => this.closeActive(true));
       this.popDelete.addEventListener("click", () => this.active && this.deleteAnn(this.active.ann));
       this.popResolve.addEventListener("click", () => this.active && this.resolveAnn(this.active.ann));
+      this.popRestore.addEventListener("click", () => this.active && this.restoreNote(this.active.ann));
       this.popRevert.addEventListener("click", () => this.active && this.revertEdit(this.active.ann));
       this.revNot.addEventListener("click", () => this.active && this.notFixed(this.active.ann));
       this.popNote.addEventListener("keydown", (e) => {
@@ -3237,7 +3181,7 @@ kbd {
       this.tabHist.addEventListener("click", () => this.setTab("history"));
       this.lClear.addEventListener("click", () => this.clearBatch());
       this.lBody.addEventListener("keydown", (e) => {
-        const items = [...this.lBody.querySelectorAll(".item")];
+        const items = [...this.lBody.querySelectorAll(".history-note, .history-advanced summary, .item")].filter((el) => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
         const i = items.indexOf(this.shadow.activeElement);
         if (i < 0) return;
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -3481,18 +3425,14 @@ kbd {
       this.tipHandle = null;
       this.tip.removeAttribute("data-open");
     }
-    // ================================================================ Modes & picking
+    // ================================================================ Modes
     toggleMode(mode) {
       this.togglePanel(null);
-      if (mode === "element" && this.mode === "element" && this.selection.length) {
-        return this.openPop(this.draft("element", { elements: this.selection.slice() }));
-      }
       this.setMode(this.mode === mode ? null : mode);
     }
     setMode(mode) {
       this.cancelMove();
       if (this.editing && mode !== "text") this.commitEdit();
-      if (this.mode !== mode) this.selection = [];
       this.mode = mode;
       this.root.toggleAttribute("data-mode", !!mode);
       this.setHoverArea(null);
@@ -3501,7 +3441,6 @@ kbd {
       if (mode) this.catcher.setAttribute("data-mode", mode);
       this.hoverEl = null;
       if (mode === "point") this.announce("Point mode. Click to drop a pin, drag to mark an area. Esc to stop.");
-      if (mode === "element") this.announce("Element mode. Click an element, Shift-click to select several, Esc to stop.");
       if (mode === "text") this.announce("Edit text mode. Click text to edit it in place, or use arrow keys and Enter. Enter saves, Esc cancels.");
       this.schedule();
     }
@@ -3531,7 +3470,7 @@ kbd {
         }
         return;
       }
-      this.setHoverArea(this.bypassArea(e) ? null : this.areaAt(x, y));
+      this.setHoverArea(e.altKey ? null : this.areaAt(x, y));
       const el = this.elementAt(x, y);
       this.pointer = { x, y };
       if (el !== this.hoverEl || this.mode === "point") {
@@ -3558,7 +3497,7 @@ kbd {
     onCatcherUp(e) {
       const d0 = this.downAt;
       this.downAt = null;
-      if (d0 && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) < 4 && !this.bypassArea(e)) {
+      if (d0 && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) < 4 && !e.altKey) {
         const hit = this.areaAt(d0.x, d0.y);
         if (hit) {
           this.drag = null;
@@ -3584,10 +3523,6 @@ kbd {
         } else this.openPop(this.draft("point", { x: d.x, y: d.y }));
         return;
       }
-      if (this.mode === "element" && d0) {
-        const el = this.elementAt(e.clientX, e.clientY);
-        if (el) this.pickElement(el, e.shiftKey || e.altKey || e.metaKey);
-      }
     }
     // The smallest saved, visible area containing the viewport point (nested areas: the inner one).
     areaAt(x, y) {
@@ -3601,9 +3536,6 @@ kbd {
         if (g.w * g.h < size) best = a, size = g.w * g.h;
       }
       return best;
-    }
-    bypassArea(e) {
-      return e.altKey || this.mode === "element" && (e.shiftKey || e.metaKey);
     }
     setHoverArea(a) {
       const id = a ? a.id : null;
@@ -3640,19 +3572,6 @@ kbd {
         }
         el = el.parentElement;
       }
-    }
-    pickElement(el, additive) {
-      if (additive) {
-        const i = this.selection.indexOf(el);
-        i >= 0 ? this.selection.splice(i, 1) : this.selection.push(el);
-        this.announce(`${this.selection.length} selected. Click without Shift, or press Enter, to write the note.`);
-        this.schedule();
-        return;
-      }
-      const elements = this.selection.includes(el) ? this.selection.slice() : [...this.selection, el];
-      this.selection = [];
-      const existing = elements.length === 1 && this.batch.annotations.find((a) => a.kind === "element" && isOpen(a) && this.isHere(a) && a.targets.length === 1 && this.elementsOf(a)[0] === el);
-      this.openPop(existing || this.draft("element", { elements }));
     }
     // Build a draft annotation. Coordinates are viewport (clientX/Y) on input.
     draft(kind, o) {
@@ -3694,6 +3613,15 @@ kbd {
         if (this.guest) ann.reviewSelectors = o.elements.map(this.guest.selector);
       }
     }
+    tapGrip({ ann, x, y }, e) {
+      if (!this.mode) return this.active?.ann === ann ? this.closeActive(true) : this.openPop(ann);
+      this.downAt = { x, y };
+      this.setHoverArea(null);
+      if (this.active) this.closeActive(true, true);
+      if (this.mode === "point") this.drag = { x, y, area: false };
+      if (this.mode === "text") this.drag = { x, y, text: true };
+      this.onCatcherUp({ clientX: x, clientY: y, altKey: e.altKey, shiftKey: e.shiftKey, metaKey: e.metaKey });
+    }
     trackPin(e) {
       const d = this.pinDown;
       if (!d || d.pointerId !== e.pointerId) return;
@@ -3704,7 +3632,10 @@ kbd {
       const moved = Math.hypot(dx, dy) >= 4;
       if (!this.moving) {
         if (!moved) {
-          if (up) this.pinDown = null;
+          if (up) {
+            this.pinDown = null;
+            if (d.handle !== d.pin) this.tapGrip(d, e);
+          }
           return;
         }
         if (!this.movable(d.ann) || !d.pin.isConnected) return this.cancelMove();
@@ -3735,22 +3666,32 @@ kbd {
       this.schedule();
     }
     animatePin(pin, box2) {
+      if (this.pinMotion?.pin === pin) return this.pinMotion.resume(box2);
       this.pinMotion?.stop();
+      const PIN_SPRING = {
+        track: { k: 700, c: 37, lift: 1.08 },
+        release: { k: 520, c: 27, lift: 1, squashPerSec: -3, maxPxPerSec: 300 },
+        leanDeg: 6,
+        restPx: 0.3,
+        restPxPerSec: 10,
+        restScale: 2e-3,
+        settleMs: 900
+      };
       const dot = h("span", { class: "drag-dot", "aria-hidden": "true" });
       const line = h("span", { class: "drag-line", "aria-hidden": "true" });
       this.root.append(line, dot);
       const rigid = prefersReducedMotion();
       let x = box2.x, y = box2.y, vx = 0, vy = 0;
       let ax = box2.ax, ay = box2.ay, lift = 1, vl = 0;
-      let raf, previous, released = false, elapsed = 0;
+      let raf, previous, releasedAt = null, resumed = false;
       const origin = () => pin.style.transformOrigin = `${box2.cx}px ${box2.cy}px`;
       const draw = () => {
         const dx = x + box2.cx - ax;
         const dy = y + box2.cy - ay;
-        const lean = -clamp(vx * 0.014, -20, 20);
+        const lean = -clamp(vx * 0.014, -PIN_SPRING.leanDeg, PIN_SPRING.leanDeg);
         pin.style.transform = `translate(${x - box2.x}px, ${y - box2.y}px) rotate(${lean}deg) scale(${lift})`;
         line.style.transform = `translate(${ax}px, ${ay}px) rotate(${Math.atan2(dy, dx)}rad) scaleX(${Math.hypot(dx, dy)})`;
-        dot.style.transform = `translate(${ax}px, ${ay}px) scale(${rigid ? 1 : released ? 1 + (lift - 1) * 5 : 1.5})`;
+        dot.style.transform = `translate(${ax}px, ${ay}px) scale(${rigid ? 1 : releasedAt !== null ? 1 + (lift - 1) * 5 : 1.5})`;
       };
       const stop = () => {
         cancelAnimationFrame(raf);
@@ -3765,23 +3706,30 @@ kbd {
         if (!rigid && raf == null) raf = requestAnimationFrame(tick);
       };
       const tick = (now) => {
+        if (resumed) {
+          previous = now;
+          resumed = false;
+        }
         const ms = previous == null ? 1e3 / 60 : clamp(now - previous, 0, 50);
         previous = now;
-        if (released && (elapsed += ms) >= 550) return stop();
+        const released = releasedAt !== null;
+        if (released && now - releasedAt >= PIN_SPRING.settleMs) return stop();
+        const { k, c, lift: targetLift } = released ? PIN_SPRING.release : PIN_SPRING.track;
         const tx = ax + box2.x - box2.ax;
         const ty = ay + box2.y - box2.ay;
         const steps = Math.ceil(ms / (1e3 / 120));
         for (let i = 0; i < steps; i++) {
           const dt = ms / steps / 1e3;
-          vx += (600 * (tx - x) - 24 * vx) * dt;
-          vy += (600 * (ty - y) - 24 * vy) * dt;
-          vl += (600 * ((released ? 1 : 1.08) - lift) - 24 * vl) * dt;
+          vx += (k * (tx - x) - c * vx) * dt;
+          vy += (k * (ty - y) - c * vy) * dt;
+          vl += (k * (targetLift - lift) - c * vl) * dt;
           x += vx * dt;
           y += vy * dt;
           lift += vl * dt;
         }
+        if (released && Math.hypot(tx - x, ty - y) < PIN_SPRING.restPx && Math.hypot(vx, vy) < PIN_SPRING.restPxPerSec && Math.abs(lift - 1) < PIN_SPRING.restScale) return stop();
         draw();
-        if (!released && Math.hypot(tx - x, ty - y, vx, vy, vl, 1.08 - lift) < 0.01) {
+        if (!released && Math.hypot(tx - x, ty - y, vx, vy, vl, targetLift - lift) < 0.01) {
           raf = previous = null;
           return;
         }
@@ -3790,6 +3738,13 @@ kbd {
       this.pinMotion = {
         pin,
         stop,
+        resume(rest) {
+          releasedAt = null;
+          resumed = true;
+          pin.removeAttribute("data-settling");
+          this.place(rest);
+          wake();
+        },
         move(px, py) {
           ax = px;
           ay = py;
@@ -3802,8 +3757,14 @@ kbd {
         },
         release() {
           if (rigid) return stop();
-          released = true;
-          vl = -3;
+          const speed = Math.hypot(vx, vy);
+          if (speed > PIN_SPRING.release.maxPxPerSec) {
+            const scale = PIN_SPRING.release.maxPxPerSec / speed;
+            vx *= scale;
+            vy *= scale;
+          }
+          releasedAt = performance.now();
+          vl = PIN_SPRING.release.squashPerSec;
           pin.setAttribute("data-settling", "");
           wake();
         },
@@ -3984,12 +3945,6 @@ kbd {
     onKey(e) {
       if (e.isComposing || e.keyCode === 229) return;
       if (!this.loaded || this.archiving || this.guest?.isIdle() || this.guest?.isDialogOpen()) return;
-      if (this.cancelHold && e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        return this.cancelHold();
-      }
-      if (this.cancelHold) return;
       if (e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === "KeyD") {
         e.preventDefault();
         e.stopPropagation();
@@ -3998,7 +3953,13 @@ kbd {
       }
       if (this.ui.hidden) return;
       const path = e.composedPath();
-      if (path.includes(this.host) && path[0]?.dataset?.fx === "complete" && !e.metaKey && !e.ctrlKey && (e.key === " " || e.key === "Enter")) return;
+      if (e.key === " " || e.key === "Enter") {
+        if (e.repeat && path.includes(this.toast)) return e.preventDefault();
+        if (path.includes(this.host) && path[0]?.dataset?.fx === "complete") {
+          if (e.repeat || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) e.preventDefault();
+          if (!e.metaKey && !e.ctrlKey) return;
+        }
+      }
       if (path.includes(this.toolbar) && (e.key.startsWith("Arrow") || e.key === "Enter" && !e.metaKey && !e.ctrlKey)) return;
       if (this.editing) return this.onEditKey(e);
       if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === "KeyD") {
@@ -4036,7 +3997,7 @@ kbd {
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (this.mode === "text" && e.key === "Enter" && this.editSelection()) return void stop();
-      if ((this.mode === "element" || this.mode === "text") && this.navigatePick(e)) return;
+      if (this.mode === "text" && this.navigatePick(e)) return;
       if (path.includes(this.menu) || path.includes(this.pop)) return;
       if (e.key === ".") return void (stop(), e.repeat || this.setPeek(true));
       const k = e.code;
@@ -4044,7 +4005,6 @@ kbd {
       if (k === "KeyC" && e.shiftKey && !e.repeat) stop(), this.primaryAction();
       else if (e.shiftKey) return;
       else if (k === "KeyC" || k === "KeyP") stop(), this.toggleMode("point");
-      else if (k === "KeyS" || k === "KeyV") stop(), this.toggleMode("element");
       else if (k === "KeyT") stop(), this.toggleMode("text");
       else if (k === "KeyL") stop(), this.togglePanel("list");
       else if (k === "KeyH") stop(), this.setMarksHidden(!this.ui.marksHidden);
@@ -4055,12 +4015,8 @@ kbd {
       if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter"].includes(k)) return false;
       let el = this.hoverEl;
       if (k === "Enter") {
-        if (this.mode === "text") {
-          if (!el) return false;
-          this.startEditEl(el);
-        } else if (el) this.pickElement(el, e.shiftKey);
-        else if (this.selection.length) this.openPop(this.draft("element", { elements: this.selection.slice() }));
-        else return false;
+        if (!el) return false;
+        this.startEditEl(el);
       } else if (!el) el = document.querySelector("main") || document.body.firstElementChild;
       else if (k === "ArrowUp") el = el.parentElement && el.parentElement !== document.documentElement ? el.parentElement : el;
       else if (k === "ArrowDown") el = el.firstElementChild || el;
@@ -4080,7 +4036,6 @@ kbd {
       if (this.confirmEl.hasAttribute("data-open")) return this.closeConfirm(), true;
       if (this.panel) return this.togglePanel(null), true;
       if (this.active) return this.closeActive(false), true;
-      if (this.selection.length) return this.selection = [], this.schedule(), true;
       if (this.mode) return this.setMode(null), true;
       return false;
     }
@@ -4375,16 +4330,27 @@ kbd {
         return el ? visibleText(el, 80) : "\u2205";
       }).join(" | ");
     }
+    // Selector-only snapshots need their first live description and fingerprint together.
+    restoreElementTarget(a, el) {
+      delete a._els;
+      a.targets[0] = describe(el, { style: true });
+      a.fp = this.fingerprint(a);
+    }
     // Never clears anything: flags `changed` (sticky until the note is opened or resolved) and
     // `detached` (target gone; the note moves to the list's Detached section until it comes back).
     checkTargets() {
       if (!this.batch || this.settling || this.archiving) return;
       let dirty = false;
       for (const a of this.batch.annotations) {
-        if (a.resolved || !a.fp || a.fp.missing || !this.isHere(a)) continue;
+        if (a.resolved || !a.fp || !this.isHere(a)) continue;
+        if (a.fp.missing && !needsElementDescription(a)) continue;
         if (a.kind === "text" && this.editing) continue;
         const el = resolve(a.fp.sel);
         const detached = !el;
+        if (el && a.fp.missing) {
+          this.restoreElementTarget(a, el);
+          dirty = true;
+        }
         if (!!a.detached !== detached) {
           a.detached = detached || void 0;
           dirty = true;
@@ -4432,57 +4398,42 @@ kbd {
       if (!silent) this.showToast({ msg: `Resolved note ${i + 1}`, undo: () => this.undoEntry(entry) });
     }
     unresolveAnn(ann) {
-      if (ann.resolved) this.record(`Reopen note ${this.batch.annotations.indexOf(ann) + 1}`, [this.stateOf(ann)]);
+      const entry = ann.resolved && this.record(`Reopen note ${this.batch.annotations.indexOf(ann) + 1}`, [this.stateOf(ann)]);
       delete ann.resolved;
       delete ann._leaving;
       ann.fp = this.fingerprint(ann);
       this.persist();
       this.flush();
       this.schedule();
+      return entry;
+    }
+    restoreNote(ann) {
+      if (this.archiving || !ann || !ann.resolved) return;
+      const n = this.batch.annotations.indexOf(ann) + 1;
+      const entry = this.unresolveAnn(ann);
+      if (this.active?.ann === ann) {
+        this.active.before = this.stateOf(ann);
+        this.syncPopStatus(ann);
+        this.popNote.focus({ preventScroll: true });
+      } else this.openPop(ann);
+      this.announce(`Note ${n} restored`);
+      this.showToast({ msg: `Restored note ${n}`, undo: () => this.undoEntry(entry) });
     }
     completeButton() {
-      const b = h(
-        "button",
-        { type: "button", class: "btn primary hold", "data-fx": "complete", "aria-label": "Complete round, press and hold", "data-tip": "Hold to complete" },
-        h("span", null, "Complete round"),
-        h("span", { class: "hold-status" })
-      );
-      const tip = () => {
-        if (!this.ui.heldRound && !this.cancelHold && this.batch.annotations.length) this.showTip(b, true);
-      };
-      for (const type of ["pointerenter", "focus"]) b.addEventListener(type, tip);
-      for (const type of ["pointerleave", "blur"]) b.addEventListener(type, () => this.hideTip());
-      bindHold(b, {
-        start: (abort) => {
-          if (this.archiving || this.cancelHold) return false;
-          this.hideTip();
-          if (!this.batch.annotations.length) {
-            this.completeRound();
-            return false;
-          }
-          this.cancelHold = abort;
-          this.announce("Keep holding to complete the round");
-          return true;
-        },
-        cancel: () => {
-          this.cancelHold = null;
-          this.announce("Cancelled");
-        },
-        commit: (input) => {
-          this.cancelHold = null;
-          this.completeRound(input);
-        },
-        hint: () => this.showToast({ msg: this.batch.annotations.length ? b.dataset.tip : "Nothing in this round yet" })
+      const b = h("button", { type: "button", class: "btn primary complete", "data-fx": "complete" }, "Complete round");
+      b.addEventListener("click", (e) => {
+        if (!b.closest("[data-open]") || performance.now() < this.completeAfter) return;
+        this.completeRound(e.detail === 0 ? "keyboard" : "pointer");
       });
       return b;
     }
-    completeRound(held = false) {
+    completeRound(input) {
       if (this.archiving) return;
       if (!this.batch.annotations.length) return this.showToast({ msg: "Nothing in this round yet" });
-      return this.finishRound(true, held);
+      return this.finishRound(true, input);
     }
     // Archive the round to History (re-copyable) and start the next one, with a short exit fade.
-    async finishRound(carry, held = false) {
+    async finishRound(carry, input, signatures) {
       if (this.archiving) return;
       this.endReview();
       this.closeActive(true, true);
@@ -4492,6 +4443,15 @@ kbd {
       const b = this.snapshot();
       const n = b.round || 1;
       const at = Date.now();
+      let resolved = 0;
+      if (signatures) {
+        for (const a of b.annotations) {
+          if (isOpen(a) && signatures.get(a.id) === copySignature(a)) {
+            a.resolved = at;
+            resolved++;
+          }
+        }
+      }
       const open = b.annotations.filter(isOpen);
       const archived = { ...b, id: `r_${at}_${uid()}`, status: "round", round: n, completedAt: at, copiedAt: b.copiedAt || null, copies: b.copies || [], carried: carry ? open.length : 0 };
       const next = newDraft(n + 1);
@@ -4513,11 +4473,9 @@ kbd {
       this.archiving = false;
       this.host.inert = false;
       this.root.removeAttribute("data-leaving");
+      if (!saved && signatures) return this.showToast({ msg: `Round ${n} copied but not completed`, detail: "Your notes were kept open.", error: true });
       if (!saved) return this.showToast({ msg: `Could not archive Round ${n}`, detail: "Your draft is unchanged. Try again.", error: true });
-      if (held && !this.ui.heldRound) {
-        this.ui.heldRound = true;
-        this.store.saveUI(this.ui);
-      }
+      if (input) this.completeAfter = performance.now() + 600;
       const restore = { batch: this.batch, handled: this.fixHandled, applied: this.batch.annotations.filter((a) => a._applied) };
       this.history.unshift(archived);
       this.fixSeen = this.fixHandled = false;
@@ -4532,23 +4490,20 @@ kbd {
       this.resetHistory();
       this.persist(false);
       this.layout();
-      this.showRoundResult(archived, restore);
-      if (held === "keyboard") this.toast.querySelector(".btn").focus({ preventScroll: true });
-      else if (held) this.focusNotes();
+      this.showRoundResult(archived, restore, signatures && resolved);
+      if (input === "keyboard") this.toast.querySelector(".btn").focus({ preventScroll: true });
+      else if (input) this.focusNotes();
     }
-    showRoundResult(archived, restore) {
+    showRoundResult(archived, restore, resolved) {
       const n = archived.round;
-      const msg = `Round ${n} archived \xB7 Round ${n + 1} started`;
+      const msg = resolved == null ? `Round ${n} archived \xB7 Round ${n + 1} started` : `Copied and resolved ${plural(resolved, "note")} \xB7 Round ${n} archived`;
+      const kept = archived.carried;
+      const detail = resolved != null && kept ? `${plural(kept, "note")} changed while copying and ${kept === 1 ? "was" : "were"} kept open` : kept ? `${plural(kept, "unresolved note")} carried over` : "Find it under History";
       const expected = { draft: JSON.stringify(this.snapshot()), history: JSON.stringify(archived) };
       const actions = [{ label: "Undo", fn: () => this.changeRound(archived, expected, restore, true) }];
       if (archived.carried) actions.push({ label: "Archive all instead", fn: () => this.changeRound(archived, expected, restore, false) });
       this.announce(msg);
-      this.showToast({
-        msg,
-        ok: true,
-        actions,
-        detail: archived.carried ? `${plural(archived.carried, "unresolved note")} carried over` : "Find it under History"
-      });
+      this.showToast({ msg, ok: true, actions, detail });
     }
     async changeRound(archived, expected, restore, undo) {
       if (this.archiving) return this.showToast({ msg: "A round is already being saved" });
@@ -4629,7 +4584,6 @@ kbd {
       }
       const show = st && this.batch.fixDismissed !== st.sig && !blocked;
       if (!show) {
-        if (this.fixp.hasAttribute("data-open")) this.cancelHold?.();
         if (this.fixp.contains(this.shadow.activeElement)) this.btn.list.focus({ preventScroll: true });
         this.fixp.removeAttribute("data-open");
         if (!st || this.batch.fixDismissed === st.sig) this.fixSig = null;
@@ -5407,6 +5361,17 @@ kbd {
       } else this.ering.removeAttribute("data-on");
     }
     // ================================================================ Popover
+    syncPopStatus(ann) {
+      this.popRevert.style.display = ann.kind === "text" && !ann.resolved ? "" : "none";
+      this.popResolve.style.display = ann.draft || ann.resolved ? "none" : "";
+      this.popRestore.style.display = ann.resolved ? "" : "none";
+      this.popNum.toggleAttribute("data-resolved", !!ann.resolved);
+      const name = ann.resolved ? `Note ${this.popNum.textContent}, resolved` : "Note";
+      if (ann.resolved) this.popNum.title = name;
+      else this.popNum.removeAttribute("title");
+      this.pop.setAttribute("aria-label", name);
+      this.renderReview(ann);
+    }
     openPop(ann) {
       this.cancelMove();
       if (this.active && this.active.ann !== ann) this.closeActive(true, true);
@@ -5428,7 +5393,7 @@ kbd {
         titleText = `${ed.attr === "placeholder" ? "Placeholder edit" : "Text edit"} on ${t.tag} \u201C${norm(ed.segment.before).slice(0, 28) || "\u2205"}\u201D`;
         sub = t.selector;
       } else {
-        titleText = `${t.component?.name ? t.component.name + " \xB7 " : ""}${shortLabel(this.elementsOf(ann)[0] || { localName: t.tag, id: "", classList: t.classes })}`;
+        titleText = `${t.component?.name ? t.component.name + " \xB7 " : ""}${shortLabel(this.elementsOf(ann)[0] || { localName: t.tag || KIND_LABEL.element, id: "", classList: t.classes || [] })}`;
         sub = t.selector + (ann.targets.length > 1 ? `  +${ann.targets.length - 1}` : "");
       }
       this.popTitle.textContent = titleText;
@@ -5438,10 +5403,8 @@ kbd {
       const isText = ann.kind === "text";
       this.popDelete.style.visibility = ann.draft ? "hidden" : "visible";
       this.popDelete.style.display = isText ? "none" : "";
-      this.popRevert.style.display = isText && !ann.resolved ? "" : "none";
-      this.popResolve.style.display = ann.draft || ann.resolved ? "none" : "";
       this.renderDiff(ann);
-      this.renderReview(ann);
+      this.syncPopStatus(ann);
       this.popNote.placeholder = isText ? "Optional note: why this wording? Paste or drop images or files here." : "What should change? Paste or drop images, videos or files here.";
       if (ann.changed) {
         delete ann.changed;
@@ -5507,7 +5470,6 @@ kbd {
       if (edited) this.record(`${!ann.draft && empty && save ? "Delete" : "Edit"} note ${b.index + 1}`, [b]);
       if (ann.draft && !empty && save) this.changed(ann);
       else if (!ann.draft && empty && save) this.batch.annotations = this.batch.annotations.filter((x) => x !== ann);
-      this.selection = [];
       this.persist();
       this.flush();
       this.schedule();
@@ -5518,12 +5480,14 @@ kbd {
       if (this.guest && name === "menu") return;
       const next = name && this.panel === name ? null : name;
       if (this.panel === next) return;
-      this.cancelHold?.();
       const focus = this.shadow.activeElement;
       const back = (el) => (this.compact ? this.btn.overflow : el).focus({ preventScroll: true });
       if (focus && this.panel === "menu" && this.menu.contains(focus)) back(this.more);
       if (focus && this.panel === "list" && this.list.contains(focus)) back(this.btn.list);
       if (focus && this.panel === "overflow" && this.omenu.contains(focus)) this.btn.overflow.focus({ preventScroll: true });
+      this.previewHistory();
+      this.historySelection = null;
+      this.historyAdvanced = null;
       this.list.removeAttribute("data-open");
       this.menu.removeAttribute("data-open");
       this.omenu.removeAttribute("data-open");
@@ -5538,7 +5502,7 @@ kbd {
         this.renderList();
         this.list.setAttribute("data-open", "");
         this.placeNear(this.list);
-        (this.lBody.querySelector(".item, .btn") || this.tabBatch).focus({ preventScroll: true });
+        (this.lBody.querySelector(".history-note, .history-advanced summary, .item, .btn") || this.tabBatch).focus({ preventScroll: true });
       } else if (next === "menu") {
         this.renderMenu();
         this.more.setAttribute("aria-expanded", "true");
@@ -5555,24 +5519,27 @@ kbd {
       this.updateFixPrompt();
     }
     setTab(tab) {
+      this.previewHistory();
+      this.historySelection = null;
+      this.historyAdvanced = null;
       this.tab = tab;
       this.tabBatch.setAttribute("aria-selected", String(tab === "batch"));
       this.tabHist.setAttribute("aria-selected", String(tab === "history"));
       this.renderList();
       this.placeNear(this.list);
     }
-    renderList() {
+    renderList(keepAdvanced = false) {
       const b = this.batch;
       const open = b.annotations.filter((a) => !a.resolved);
       const n = open.length;
       const nAtt = allAtts(b).length;
       const nNew = open.filter((a) => isNewSinceCopy(b, a)).length;
       this.lCount.textContent = `Round ${b.round || 1}${b.copiedAt ? " \xB7 copied" : ""} \xB7 ${plural(n, "note")}${nNew ? ` \xB7 ${nNew} new since copy` : ""} \xB7 ${plural(nAtt, "file")}`;
-      if (this.tab !== "batch") this.cancelHold?.();
       this.lFootInfo.textContent = "";
       for (const el of [this.lClear, this.lComplete]) el.style.display = this.tab === "batch" ? "" : "none";
       this.lClear.disabled = !b.annotations.length;
-      if (this.tab === "history") return this.renderHistory();
+      this.list.toggleAttribute("data-history", this.tab === "history" && !!this.history.length);
+      if (this.tab === "history") return this.renderHistory(keepAdvanced);
       const nodes = [];
       if (!b.annotations.length) {
         nodes.push(
@@ -5652,13 +5619,159 @@ kbd {
       this.togglePanel(null);
       this.openPop(ann);
     }
-    renderHistory() {
+    historyGeometry(a) {
+      if (!this.isHere(a) || !canRestore(a)) return null;
+      return this.geom({ ...a, _anchor: null, _els: null });
+    }
+    historyStatus(a, g = this.historyGeometry(a)) {
+      return !this.isHere(a) ? "On " + a.route : g ? "On this page" : "Target not found";
+    }
+    previewHistory(a, status, scroll = false) {
+      this.historyPreview?.remove();
+      this.historyPreview = this.previewAnn = null;
+      if (!a) return;
+      const g = this.historyGeometry(a);
+      status.textContent = this.historyStatus(a, g);
+      if (!g) return;
+      this.previewAnn = { a, status };
+      this.historyPreview = h("div", { class: "history-preview", "aria-hidden": "true", "data-kind": a.kind });
+      this.root.insertBefore(this.historyPreview, this.list);
+      this.positionHistoryPreview(g);
+      if (scroll) {
+        const behavior = prefersReducedMotion() ? "instant" : "smooth";
+        if (ON_ELEMENT(a)) this.elementsOf({ ...a })[0]?.scrollIntoView({ block: "center", inline: "center", behavior });
+        else scrollBy({ left: g.x + g.w / 2 - innerWidth / 2, top: g.y + g.h / 2 - innerHeight / 2, behavior });
+      }
+    }
+    positionHistoryPreview(g = this.historyGeometry(this.previewAnn.a)) {
+      if (!g) {
+        this.previewAnn.status.textContent = "Target not found";
+        return this.previewHistory();
+      }
+      const r = this.previewAnn.a.kind === "point" ? 8 : 0;
+      Object.assign(this.historyPreview.style, {
+        left: g.x - r + "px",
+        top: g.y - r + "px",
+        width: (2 * r || g.w) + "px",
+        height: (2 * r || g.h) + "px"
+      });
+    }
+    historyRow(group, index) {
+      const { versions } = group;
+      const v = versions[0];
+      const a = v.ann;
+      const status = h("span", { class: "s", id: "history-status-" + index }, this.historyStatus(a));
+      const preview = () => this.previewHistory(a, status);
+      const clear = () => {
+        if (this.previewAnn?.a === a) this.previewHistory();
+      };
+      return h(
+        "button",
+        {
+          class: "history-note",
+          type: "button",
+          "aria-describedby": status.id,
+          onpointerenter: (e) => {
+            if (e.pointerType !== "touch") preview();
+          },
+          onpointerleave: clear,
+          onfocus: preview,
+          onblur: clear,
+          onclick: () => {
+            this.historySelection = { key: group.key, version: 0, scroll: this.lBody.scrollTop };
+            this.renderHistory();
+          }
+        },
+        h("b", null, snapshotLabel(v), versions.length > 1 ? " \xB7 " + plural(versions.length, "version") : ""),
+        h("span", { class: "n" }, snapshotText(a)),
+        h("span", { class: "s", title: a.route }, KIND_LABEL[a.kind], " \xB7 ", a.route),
+        h("span", { class: "when" }, plural(a.attachments.length, "file"), v.at ? " \xB7 " + fmtTime(v.at) : ""),
+        status
+      );
+    }
+    renderHistoryDetail(group, index) {
+      const selection = this.historySelection;
+      const v = group.versions[selection.version];
+      const a = v.ann;
+      const action = (label, onclick, attrs) => h("button", { type: "button", class: "btn", onclick, ...attrs }, label);
+      const back = action("Back", () => {
+        this.historySelection = null;
+        this.renderHistory();
+        this.lBody.scrollTop = selection.scroll;
+        this.lBody.querySelectorAll(".history-note")[index]?.focus({ preventScroll: true });
+      });
+      const status = h("span", { role: "status" });
+      const here = this.isHere(a);
+      const found = this.historyGeometry(a);
+      status.textContent = this.historyStatus(a, found);
+      const show = found ? action("Show on page", () => this.previewHistory(a, status, true)) : !here && sameOriginPath(a.route, location.origin) ? action("Go to " + a.route, () => this.goToNote({ route: a.route })) : null;
+      const notes = this.batch.annotations;
+      const liveIndex = notes.findIndex((n) => n.id === restoreId(v));
+      const existing = notes[liveIndex];
+      const restore = existing ? [h("small", null, "Already in this round as #" + (liveIndex + 1)), action("Focus note", () => existing.resolved || existing.detached ? this.openPopDetached(existing) : this.goToNote(existing))] : [
+        action("Restore", () => this.restoreHistory(v), { class: "btn primary", disabled: !canRestore(a) }),
+        canRestore(a) ? h("small", null, "Restores as #" + (notes.length + 1)) : null
+      ];
+      const versions = group.versions.map((version, i) => action(snapshotLabel(version), () => {
+        selection.version = i;
+        this.renderHistory();
+      }, { "aria-pressed": String(i === selection.version), title: fmtTime(version.at) }));
+      this.lBody.replaceChildren(h(
+        "div",
+        { class: "history-detail" },
+        back,
+        h("h3", null, snapshotLabel(v)),
+        h("span", { class: "mono" }, KIND_LABEL[a.kind], " \xB7 ", a.route),
+        h("div", { class: "history-content" }, snapshotText(a)),
+        a.attachments.map((file) => h("span", null, file.name || file.id || "Attachment")),
+        a.created ? h("small", null, "Created " + fmtTime(a.created)) : null,
+        v.at ? h("small", null, "Archived " + fmtTime(v.at)) : null,
+        status,
+        h("div", { class: "history-actions" }, show, restore),
+        versions.length > 1 ? [h("b", null, "Versions"), h("div", { class: "history-actions" }, versions)] : null
+      ));
+      this.lBody.scrollTop = 0;
+      back.focus({ preventScroll: true });
+    }
+    restoreHistory(v) {
+      const notes = this.batch.annotations;
+      if (notes.some((a2) => a2.id === restoreId(v))) return this.renderHistory();
+      const a = restoredNote(v, Date.now());
+      if (needsElementDescription(a)) {
+        const sel = a.targets[0].selector;
+        const el = this.isHere(a) && resolve(sel);
+        if (el) this.restoreElementTarget(a, el);
+        else {
+          if (this.isHere(a)) a.detached = true;
+          a.fp = { sel, missing: true };
+        }
+      } else a.fp = this.fingerprint(a);
+      const entry = this.record("Restore note " + (notes.length + 1), [{ id: a.id, index: notes.length, state: null }]);
+      notes.push(a);
+      if (a.kind === "text" && this.isHere(a)) this.syncEdit(a);
+      this.persist();
+      this.flush();
+      this.schedule();
+      this.showToast({ msg: "Restored as #" + notes.length, detail: "Was " + snapshotLabel(v), undo: () => this.undoEntry(entry) });
+    }
+    renderHistory(keepAdvanced = false) {
+      const expanded = keepAdvanced && this.historyAdvanced?.open;
+      this.historyAdvanced = null;
+      this.previewHistory();
       if (!this.history.length) {
-        this.lBody.replaceChildren(h("div", { class: "empty" }, h("b", null, "No completed rounds yet"), "Complete round archives the round here so you can copy it again later."));
+        this.lBody.replaceChildren(h("div", { class: "empty" }, h("b", null, "No notes in History yet"), "Complete round or Copy for chat & resolve archives your notes here."));
         return;
       }
       const target = this.targets.get(this.ui.target);
-      this.lBody.replaceChildren(
+      const groups = historyNotes(this.history);
+      const selected = this.historySelection;
+      const index = selected ? groups.findIndex((g) => g.key === selected.key) : -1;
+      if (index >= 0 && groups[index].versions[selected.version]) return this.renderHistoryDetail(groups[index], index);
+      this.historySelection = null;
+      const advanced = h(
+        "details",
+        { class: "history-advanced" },
+        h("summary", { class: "sec" }, "Advanced: round tools"),
         ...this.history.map((hb) => {
           const copies = hb.copies || [];
           const last = copies[copies.length - 1];
@@ -5680,7 +5793,7 @@ kbd {
             }
             this.history = this.history.filter(({ id }) => id !== hb.id);
             this.releaseBlobs(blobIds(hb));
-            if (!this.destroyed) this.renderList();
+            if (!this.destroyed) this.renderList(this.historyAdvanced === advanced);
           });
           return h(
             "div",
@@ -5702,6 +5815,9 @@ kbd {
           );
         })
       );
+      if (expanded) advanced.open = true;
+      this.historyAdvanced = advanced;
+      this.lBody.replaceChildren(...groups.map((group, i) => this.historyRow(group, i)), advanced);
     }
     focusAnn(ann) {
       this.togglePanel(null);
@@ -5766,8 +5882,27 @@ kbd {
         });
         return b;
       });
+      const label = "Copy for chat & resolve";
+      const resolve2 = h(
+        "button",
+        { type: "button", class: "mi", role: "menuitem", "data-action": "copy-resolve", "aria-label": label },
+        icon("check"),
+        h(
+          "span",
+          { class: "tx" },
+          h("span", { class: "action-title" }, label),
+          h("span", { class: "d" }, "Copies every open note, resolves them and completes the round")
+        )
+      );
+      resolve2.addEventListener("click", (e) => {
+        this.togglePanel(null);
+        this.runTarget(this.targets.get("chat"), this.batch, { scope: "all", resolve: true, input: e.detail === 0 ? "keyboard" : "pointer" });
+      });
+      if (!this.guest) items.push(h("div", { class: "menu-sep", role: "separator" }), resolve2);
+      const restoreAction = this.shadow.activeElement?.dataset?.action === "copy-resolve";
       const focused = this.shadow.activeElement?.dataset?.target;
       this.menuList.replaceChildren(...items);
+      if (restoreAction) resolve2.focus({ preventScroll: true });
       if (focused) this.menuList.querySelector(`[data-target="${focused}"]`)?.focus({ preventScroll: true });
     }
     // '⋯ More' (compact toolbar): the secondary toolbar actions as menu items, plus the theme row.
@@ -5940,6 +6075,8 @@ kbd {
         return;
       }
       const isDraft = batch === this.batch;
+      if (opts.resolve && !isDraft) return;
+      const round = batch.round;
       if (isDraft && this.active) this.closeActive(true, true);
       let payload = batch;
       let chosen = null;
@@ -5978,15 +6115,19 @@ kbd {
         const number = new Map(batch.annotations.map((a, i) => [a, i + 1]));
         payload = { ...batch, scope, annotations: chosen.map((a) => ({ ...a, route: a.route || this.route, number: number.get(a) })) };
       }
+      if (opts.resolve && !payload.annotations.length) return this.showToast({ msg: "This round has nothing to copy." });
       if (target.finishes && !payload.annotations.length && !opts.force) {
         this.showToast({ msg: "This round has nothing to copy.", action: { label: "Copy anyway", fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
         return;
       }
+      const signatures = opts.resolve && new Map(chosen.map((a) => [a.id, copySignature(a)]));
+      if (signatures) payload.annotations = payload.annotations.map(cloneAnn);
       this.busy = true;
       this.send.setAttribute("data-busy", "");
-      let res;
+      let res, stored;
       try {
         res = await target.run(this.makeContext(payload));
+        if (signatures) stored = await this.store.getBatch(batch.id).catch(() => null);
       } catch (e) {
         if (!this.destroyed) this.showToast({ msg: `${target.label} failed`, detail: e.message || String(e), error: true });
         return;
@@ -6009,6 +6150,15 @@ kbd {
           }
           delete batch.fixDismissed;
           msg = `Copied \xB7 Round ${batch.round || 1}`;
+          if (signatures) {
+            if (batch !== this.batch || round !== batch.round || this.archiving || stored === null || stored && stored.round !== round) {
+              this.showToast({ msg, ok: true });
+              return res;
+            }
+            this.lastResult = { target: target.id, ...res };
+            await this.finishRound(true, opts.input, signatures);
+            return res;
+          }
           this.persist();
           await this.flush();
           this.schedule();
@@ -6016,7 +6166,7 @@ kbd {
           await this.store.putBatch(batch);
           msg = `Copied \xB7 Round ${batch.round || "?"} (History)`;
         }
-        if (this.panel === "list") this.renderList();
+        if (this.panel === "list") this.renderList(!isDraft);
       }
       if (this.destroyed) return;
       this.goIcon.setAttribute("data-done", "");
@@ -6032,6 +6182,7 @@ kbd {
       if (!this.raf) this.raf = this.frame(() => (this.raf = 0, this.layout()));
     }
     layout() {
+      if (this.previewAnn) this.positionHistoryPreview();
       this.drawHighlight();
       this.drawEdits();
       this.drawOutlines();
@@ -6051,13 +6202,11 @@ kbd {
       const el = this.mode && !this.drag && !this.editing ? this.hoverEl : null;
       this.ehl.removeAttribute("data-on");
       if (!el || !el.isConnected || this.active) {
-        this.hl.removeAttribute("data-on");
         this.chip.removeAttribute("data-on");
         return;
       }
       const r = el.getBoundingClientRect();
       if (this.mode === "text") {
-        this.hl.removeAttribute("data-on");
         const t = this.editTarget(el);
         if (!t) return this.chip.removeAttribute("data-on");
         const tr = t.getBoundingClientRect();
@@ -6067,32 +6216,11 @@ kbd {
         return;
       }
       if (this.mode === "point") {
-        this.hl.removeAttribute("data-on");
-        const p2 = this.pointer || { x: r.left, y: r.top };
-        this.setChip(shortLabel(el), `${Math.round(p2.x + scrollX)}, ${Math.round(p2.y + scrollY)}`, p2.x + 14, p2.y + 18, p2.y + 18);
-        this.chip.style.transform = `translate(${clamp(p2.x + 14, 4, innerWidth - this.chip.offsetWidth - 4)}px, ${clamp(p2.y + 18, 4, innerHeight - 28)}px)`;
+        const p = this.pointer || { x: r.left, y: r.top };
+        this.setChip(shortLabel(el), `${Math.round(p.x + scrollX)}, ${Math.round(p.y + scrollY)}`, p.x + 14, p.y + 18, p.y + 18);
+        this.chip.style.transform = `translate(${clamp(p.x + 14, 4, innerWidth - this.chip.offsetWidth - 4)}px, ${clamp(p.y + 18, 4, innerHeight - 28)}px)`;
         return;
       }
-      const cs = getComputedStyle(el);
-      const n = (p2) => Math.max(0, parseFloat(cs.getPropertyValue(p2)) || 0);
-      const m = [n("margin-top"), n("margin-right"), n("margin-bottom"), n("margin-left")];
-      const b = [n("border-top-width"), n("border-right-width"), n("border-bottom-width"), n("border-left-width")];
-      const p = [n("padding-top"), n("padding-right"), n("padding-bottom"), n("padding-left")];
-      const M = this.hl.firstChild;
-      const B = M.firstChild;
-      const P2 = B.firstChild;
-      const C = P2.firstChild;
-      const box2 = (node, w, hgt, widths) => {
-        Object.assign(node.style, { left: "0px", top: "0px", width: `${Math.max(0, w)}px`, height: `${Math.max(0, hgt)}px` });
-        if (widths) node.style.borderWidth = widths.map((x) => x + "px").join(" ");
-      };
-      box2(M, r.width + m[1] + m[3], r.height + m[0] + m[2], m);
-      box2(B, r.width, r.height, b);
-      box2(P2, r.width - b[1] - b[3], r.height - b[0] - b[2], p);
-      box2(C, r.width - b[1] - b[3] - p[1] - p[3], r.height - b[0] - b[2] - p[0] - p[2]);
-      this.hl.style.transform = `translate(${r.left - m[3]}px, ${r.top - m[0]}px)`;
-      this.hl.setAttribute("data-on", "");
-      this.setChip(shortLabel(el), `${Math.round(r.width)} \xD7 ${Math.round(r.height)}`, r.left, r.top - m[0], r.bottom + m[2]);
     }
     drawOutlines() {
       const want = /* @__PURE__ */ new Map();
@@ -6114,7 +6242,7 @@ kbd {
         m.toggleAttribute("data-leaving", !!a._leaving);
         m.toggleAttribute("data-hover", !a.draft && (this.hoverArea === id || this.hoverPin?.id === id || this.focusPin === id));
       }
-      const els = [...this.selection];
+      const els = [];
       if (this.active && this.active.ann.kind === "element") els.push(...this.elementsOf(this.active.ann));
       if (this.moving) {
         const { ann, x, y } = this.moving;
@@ -6127,7 +6255,6 @@ kbd {
       uniq.forEach((el, i) => {
         const r = el.getBoundingClientRect();
         const o = this.outlines.children[i];
-        o.toggleAttribute("data-soft", !this.selection.includes(el));
         place(o, { x: r.left, y: r.top, w: r.width, h: r.height });
       });
     }
@@ -6144,6 +6271,22 @@ kbd {
       this.clearAfter(this.edgeTimer);
       this.edgeTimer = this.after(() => this.edgeTarget = null, 2500);
       this.schedule();
+    }
+    nearestGrip(x, y) {
+      let best = null;
+      let distance = Infinity;
+      for (const grip of this.pins.getRootNode().elementsFromPoint(x, y)) {
+        if (!grip.matches(".grip")) continue;
+        const box2 = this.pinBoxes.get(grip.dataset.id);
+        if (!box2) continue;
+        const d = Math.hypot(box2.ax - x, box2.ay - y);
+        if (d >= distance) continue;
+        const ann = this.batch.annotations.find((a) => a.id === grip.dataset.id);
+        if (!this.movable(ann) || ann.kind !== "point") continue;
+        best = { pin: grip.previousElementSibling, handle: grip, ann, box: box2 };
+        distance = d;
+      }
+      return best;
     }
     drawPins() {
       const anns = this.batch.annotations.slice();
@@ -6173,14 +6316,21 @@ kbd {
             this.hideTip();
             if (e.button !== 0 || this.pinDown) return;
             this.draggedPin = null;
-            const a = this.batch.annotations.find((x) => x.id === id);
-            if (!this.movable(a) || this.ui.collapsed || this.ui.marksHidden || this.peek || this.ui.hidden) return;
-            const box2 = this.pinBoxes.get(id);
-            if (!box2) return;
-            const handle2 = e.currentTarget;
-            if (handle2 !== pin) handle2.setPointerCapture(e.pointerId);
-            const origin = a.kind === "area" ? this.geom(a) : { x: box2.ax, y: box2.ay };
-            this.pinDown = { pin, handle: handle2, ann: a, box: box2, pointerId: e.pointerId, x: e.clientX, y: e.clientY, origin };
+            if (this.ui.collapsed || this.ui.marksHidden || this.peek || this.ui.hidden) return;
+            let target2;
+            if (e.currentTarget !== pin) {
+              target2 = this.nearestGrip(e.clientX, e.clientY);
+              if (!target2) return;
+              target2.handle.setPointerCapture(e.pointerId);
+            } else {
+              const ann3 = this.batch.annotations.find((a) => a.id === id);
+              const box3 = this.pinBoxes.get(id);
+              if (!this.movable(ann3) || !box3) return;
+              target2 = { pin, handle: pin, ann: ann3, box: box3 };
+            }
+            const { ann: ann2, box: box2 } = target2;
+            const origin = ann2.kind === "area" ? this.geom(ann2) : { x: box2.ax, y: box2.ay };
+            this.pinDown = { ...target2, pointerId: e.pointerId, x: e.clientX, y: e.clientY, origin };
           };
           const click = (e) => {
             if (this.moving || this.draggedPin === pin && e.detail) return;
@@ -6193,7 +6343,10 @@ kbd {
           const handle = ann.kind === "point" ? h("span", { class: "grip", "data-id": id, "aria-hidden": "true" }) : pin;
           if (handle !== pin) {
             handle.addEventListener("pointerdown", down);
-            handle.addEventListener("click", click);
+            handle.addEventListener("click", (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            });
             this.pins.append(handle);
           }
           handle.addEventListener("pointerenter", (e) => {
@@ -6212,7 +6365,7 @@ kbd {
         const copied = !resolved && !!ann.copiedAt && !isNewSinceCopy(this.batch, ann);
         const needsWork = !resolved && !copied && this.batch.round > 1 && ann.created < this.batch.created;
         const state = resolved ? "Resolved" : copied ? "Copied" : needsWork ? "Needs work" : "";
-        pin.firstChild.textContent = resolved ? "\u2713" : String(i + 1);
+        pin.firstChild.textContent = String(i + 1);
         pin.toggleAttribute("data-movable", !!this.movable(ann));
         pin.toggleAttribute("data-resolved", resolved);
         pin.toggleAttribute("data-needs-work", needsWork);
@@ -6220,7 +6373,7 @@ kbd {
         pin.toggleAttribute("data-changed", !!ann.changed);
         pin.toggleAttribute("data-new", !resolved && isNewSinceCopy(this.batch, ann));
         pin.title = ann.changed ? "Changed, check it" : state;
-        pin.setAttribute("aria-label", `Note ${i + 1}${state ? " (" + state.toLowerCase() + ")" : ""}${ann.changed ? " (changed, check it)" : ""}${ann.note ? ": " + ann.note.slice(0, 60) : ""}.${resolved ? "" : " Press R to resolve."}`);
+        pin.setAttribute("aria-label", `Note ${i + 1}${state ? " (" + state.toLowerCase() + ")" : ""}${ann.changed ? " (changed, check it)" : ""}${ann.note ? ": " + ann.note.slice(0, 60) : ""}.${resolved ? " Press Enter to open and restore." : " Press R to resolve."}`);
         pin.toggleAttribute("data-active", this.active?.ann === ann);
         const g = this.geom(ann);
         if (g && !ann.draft && !resolved && (g.y + g.h < 0 || g.y >= innerHeight)) {
@@ -6257,6 +6410,7 @@ kbd {
     placePins(todo) {
       const vw = innerWidth;
       const vh = innerHeight;
+      const gap = matchMedia("(pointer: coarse)").matches ? 18 : 14;
       const sizes = todo.map(([pin]) => [pin.offsetWidth || 18, pin.offsetHeight || 18]);
       const placed = [];
       this.pinBoxes = /* @__PURE__ */ new Map();
@@ -6264,10 +6418,10 @@ kbd {
       const live = /* @__PURE__ */ new Set();
       todo.forEach(([pin, ann, g], i) => {
         const [w, hh] = sizes[i];
-        const anchor = ann.kind === "point" ? { kind: "point", x: g.x, y: g.y } : { kind: "box", box: { l: g.x, t: g.y, r: g.x + g.w, b: g.y + g.h } };
+        const anchor = ann.kind === "point" ? { kind: "point", x: g.x, y: g.y, gap } : { kind: "box", box: { l: g.x, t: g.y, r: g.x + g.w, b: g.y + g.h } };
         const { near, samples } = neighbourhood(anchor, w, hh);
         const complete = near.l >= 0 && near.t >= 0 && near.r <= vw && near.b <= vh;
-        const key = [Math.round(g.x + scrollX), Math.round(g.y + scrollY), Math.round(g.w), Math.round(g.h), w, vw, vh, this.domVersion || 0, complete ? "" : `${scrollX},${scrollY}`].join(",");
+        const key = [Math.round(g.x + scrollX), Math.round(g.y + scrollY), Math.round(g.w), Math.round(g.h), w, vw, vh, anchor.gap, this.domVersion || 0, complete ? "" : `${scrollX},${scrollY}`].join(",");
         live.add(ann.id);
         let hit = cache.get(ann.id);
         if (!hit || hit.key !== key) {
@@ -6287,7 +6441,11 @@ kbd {
         const box2 = { ...body, x, y, ax, ay, cx, cy };
         this.pinBoxes.set(ann.id, box2);
         if (this.moving?.pin === pin) return;
-        if (ann.kind === "point") pin.nextElementSibling.style.translate = `${ax}px ${ay}px`;
+        if (ann.kind === "point") {
+          const grip = pin.nextElementSibling;
+          grip.dataset.q = q;
+          grip.style.translate = `${ax}px ${ay}px`;
+        }
         if (this.pinMotion?.pin === pin) this.pinMotion.place(box2);
         pin.dataset.q = q;
         pin.style.setProperty("--x", `${x}px`);
@@ -6297,7 +6455,7 @@ kbd {
         pin.style.setProperty("--tx", `${tx}px`);
         pin.style.setProperty("--ty", `${ty}px`);
         const len = Math.hypot(tx - cx, ty - cy);
-        const lead = ann.kind === "point" && len > GAP * 1.5 + 2;
+        const lead = ann.kind === "point" && len > (anchor.gap ?? GAP) * 1.5 + 2;
         pin.toggleAttribute("data-lead", lead);
         if (lead) {
           pin.style.setProperty("--lx", `${cx}px`);
@@ -6409,7 +6567,6 @@ kbd {
     }
     destroy() {
       if (this.destroyed) return;
-      this.cancelHold?.();
       this.cancelMove();
       if (this.active) this.closeActive(true, true);
       else if (this.saveT) this.flush();
