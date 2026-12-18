@@ -163,6 +163,26 @@ test('resolve, Resolve-style batch, delete, complete round and undo/redo: pins a
 const markOf = (page, id) => ui(page, `.marks .outline[data-id="${id}"]`);
 const inside = (r, fx = 0.5, fy = 0.5) => ({ x: Math.round(r.x + r.w * fx), y: Math.round(r.y + r.h * fy) });
 
+test('dragging a scrolled area into the page margin matches a fresh draft', async ({ browser }) => {
+  const { context, page, errors } = await open(browser);
+  await page.addStyleTag({ content: 'body { margin: 32px; min-height: 200vh } body > :not(hitmark-overlay) { display: none }' });
+  await page.keyboard.press('c');
+  await area(page, { x: 100, y: 100, w: 300, h: 320 }, 'margin');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.scrollTo(0, 200));
+  const pin = ui(page, '.pins .pin');
+  await pin.hover();
+  const { x, y, width, height } = await pin.boundingBox();
+  await drag(page, { x: x + width / 2, y: y + height / 2, w: -120, h: 0 });
+  const expected = await page.evaluate(() => {
+    const rect = { left: -20, top: -100, w: 300, h: 320 };
+    return window.__hitmark.instance.draft('area', { rect }).area;
+  });
+  expect((await anns(page))[0].area).toEqual(expected);
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
 test('areas are click targets: open in any mode, hover highlight, nested drags, Alt-click pins, page untouched outside', async ({ browser }) => {
   const { context, page, errors } = await open(browser);
   // A page control outside every area, and a counter of page clicks.
