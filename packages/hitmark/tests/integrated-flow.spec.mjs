@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { completeRoundButton, ready, save, toastText, ui, writeNote } from './helpers.mjs';
+import { ready, save, toastText, ui, writeNote } from './helpers.mjs';
 
 test.use({ viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-write', 'clipboard-read'] });
 
-test('crowded pins through archive, preview, restore, failed copy and round undo', async ({ page }) => {
+test('crowded pins through archive, preview, restore, failed copy and undoing Resolve all', async ({ page }) => {
   await page.goto('/demo/');
   await ready(page);
   const draft = () => page.evaluate(() => window.__hitmark.batch().annotations);
@@ -15,7 +15,8 @@ test('crowded pins through archive, preview, restore, failed copy and round undo
   const copyResolve = async () => {
     await ui(page, '.send .more').click();
     await noPicker();
-    await page.getByRole('menuitem', { name: 'Copy for chat & resolve', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Copy for chat & resolve', exact: true }).click();
+    await ui(page, '.send .go').click();
   };
   const drag = async (x, y, endX, endY) => {
     await page.mouse.move(x, y);
@@ -67,7 +68,7 @@ test('crowded pins through archive, preview, restore, failed copy and round undo
   await page.keyboard.press('l');
   await page.getByRole('tab', { name: 'History', exact: true }).click();
   const rows = ui(page, '.history-note');
-  await expect(rows.locator('b')).toHaveText([1, 2, 3, 4, 5].map(n => '#' + n + ' · Round 1'));
+  await expect(rows.locator('b')).toHaveText([1, 2, 3, 4, 5].map(n => 'Round 1 · #' + n));
   await expect(ui(page, '.history-advanced')).toHaveCount(0);
   await expect(ui(page, '.panel .item:visible')).toHaveCount(0);
 
@@ -124,7 +125,7 @@ test('crowded pins through archive, preview, restore, failed copy and round undo
   expect(await rounds()).toEqual([1]);
   await page.keyboard.press('l');
   await ui(page, '.tabs button').first().click();
-  await completeRoundButton(page);
+  await ui(page, '.panel-foot').getByRole('button', { name: 'Resolve all', exact: true }).click();
   await toastText(page, 'All notes resolved · Find them in History');
   await ui(page, '.toast .btn').first().click();
   await toastText(page, 'Undid: Resolve 2 notes');

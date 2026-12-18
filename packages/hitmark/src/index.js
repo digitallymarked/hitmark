@@ -35,7 +35,7 @@ export function mountHitmark({ companion, projectKey, targets } = {}) {
     history: () => instance.history,
     getMarkdown: () => toMarkdown({ ...instance.batch, page: instance.batch.page || pageMetaSafe() }),
     getJSON: () => toJSON(instance.batch),
-    copy: (targetId, opts) => instance.runTarget(instance.targets.get(targetId || instance.ui.target), undefined, opts),
+    copy: (targetId, opts) => instance.runTarget(targetId ? instance.targets.get(targetId) : instance.defaultTarget(), undefined, opts),
     round: () => ({ round: instance.batch.round, copied: !!instance.batch.copiedAt, copies: (instance.batch.copies || []).length }),
     resolve: live((n) => instance.resolveAnn(instance.batch.annotations.find(a => a.number === n))),
     resolveAll: live(() => instance.resolveAll()),
@@ -50,7 +50,7 @@ export function mountHitmark({ companion, projectKey, targets } = {}) {
       instance.renderGo();
       return () => {
         if (!off() || instance.destroyed) return;
-        if (!instance.targets.get(instance.ui.target)) instance.ui.target = 'chat';
+        if (!instance.defaultTarget()) instance.ui.target = 'chat';
         instance.renderGo();
       };
     },

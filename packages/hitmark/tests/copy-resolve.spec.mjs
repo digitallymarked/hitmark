@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { ready, toastText, ui } from './helpers.mjs';
 
-const item = (page) => page.getByRole('menuitem', { name: 'Copy for chat & resolve', exact: true });
+const item = (page) => page.getByRole('menuitemradio', { name: 'Copy for chat & resolve', exact: true });
 const menu = (page) => ui(page, '.send .more').click();
 const state = (page) => page.evaluate(() => {
   const app = window.__hitmark.instance;
@@ -18,6 +18,7 @@ const add = (page, note) => page.evaluate((note) => {
 async function copy(page) {
   await menu(page);
   await item(page).click();
+  await ui(page, '.send .go').click();
 }
 
 async function pending(page) {
@@ -36,26 +37,29 @@ test.beforeEach(async ({ page, context }) => {
 
 test('keyboard menu action focuses Undo and keeps the selected target', async ({ page }) => {
   await add(page, 'Keyboard');
-  const target = (await state(page)).target;
   await menu(page);
   await expect(item(page)).toHaveAttribute('data-action', 'copy-resolve');
-  await expect(item(page)).toContainText('Copies every open note, resolves them and completes the round');
+  await expect(item(page)).toContainText('Copies all open notes, then moves unchanged notes to History');
   await ui(page, '.menu .mi').first().focus();
   await page.keyboard.press('ArrowUp');
   await expect(item(page)).toBeFocused();
   await page.keyboard.press('Enter');
+  await expect(ui(page, '.send .go')).toHaveText('Copy for chat & resolve');
+  await ui(page, '.send .go').press('Enter');
   await toastText(page, 'Copied and resolved 1 note');
   await expect(ui(page, '.toast .btn').first()).toBeFocused();
-  expect((await state(page)).target).toBe(target);
+  expect((await state(page)).target).toBe('chat-resolve');
 });
 
 test('ordinary chat copy leaves the round and notes open', async ({ page }) => {
   await add(page, 'Still here');
   await menu(page);
   await ui(page, '[data-target="chat"]').click();
+  await ui(page, '.send .go').click();
   await toastText(page, 'Copied · Round 1');
   const b = await state(page);
   expect(b.round).toBe(1);
+  expect(b.annotations[0].copiedAt).toBeTruthy();
   expect(b.annotations[0].resolved).toBeFalsy();
   expect(b.history).toEqual([]);
 });
@@ -161,13 +165,13 @@ test('archive failure leaves copied notes open after reload', async ({ page }) =
   expect(b.copies).toHaveLength(1);
 });
 
-test('another tab completing during copy prevents a second archive', async ({ page, context }) => {
+test('another tab resolving all notes during copy prevents a second archive', async ({ page, context }) => {
   await add(page, 'Keep open');
   await pending(page);
   const other = await context.newPage();
   await other.goto('/demo/');
   await ready(other);
-  await other.evaluate(() => window.__hitmark.completeRound());
+  await other.evaluate(() => window.__hitmark.resolveAll());
   await toastText(other, 'All notes resolved · Find them in History');
   await page.bringToFront();
   await page.evaluate(() => window.finishCopy());
@@ -188,6 +192,7 @@ test.describe('compact toolbar', () => {
     await ui(page, '[data-action="overflow"]').tap();
     await ui(page, '[data-more="targets"]').tap();
     await item(page).tap();
+    await ui(page, '.send .go').tap();
     await toastText(page, 'Copied and resolved 1 note');
   });
 });

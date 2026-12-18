@@ -1,5 +1,5 @@
 // A number belongs to a snapshot. Only the durable id follows a note across rounds.
-export function historyNotes(batches) {
+export function historyNotes(batches, currentRound) {
   const groups = new Map();
   const time = b => b.completedAt || b.copiedAt || 0;
   for (const batch of [...batches].sort((a, b) => time(b) - time(a))) {
@@ -14,7 +14,7 @@ export function historyNotes(batches) {
         note: a.note || '',
       };
       groups.get(key).versions.push({
-        batchId: batch.id, round: batch.round ?? null, index,
+        batchId: batch.id, round: batch.round ?? null, earlier: !!batch.round && batch.round < currentRound, index,
         number: Number.isInteger(a.number) && a.number > 0 ? a.number : index + 1, at: batch.id?.startsWith('round:') ? a.resolved || time(batch) : time(batch), ann,
       });
     });
@@ -26,7 +26,8 @@ export function historyNotes(batches) {
   return [...groups.values()];
 }
 
-export const snapshotLabel = v => '#' + v.number + (v.round ? ' · Round ' + v.round : ' · Legacy');
+export const snapshotLabel = v => v.earlier ? 'Round ' + v.round + ' · #' + v.number
+  : '#' + v.number + (v.round ? ' · Round ' + v.round : ' · Legacy');
 
 export function snapshotText({ note, edit, targets }) {
   const s = edit?.segment;

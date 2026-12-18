@@ -112,7 +112,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await page.keyboard.press('l');
     await expect(ui(page, '.panel[aria-label=Annotations]')).toHaveAttribute('data-open', '');
     await expect(ui(page, '.panel .item')).toHaveCount(4);
-    await expect(ui(page, '.panel-foot .btn')).toHaveText(['Complete round']);
+    await expect(ui(page, '.panel-foot .btn')).toHaveText(['Resolve all']);
     await expect(ui(page, '.panel')).not.toContainText(/capture|screenshot/i);
     await page.keyboard.press('Escape');
   });

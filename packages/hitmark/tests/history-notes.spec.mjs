@@ -8,10 +8,10 @@ const point = { kind: 'point', point: { x: 180, y: 120 }, route: '/demo/', targe
 const rounds = [
   { id: 'r_a', status: 'round', completedAt: 100, round: 1, annotations: [
     { ...point, id: 'first', note: 'First point' },
-    { ...point, id: 'carry', note: 'Older text', resolved: true, copiedAt: 90, attachments: [{ id: 'ref', name: 'draft.png' }] },
+    { ...point, id: 'versioned', note: 'Older text', resolved: true, copiedAt: 90, attachments: [{ id: 'ref', name: 'draft.png' }] },
   ] },
   { id: 'r_b', status: 'round', completedAt: 200, round: 2, annotations: [
-    { id: 'carry', kind: 'area', area: { x: 90, y: 80, w: 140, h: 60 }, route: '/demo/', note: 'Updated area', targets: [], attachments: [] },
+    { id: 'versioned', kind: 'area', area: { x: 90, y: 80, w: 140, h: 60 }, route: '/demo/', note: 'Updated area', targets: [], attachments: [] },
     { ...point, id: 'away', route: '/pricing', note: 'Elsewhere' },
   ] },
 ];
@@ -48,9 +48,9 @@ test('reused numbers, previews and keyboard navigation', async ({ page }) => {
   await archive(page);
   const notes = rows(page);
   await expect(notes).toHaveCount(3);
-  await expect(notes.first()).toContainText('#1 · Round 2');
+  await expect(notes.first()).toContainText('Round 2 · #1');
   await expect(notes.first()).toContainText('2 versions');
-  await expect(notes.last()).toContainText('#1 · Round 1');
+  await expect(notes.last()).toContainText('Round 1 · #1');
   const panel = ui(page, '.panel');
   await panel.evaluate(el => Promise.all(el.getAnimations().map(anim => anim.finished)));
   const box = await panel.boundingBox();
@@ -82,7 +82,7 @@ test('restore selected version once, keep archive intact and support undo', asyn
   const original = await page.evaluate(() => window.__hitmark.history());
   await rows(page).first().click();
   await expect(page.getByText('Updated area', { exact: true })).toBeVisible();
-  await button(page, '#2 · Round 1').click();
+  await button(page, 'Round 1 · #2').click();
   await expect(page.getByText('Older text', { exact: true })).toBeVisible();
   await expect(page.getByText('draft.png')).toBeVisible();
   await button(page, 'Restore').click();
@@ -94,7 +94,7 @@ test('restore selected version once, keep archive intact and support undo', asyn
   await expect(button(page, 'Focus note')).toBeVisible();
   const draft = () => page.evaluate(() => window.__hitmark.batch().annotations);
   expect(await page.evaluate(() => window.__hitmark.round().round)).toEqual(3);
-  expect(await draft()).toMatchObject([{ id: 'carry', note: 'Older text', restoredFrom: { batchId: 'r_a', round: 1 }, attachments: [{ name: 'draft.png' }] }]);
+  expect(await draft()).toMatchObject([{ id: 'versioned', note: 'Older text', restoredFrom: { batchId: 'r_a', round: 1 }, attachments: [{ name: 'draft.png' }] }]);
   expect((await draft())[0].resolved).toBeFalsy();
   expect(await page.evaluate(() => window.__hitmark.history())).toEqual(original);
   await page.keyboard.press('ControlOrMeta+z');
@@ -203,6 +203,7 @@ test('legacy restore appends to the draft, survives redo once and exports its li
   await page.keyboard.press('Escape');
   await ui(page, '.send .more').click();
   await ui(page, '[data-target="chat"]').click();
+  await ui(page, '.send .go').click();
   await toastText(page, 'Copied · Round 1');
   const markdown = await page.evaluate(() => navigator.clipboard.readText());
   expect(markdown.match(/^## \d+\./gm)).toEqual(['## 1.', '## 3.']);

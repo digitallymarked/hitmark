@@ -1,0 +1,212 @@
+import { test, expect } from '@playwright/test';
+import { ready, toastText, ui } from './helpers.mjs';
+
+const caret = (page) => ui(page, '.send .more');
+const go = (page) => ui(page, '.send .go');
+const choice = (page, id) => ui(page, `.menu [data-target="${id}"]`);
+const writes = (page) => page.evaluate(() => window.writes);
+const resolveLabel = 'Copy for chat & resolve';
+
+async function untouched(page) {
+  expect(await writes(page)).toBe(0);
+  expect(await page.evaluate(() => {
+    const app = window.__hitmark.instance;
+    return [app.batch.round, app.history.length, !!app.batch.copiedAt,
+      app.batch.annotations.some(a => a.copiedAt || a.resolved)];
+  })).toEqual([1, 0, false, false]);
+}
+
+async function select(page, id) {
+  await caret(page).click();
+  await choice(page, id).click();
+  await expect(caret(page)).toBeFocused();
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    window.writes = 0;
+    navigator.clipboard.write = navigator.clipboard.writeText = async () => { window.writes++; };
+  });
+  await page.goto('/demo/');
+  await ready(page);
+  await page.evaluate(async () => {
+    const app = window.__hitmark.instance;
+    for (const x of [120, 180]) {
+      const a = app.draft('point', { x, y: 180 });
+      a.note = 'Note ' + x;
+      app.changed(a);
+    }
+    await app.flush();
+  });
+});
+
+test('selection only changes the default and survives reload', async ({ page }) => {
+  await select(page, 'chat');
+  await untouched(page);
+  await select(page, 'chat-resolve');
+  await untouched(page);
+  await expect(go(page)).toHaveText(resolveLabel);
+  await expect(go(page)).toHaveAttribute('aria-label', /^Copy for chat & resolve \((⌘↩|Ctrl\+Enter)\)$/);
+  await page.reload();
+  await ready(page);
+  await expect(go(page)).toHaveText(resolveLabel);
+  await caret(page).click();
+  await expect(ui(page, '.menu [role=menuitemradio]')).toHaveCount(3);
+  await expect(ui(page, '.menu [role=menuitemradio][aria-checked=true]')).toHaveCount(1);
+  await expect(ui(page, '.menu .ck svg')).toHaveCount(1);
+  const selected = choice(page, 'chat-resolve');
+  await expect(selected).toBeFocused();
+  await expect(selected).toHaveAttribute('aria-checked', 'true');
+  await expect(selected.locator('.ck svg')).toBeVisible();
+});
+
+test('keyboard navigation wraps, Escape cancels, Enter and Space select', async ({ page }) => {
+  await caret(page).click();
+  for (const [key, id] of [['ArrowUp', 'chat-resolve'], ['ArrowDown', 'chat'], ['End', 'chat-resolve'], ['Home', 'chat'], ['ArrowDown', 'zip']]) {
+    await page.keyboard.press(key);
+    await expect(choice(page, id)).toBeFocused();
+  }
+  await page.keyboard.press('Escape');
+  await expect(caret(page)).toBeFocused();
+  await expect(go(page)).toHaveText('Copy for chat');
+  await caret(page).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(caret(page)).toBeFocused();
+  await expect(go(page)).toHaveText(resolveLabel);
+  await caret(page).click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Space');
+  await expect(caret(page)).toBeFocused();
+  await expect(go(page)).toHaveText('Copy for chat');
+  await untouched(page);
+});
+
+for (const activation of ['click', 'ControlOrMeta+Enter', 'Shift+C']) {
+  test(`${activation} runs the default once after selection`, async ({ page }) => {
+    await select(page, 'chat');
+    await untouched(page);
+    if (activation === 'click') await go(page).click();
+    else await page.keyboard.press(activation);
+    await toastText(page, 'Copied · Round 1');
+    expect(await writes(page)).toBe(1);
+  });
+}
+
+async function spyResolve(page) {
+  return page.evaluate(() => {
+    const app = window.__hitmark.instance;
+    const original = app.resolveCopied;
+    window.calls = [];
+    app.resolveCopied = function (signatures) {
+      window.calls.push({ map: signatures instanceof Map, entries: [...signatures] });
+      return original.call(this, signatures);
+    };
+    return app.batch.annotations.map(a => [a.id, app.copySignature(a)]);
+  });
+}
+
+test('resolve receives only copied ids once after clipboard success', async ({ page }) => {
+  const entries = await spyResolve(page);
+  await select(page, 'chat-resolve');
+  await untouched(page);
+  await page.evaluate(() => {
+    navigator.clipboard.write = () => new Promise(resolve => { window.finishCopy = resolve; });
+  });
+  await go(page).click();
+  await page.waitForFunction(() => window.finishCopy);
+  expect(await page.evaluate(() => window.calls)).toEqual([]);
+  await page.evaluate(() => window.finishCopy());
+  await toastText(page, 'Copied and resolved 2 notes');
+  expect(await page.evaluate(() => window.calls)).toEqual([{ map: true, entries }]);
+});
+
+test('failed write never resolves or marks notes', async ({ page }) => {
+  await spyResolve(page);
+  await select(page, 'chat-resolve');
+  await page.evaluate(() => {
+    navigator.clipboard.write = navigator.clipboard.writeText = async () => { throw Error('Denied'); };
+    document.execCommand = () => false;
+  });
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await toastText(page, 'Copy for chat failed');
+  expect(await page.evaluate(() => window.calls)).toEqual([]);
+  await untouched(page);
+});
+
+test('zip downloads once on primary activation', async ({ page }) => {
+  const downloads = [];
+  page.on('download', d => downloads.push(d.suggestedFilename()));
+  await select(page, 'zip');
+  await expect(go(page)).toHaveText('Export .zip');
+  await untouched(page);
+  expect(downloads).toEqual([]);
+  await go(page).click();
+  await toastText(page, 'Copied · Round 1');
+  await expect.poll(() => downloads).toEqual([expect.stringMatching(/\.zip$/)]);
+});
+
+test.describe('compact toolbar', () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 720 } });
+  test('More selects without executing until primary tap', async ({ page }) => {
+    const more = ui(page, '[data-action="overflow"]');
+    const targets = ui(page, '[data-more="targets"]');
+    await more.tap();
+    await targets.tap();
+    await choice(page, 'chat-resolve').tap();
+    await expect(ui(page, '.menu')).not.toBeVisible();
+    await expect(more).toBeFocused();
+    await untouched(page);
+    await more.tap();
+    await expect(targets).toContainText('Now: ' + resolveLabel);
+    await more.tap();
+    await go(page).tap();
+    await toastText(page, 'Copied and resolved 2 notes');
+    expect(await writes(page)).toBe(1);
+  });
+});
+
+test('non-finishing custom choices can be selected and unavailable choices are skipped', async ({ page }) => {
+  await page.evaluate(() => {
+    window.runs = 0;
+    window.__hitmark.instance.companionUrl = null;
+    window.__hitmark.registerTarget({ id: 'preview', label: 'Preview', finishes: false, run() { window.runs++; } });
+    window.__hitmark.registerTarget({ id: 'local', label: 'Local', requires: 'companion', run() {} });
+  });
+  await select(page, 'preview');
+  await expect(go(page)).toHaveText('Preview');
+  expect(await page.evaluate(() => window.runs)).toBe(0);
+  await caret(page).click();
+  await expect(choice(page, 'local')).toBeDisabled();
+  await expect(choice(page, 'preview')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(choice(page, 'chat-resolve')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await go(page).click();
+  expect(await page.evaluate(() => window.runs)).toBe(1);
+  await untouched(page);
+});
+
+test('keyboard resolve runs once and leaves only the copied notes in History', async ({ page }) => {
+  const entries = await spyResolve(page);
+  await select(page, 'chat-resolve');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await toastText(page, 'Copied and resolved 2 notes');
+  expect(await writes(page)).toBe(1);
+  await expect(ui(page, '.toast .btn').first()).toBeFocused();
+  expect(await page.evaluate(() => {
+    const app = window.__hitmark.instance;
+    return [app.batch.annotations, app.history.map(b => b.annotations.map(a => a.id))];
+  })).toEqual([[], [entries.map(([id]) => id)]]);
+  expect(await page.evaluate(() => window.calls)).toEqual([{ map: true, entries }]);
+});
+
+test('reopening focuses a selected custom choice once its companion is available', async ({ page }) => {
+  await page.evaluate(() => {
+    window.__hitmark.registerTarget({ id: 'local', label: 'Local', requires: 'companion', run() {} });
+  });
+  await select(page, 'local');
+  await caret(page).click();
+  await expect(choice(page, 'local')).toBeFocused();
+  await untouched(page);
+});

@@ -20,10 +20,10 @@ async function open(page, attachment = false) {
   await save(page);
   await page.keyboard.press('Escape');
   await page.keyboard.press('l');
-  await expect(button(page)).toHaveAccessibleName('Complete round');
+  await expect(button(page)).toHaveAccessibleName('Resolve all');
 }
 
-test('legacy preference loads with a plain Complete round button and no hold instructions', async ({ page }) => {
+test('legacy preference loads with a plain Resolve all button and no hold instructions', async ({ page }) => {
   await page.evaluate(() => {
     const app = window.__hitmark.instance;
     return app.store.saveUI({ ...app.ui, heldRound: true });
@@ -34,7 +34,7 @@ test('legacy preference loads with a plain Complete round button and no hold ins
   await open(page);
   await button(page).hover();
   await expect(button(page)).toHaveClass('btn primary complete');
-  await expect(button(page)).toHaveText('Complete round');
+  await expect(button(page)).toHaveText('Resolve all');
   await expect(ui(page, '.tip')).not.toContainText(/hold/i);
   await expect(ui(page, '.sr[aria-live]')).not.toContainText(/hold/i);
 });
