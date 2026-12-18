@@ -8,7 +8,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { platform } from 'node:os';
-import { holdComplete, ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastText, idbSummary } from './helpers.mjs';
+import { seedElementNote, holdComplete, ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastText, idbSummary } from './helpers.mjs';
 
 const COMPANION = 'http://127.0.0.1:4997';
 const TEST_HOME = process.env.HITMARK_TEST_HOME;
@@ -104,18 +104,8 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await save(page);
   });
 
-  await test.step('element pick (multi-select with Shift) on the nav', async () => {
-    await page.keyboard.press('s');
-    // Catcher covers the page in pick mode, so click by coordinates (as a user would).
-    const a0 = await page.locator('.nav ul a').nth(0).boundingBox();
-    const a2 = await page.locator('.nav ul a').nth(2).boundingBox();
-    await page.keyboard.down('Shift');
-    await page.mouse.click(a0.x + a0.width / 2, a0.y + a0.height / 2);
-    await page.keyboard.up('Shift');
-    await page.mouse.click(a2.x + a2.width / 2, a2.y + a2.height / 2);
-    await writeNote(page, 'Nav items need a visible focus ring and more horizontal padding.');
-    await save(page);
-    await page.keyboard.press('Escape');
+  await test.step('saved multi-element note on the nav', async () => {
+    await seedElementNote(page, ['.nav li:first-child a', '.nav li:nth-child(3) a'], 'Nav items need a visible focus ring and more horizontal padding.');
   });
 
   await test.step('list panel: no Screenshot button, no capture status', async () => {

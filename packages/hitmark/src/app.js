@@ -1,4 +1,3 @@
-import { bindHold } from './hold.js';
 import { css } from './css.js';
 import { icon } from './icons.js';
 import { h, clamp, isMac, modKey, altKey, undoKeys, redoKeys, isUndoKey, isEditableEvent, prefersReducedMotion } from './dom.js';
@@ -26,7 +25,7 @@ const TEXT_INLINE = 16 * 1024;
 const TEXT_EXT = /^(md|markdown|txt|json|css|html?|csv)$/;
 const TYPE_BY_EXT = { md: 'text/markdown', markdown: 'text/markdown', txt: 'text/plain', csv: 'text/csv', json: 'application/json', css: 'text/css', html: 'text/html', htm: 'text/html', pdf: 'application/pdf' };
 const extOf = (name) => (/\.([a-z0-9]+)$/i.exec(name || '') || [])[1]?.toLowerCase() || '';
-const MODES = { point: 'Point', element: 'Element', text: 'Edit text' };
+const MODES = { point: 'Point', text: 'Edit text' };
 const KIND_LABEL = { point: 'Point', area: 'Area', element: 'Element', text: 'Text edit' };
 // Kinds anchored to one element (pin at its top-right, resolved by selector).
 const ON_ELEMENT = (a) => a.kind === 'element' || a.kind === 'text';
@@ -47,6 +46,8 @@ export function pageMeta() {
 const newDraft = (round = 1) => ({ id: draftId(), pageKey: pageKey(), status: 'draft', round, created: Date.now(), annotations: [] });
 // Round helpers. A round is the draft batch; copying marks it, it never clears it.
 const isOpen = (a) => !a.resolved;
+const copySignature = (a) => JSON.stringify(a, (k, v) =>
+  k.startsWith('_') || ['copiedAt', 'fp', 'changed', 'fixed'].includes(k) ? undefined : v);
 const isNewSinceCopy = (b, a) => !!b.copiedAt && !a.copiedAt;
 const allAtts = (batch) => batch.annotations.flatMap((a) => a.attachments || []);
 // Blob ids to free with a batch. Older builds also stored a batch-level `screenshot` attachment.
@@ -78,7 +79,6 @@ export class Hitmark {
     this.route = routeKey();
     this.history = [];
     this.mode = null;
-    this.selection = [];
     this.hoverEl = null;
     this.active = null; // { ann }
     this.panel = null; // 'list' | 'menu' | null
@@ -169,7 +169,6 @@ export class Hitmark {
   }
 
   routeChanged() {
-    this.cancelHold?.();
     this.cancelMove();
     const from = this.route;
     if (this.editing) this.commitEdit();
@@ -183,7 +182,6 @@ export class Hitmark {
       delete a._els;
       delete a._anchor;
     }
-    this.selection = [];
     this.hoverEl = null;
     this.route = routeKey();
     this.settling = true;
@@ -254,7 +252,6 @@ export class Hitmark {
     shadow.append(h('style', null, css));
 
     this.catcher = h('div', { class: 'catcher', 'aria-hidden': 'true' });
-    this.hl = h('div', { class: 'hl' }, h('div', { class: 'm' }, h('div', { class: 'b' }, h('div', { class: 'p' }, h('div', { class: 'c' })))));
     this.drawing = h('div', { class: 'drawing' });
     this.marks = h('div', { class: 'marks' });
     this.outlines = h('div');
@@ -342,12 +339,11 @@ export class Hitmark {
     this.dotBadge = h('span', { class: 'badge' });
     this.btn = {
       point: tb('point', icon('point'), `Point or drag an area · ${altKey}-click inside an area drops a pin`, 'C'),
-      element: tb('element', icon('element'), 'Pick elements', 'S'),
       text: tb('text', icon('text'), 'Edit text', 'T'),
       list: tb('list', [icon('list'), this.listBadge], 'Notes & history', 'L'),
       eye: tb('eye', [icon('eye'), icon('eyeOff')], 'Hide annotations', 'H'),
     };
-    for (const k of ['point', 'element', 'text', 'list', 'eye']) this.btn[k].setAttribute('aria-pressed', 'false');
+    for (const k of ['point', 'text', 'list', 'eye']) this.btn[k].setAttribute('aria-pressed', 'false');
     this.goIcon = h('span', { class: 'swap' }, icon('copy'), icon('check'));
     this.goLabel = h('span', { class: 'tname' });
     this.go = h('button', { class: 'go', type: 'button', 'data-tip': 'Copy', 'data-keys': modEnter }, this.goIcon, this.goLabel);
@@ -366,7 +362,6 @@ export class Hitmark {
       'div',
       { class: 'tbar-tools' },
       this.btn.point,
-      this.btn.element,
       this.btn.text,
       h('span', { class: 'sep', role: 'separator' }),
       this.btn.list,
@@ -388,7 +383,7 @@ export class Hitmark {
     this.root = h(
       'div',
       { class: 'root' },
-      this.catcher, this.hl, this.ehl, this.emarks, this.ering, this.marks, this.outlines, this.drawing, this.chip, this.pins, ...this.edges,
+      this.catcher, this.ehl, this.emarks, this.ering, this.marks, this.outlines, this.drawing, this.chip, this.pins, ...this.edges,
       this.pop, this.list, this.menu, this.omenu, this.toolbar, this.fixp, this.toast, this.confirmEl, this.tip, this.live, this.fileInput,
     );
     // Safe-area probe: env() insets are only readable through a computed style.
@@ -509,7 +504,7 @@ export class Hitmark {
       const b = e.target.closest('[data-action]');
       if (!b) return;
       const a = b.dataset.action;
-      if (a === 'point' || a === 'element' || a === 'text') this.toggleMode(a);
+      if (a === 'point' || a === 'text') this.toggleMode(a);
       else if (a === 'list') this.togglePanel('list');
       else if (a === 'eye') this.setMarksHidden(!this.ui.marksHidden);
       else if (a === 'overflow') this.togglePanel('overflow');
@@ -553,7 +548,7 @@ export class Hitmark {
     this.toolbar.addEventListener('pointerdown', () => (this.tipMuted = true));
     this.toolbar.addEventListener('pointerleave', () => (this.tipMuted = false));
 
-    // ---- Catcher: point / area / element picking
+    // ---- Catcher: point / area / text
     this.catcher.addEventListener('pointermove', (e) => this.onCatcherMove(e));
     this.catcher.addEventListener('pointerdown', (e) => this.onCatcherDown(e));
     this.catcher.addEventListener('pointerup', (e) => this.onCatcherUp(e));
@@ -897,19 +892,15 @@ export class Hitmark {
     this.tip.removeAttribute('data-open');
   }
 
-  // ================================================================ Modes & picking
+  // ================================================================ Modes
   toggleMode(mode) {
     this.togglePanel(null);
-    if (mode === 'element' && this.mode === 'element' && this.selection.length) {
-      return this.openPop(this.draft('element', { elements: this.selection.slice() }));
-    }
     this.setMode(this.mode === mode ? null : mode);
   }
 
   setMode(mode) {
     this.cancelMove();
     if (this.editing && mode !== 'text') this.commitEdit();
-    if (this.mode !== mode) this.selection = [];
     this.mode = mode;
     this.root.toggleAttribute('data-mode', !!mode); // areas take clicks themselves only outside modes
     this.setHoverArea(null);
@@ -918,7 +909,6 @@ export class Hitmark {
     if (mode) this.catcher.setAttribute('data-mode', mode);
     this.hoverEl = null;
     if (mode === 'point') this.announce('Point mode. Click to drop a pin, drag to mark an area. Esc to stop.');
-    if (mode === 'element') this.announce('Element mode. Click an element, Shift-click to select several, Esc to stop.');
     if (mode === 'text') this.announce('Edit text mode. Click text to edit it in place, or use arrow keys and Enter. Enter saves, Esc cancels.');
     this.schedule();
   }
@@ -951,7 +941,7 @@ export class Hitmark {
       }
       return;
     }
-    this.setHoverArea(this.bypassArea(e) ? null : this.areaAt(x, y));
+    this.setHoverArea(e.altKey ? null : this.areaAt(x, y));
     const el = this.elementAt(x, y);
     this.pointer = { x, y };
     if (el !== this.hoverEl || this.mode === 'point') {
@@ -979,10 +969,10 @@ export class Hitmark {
 
   onCatcherUp(e) {
     // A plain click (under 4px of travel) inside a saved area opens that area, in any mode. A drag that
-    // starts inside one still draws (nested areas); Alt-click (Shift/⌘ in element mode) bypasses it.
+    // starts inside one still draws (nested areas); Alt-click bypasses it.
     const d0 = this.downAt;
     this.downAt = null;
-    if (d0 && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) < 4 && !this.bypassArea(e)) {
+    if (d0 && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) < 4 && !e.altKey) {
       const hit = this.areaAt(d0.x, d0.y);
       if (hit) {
         this.drag = null;
@@ -1008,10 +998,6 @@ export class Hitmark {
       } else this.openPop(this.draft('point', { x: d.x, y: d.y }));
       return;
     }
-    if (this.mode === 'element' && d0) {
-      const el = this.elementAt(e.clientX, e.clientY);
-      if (el) this.pickElement(el, e.shiftKey || e.altKey || e.metaKey);
-    }
   }
 
   // The smallest saved, visible area containing the viewport point (nested areas: the inner one).
@@ -1026,10 +1012,6 @@ export class Hitmark {
       if (g.w * g.h < size) (best = a), (size = g.w * g.h);
     }
     return best;
-  }
-
-  bypassArea(e) {
-    return e.altKey || (this.mode === 'element' && (e.shiftKey || e.metaKey));
   }
 
   setHoverArea(a) {
@@ -1070,21 +1052,6 @@ export class Hitmark {
       }
       el = el.parentElement;
     }
-  }
-
-  pickElement(el, additive) {
-    if (additive) {
-      const i = this.selection.indexOf(el);
-      i >= 0 ? this.selection.splice(i, 1) : this.selection.push(el);
-      this.announce(`${this.selection.length} selected. Click without Shift, or press Enter, to write the note.`);
-      this.schedule();
-      return;
-    }
-    const elements = this.selection.includes(el) ? this.selection.slice() : [...this.selection, el];
-    this.selection = [];
-    const existing = elements.length === 1 && this.batch.annotations.find((a) =>
-      a.kind === 'element' && isOpen(a) && this.isHere(a) && a.targets.length === 1 && this.elementsOf(a)[0] === el);
-    this.openPop(existing || this.draft('element', { elements }));
   }
 
   // Build a draft annotation. Coordinates are viewport (clientX/Y) on input.
@@ -1425,12 +1392,6 @@ export class Hitmark {
   onKey(e) {
     if (e.isComposing || e.keyCode === 229) return;
     if (!this.loaded || this.archiving || this.guest?.isIdle() || this.guest?.isDialogOpen()) return;
-    if (this.cancelHold && e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      return this.cancelHold();
-    }
-    if (this.cancelHold) return;
     if (e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') {
       e.preventDefault();
       e.stopPropagation();
@@ -1439,7 +1400,13 @@ export class Hitmark {
     }
     if (this.ui.hidden) return; // hidden: every other key belongs to the page
     const path = e.composedPath();
-    if (path.includes(this.host) && path[0]?.dataset?.fx === 'complete' && !e.metaKey && !e.ctrlKey && (e.key === ' ' || e.key === 'Enter')) return;
+    if (e.key === ' ' || e.key === 'Enter') {
+      if (e.repeat && path.includes(this.toast)) return e.preventDefault();
+      if (path.includes(this.host) && path[0]?.dataset?.fx === 'complete') {
+        if (e.repeat || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) e.preventDefault();
+        if (!e.metaKey && !e.ctrlKey) return;
+      }
+    }
     if (path.includes(this.toolbar) && (e.key.startsWith('Arrow') || (e.key === 'Enter' && !e.metaKey && !e.ctrlKey))) return;
     if (this.editing) return this.onEditKey(e);
     if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') {
@@ -1478,7 +1445,7 @@ export class Hitmark {
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (this.mode === 'text' && e.key === 'Enter' && this.editSelection()) return void stop();
-    if ((this.mode === 'element' || this.mode === 'text') && this.navigatePick(e)) return;
+    if (this.mode === 'text' && this.navigatePick(e)) return;
     if (path.includes(this.menu) || path.includes(this.pop)) return;
     if (e.key === '.') return void (stop(), e.repeat || this.setPeek(true));
     const k = e.code;
@@ -1486,7 +1453,6 @@ export class Hitmark {
     if (k === 'KeyC' && e.shiftKey && !e.repeat) (stop(), this.primaryAction());
     else if (e.shiftKey) return;
     else if (k === 'KeyC' || k === 'KeyP') (stop(), this.toggleMode('point'));
-    else if (k === 'KeyS' || k === 'KeyV') (stop(), this.toggleMode('element'));
     else if (k === 'KeyT') (stop(), this.toggleMode('text'));
     else if (k === 'KeyL') (stop(), this.togglePanel('list'));
     else if (k === 'KeyH') (stop(), this.setMarksHidden(!this.ui.marksHidden));
@@ -1498,12 +1464,8 @@ export class Hitmark {
     if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(k)) return false;
     let el = this.hoverEl;
     if (k === 'Enter') {
-      if (this.mode === 'text') {
-        if (!el) return false;
-        this.startEditEl(el);
-      } else if (el) this.pickElement(el, e.shiftKey);
-      else if (this.selection.length) this.openPop(this.draft('element', { elements: this.selection.slice() }));
-      else return false;
+      if (!el) return false;
+      this.startEditEl(el);
     } else if (!el) el = document.querySelector('main') || document.body.firstElementChild;
     else if (k === 'ArrowUp') el = el.parentElement && el.parentElement !== document.documentElement ? el.parentElement : el;
     else if (k === 'ArrowDown') el = el.firstElementChild || el;
@@ -1524,7 +1486,6 @@ export class Hitmark {
     if (this.confirmEl.hasAttribute('data-open')) return this.closeConfirm(), true;
     if (this.panel) return this.togglePanel(null), true;
     if (this.active) return this.closeActive(false), true;
-    if (this.selection.length) return (this.selection = []), this.schedule(), true;
     if (this.mode) return this.setMode(null), true;
     return false;
   }
@@ -1920,46 +1881,22 @@ export class Hitmark {
   }
 
   completeButton() {
-    const b = h('button', { type: 'button', class: 'btn primary hold', 'data-fx': 'complete', 'aria-label': 'Complete round, press and hold', 'data-tip': 'Hold to complete' },
-      h('span', null, 'Complete round'), h('span', { class: 'hold-status' }));
-    const tip = () => {
-      if (!this.ui.heldRound && !this.cancelHold && this.batch.annotations.length) this.showTip(b, true);
-    };
-    for (const type of ['pointerenter', 'focus']) b.addEventListener(type, tip);
-    for (const type of ['pointerleave', 'blur']) b.addEventListener(type, () => this.hideTip());
-    bindHold(b, {
-      start: (abort) => {
-        if (this.archiving || this.cancelHold) return false;
-        this.hideTip();
-        if (!this.batch.annotations.length) {
-          this.completeRound();
-          return false;
-        }
-        this.cancelHold = abort;
-        this.announce('Keep holding to complete the round');
-        return true;
-      },
-      cancel: () => {
-        this.cancelHold = null;
-        this.announce('Cancelled');
-      },
-      commit: (input) => {
-        this.cancelHold = null;
-        this.completeRound(input);
-      },
-      hint: () => this.showToast({ msg: this.batch.annotations.length ? b.dataset.tip : 'Nothing in this round yet' }),
+    const b = h('button', { type: 'button', class: 'btn primary complete', 'data-fx': 'complete' }, 'Complete round');
+    b.addEventListener('click', (e) => {
+      if (!b.closest('[data-open]') || performance.now() < this.completeAfter) return;
+      this.completeRound(e.detail === 0 ? 'keyboard' : 'pointer');
     });
     return b;
   }
 
-  completeRound(held = false) {
+  completeRound(input) {
     if (this.archiving) return;
     if (!this.batch.annotations.length) return this.showToast({ msg: 'Nothing in this round yet' });
-    return this.finishRound(true, held);
+    return this.finishRound(true, input);
   }
 
   // Archive the round to History (re-copyable) and start the next one, with a short exit fade.
-  async finishRound(carry, held = false) {
+  async finishRound(carry, input, signatures) {
     if (this.archiving) return;
     this.endReview();
     this.closeActive(true, true);
@@ -1969,6 +1906,15 @@ export class Hitmark {
     const b = this.snapshot();
     const n = b.round || 1;
     const at = Date.now();
+    let resolved = 0;
+    if (signatures) {
+      for (const a of b.annotations) {
+        if (isOpen(a) && signatures.get(a.id) === copySignature(a)) {
+          a.resolved = at;
+          resolved++;
+        }
+      }
+    }
     const open = b.annotations.filter(isOpen);
     const archived = { ...b, id: `r_${at}_${uid()}`, status: 'round', round: n, completedAt: at, copiedAt: b.copiedAt || null, copies: b.copies || [], carried: carry ? open.length : 0 };
     const next = newDraft(n + 1);
@@ -1990,11 +1936,9 @@ export class Hitmark {
     this.archiving = false;
     this.host.inert = false;
     this.root.removeAttribute('data-leaving');
+    if (!saved && signatures) return this.showToast({ msg: `Round ${n} copied but not completed`, detail: 'Your notes were kept open.', error: true });
     if (!saved) return this.showToast({ msg: `Could not archive Round ${n}`, detail: 'Your draft is unchanged. Try again.', error: true });
-    if (held && !this.ui.heldRound) {
-      this.ui.heldRound = true;
-      this.store.saveUI(this.ui);
-    }
+    if (input) this.completeAfter = performance.now() + 600;
     const restore = { batch: this.batch, handled: this.fixHandled, applied: this.batch.annotations.filter((a) => a._applied) };
     this.history.unshift(archived);
     this.fixSeen = this.fixHandled = false;
@@ -2010,22 +1954,23 @@ export class Hitmark {
     this.resetHistory(); // one undo history per round
     this.persist(false);
     this.layout(); // Remove old pin hit targets before the next pointer event.
-    this.showRoundResult(archived, restore);
-    if (held === 'keyboard') this.toast.querySelector('.btn').focus({ preventScroll: true });
-    else if (held) this.focusNotes();
+    this.showRoundResult(archived, restore, signatures && resolved);
+    if (input === 'keyboard') this.toast.querySelector('.btn').focus({ preventScroll: true });
+    else if (input) this.focusNotes();
   }
 
-  showRoundResult(archived, restore) {
+  showRoundResult(archived, restore, resolved) {
     const n = archived.round;
-    const msg = `Round ${n} archived · Round ${n + 1} started`;
+    const msg = resolved == null ? `Round ${n} archived · Round ${n + 1} started` : `Copied and resolved ${plural(resolved, 'note')} · Round ${n} archived`;
+    const kept = archived.carried;
+    const detail = resolved != null && kept
+      ? `${plural(kept, 'note')} changed while copying and ${kept === 1 ? 'was' : 'were'} kept open`
+      : kept ? `${plural(kept, 'unresolved note')} carried over` : 'Find it under History';
     const expected = { draft: JSON.stringify(this.snapshot()), history: JSON.stringify(archived) };
     const actions = [{ label: 'Undo', fn: () => this.changeRound(archived, expected, restore, true) }];
     if (archived.carried) actions.push({ label: 'Archive all instead', fn: () => this.changeRound(archived, expected, restore, false) });
     this.announce(msg);
-    this.showToast({
-      msg, ok: true, actions,
-      detail: archived.carried ? `${plural(archived.carried, 'unresolved note')} carried over` : 'Find it under History',
-    });
+    this.showToast({ msg, ok: true, actions, detail });
   }
 
   async changeRound(archived, expected, restore, undo) {
@@ -2113,7 +2058,6 @@ export class Hitmark {
     }
     const show = st && this.batch.fixDismissed !== st.sig && !blocked;
     if (!show) {
-      if (this.fixp.hasAttribute('data-open')) this.cancelHold?.();
       if (this.fixp.contains(this.shadow.activeElement)) this.btn.list.focus({ preventScroll: true });
       this.fixp.removeAttribute('data-open');
       if (!st || this.batch.fixDismissed === st.sig) this.fixSig = null;
@@ -3052,7 +2996,6 @@ export class Hitmark {
     if (edited) this.record(`${!ann.draft && empty && save ? 'Delete' : 'Edit'} note ${b.index + 1}`, [b]);
     if (ann.draft && !empty && save) this.changed(ann);
     else if (!ann.draft && empty && save) this.batch.annotations = this.batch.annotations.filter((x) => x !== ann);
-    this.selection = [];
     this.persist();
     this.flush();
     this.schedule();
@@ -3064,7 +3007,6 @@ export class Hitmark {
     if (this.guest && name === 'menu') return;
     const next = name && this.panel === name ? null : name;
     if (this.panel === next) return;
-    this.cancelHold?.();
     // Return focus to the trigger so a hidden panel never keeps (and swallows) keyboard focus.
     // In the compact toolbar the list and copy-target triggers live in the More menu: focus goes back to More.
     const focus = this.shadow.activeElement;
@@ -3118,7 +3060,6 @@ export class Hitmark {
     const nAtt = allAtts(b).length;
     const nNew = open.filter((a) => isNewSinceCopy(b, a)).length;
     this.lCount.textContent = `Round ${b.round || 1}${b.copiedAt ? ' · copied' : ''} · ${plural(n, 'note')}${nNew ? ` · ${nNew} new since copy` : ''} · ${plural(nAtt, 'file')}`;
-    if (this.tab !== 'batch') this.cancelHold?.();
     this.lFootInfo.textContent = '';
     for (const el of [this.lClear, this.lComplete]) el.style.display = this.tab === 'batch' ? '' : 'none';
     this.lClear.disabled = !b.annotations.length;
@@ -3336,8 +3277,19 @@ export class Hitmark {
       });
       return b;
     });
+    const label = 'Copy for chat & resolve';
+    const resolve = h('button', { type: 'button', class: 'mi', role: 'menuitem', 'data-action': 'copy-resolve', 'aria-label': label },
+      icon('check'), h('span', { class: 'tx' }, h('span', { class: 'action-title' }, label),
+        h('span', { class: 'd' }, 'Copies every open note, resolves them and completes the round')));
+    resolve.addEventListener('click', (e) => {
+      this.togglePanel(null);
+      this.runTarget(this.targets.get('chat'), this.batch, { scope: 'all', resolve: true, input: e.detail === 0 ? 'keyboard' : 'pointer' });
+    });
+    if (!this.guest) items.push(h('div', { class: 'menu-sep', role: 'separator' }), resolve);
+    const restoreAction = this.shadow.activeElement?.dataset?.action === 'copy-resolve';
     const focused = this.shadow.activeElement?.dataset?.target;
     this.menuList.replaceChildren(...items);
+    if (restoreAction) resolve.focus({ preventScroll: true });
     if (focused) this.menuList.querySelector(`[data-target="${focused}"]`)?.focus({ preventScroll: true });
   }
 
@@ -3521,6 +3473,8 @@ export class Hitmark {
       return;
     }
     const isDraft = batch === this.batch;
+    if (opts.resolve && !isDraft) return;
+    const round = batch.round;
     if (isDraft && this.active) this.closeActive(true, true);
     let payload = batch;
     let chosen = null;
@@ -3564,15 +3518,19 @@ export class Hitmark {
       const number = new Map(batch.annotations.map((a, i) => [a, i + 1]));
       payload = { ...batch, scope, annotations: chosen.map((a) => ({ ...a, route: a.route || this.route, number: number.get(a) })) };
     }
+    if (opts.resolve && !payload.annotations.length) return this.showToast({ msg: 'This round has nothing to copy.' });
     if (target.finishes && !payload.annotations.length && !opts.force) {
       this.showToast({ msg: 'This round has nothing to copy.', action: { label: 'Copy anyway', fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
       return;
     }
+    const signatures = opts.resolve && new Map(chosen.map((a) => [a.id, copySignature(a)]));
+    if (signatures) payload.annotations = payload.annotations.map(cloneAnn);
     this.busy = true;
     this.send.setAttribute('data-busy', '');
-    let res;
+    let res, stored;
     try {
       res = await target.run(this.makeContext(payload));
+      if (signatures) stored = await this.store.getBatch(batch.id).catch(() => null);
     } catch (e) {
       if (!this.destroyed) this.showToast({ msg: `${target.label} failed`, detail: e.message || String(e), error: true });
       return;
@@ -3596,6 +3554,15 @@ export class Hitmark {
         }
         delete batch.fixDismissed;
         msg = `Copied · Round ${batch.round || 1}`;
+        if (signatures) {
+          if (batch !== this.batch || round !== batch.round || this.archiving || stored === null || (stored && stored.round !== round)) {
+            this.showToast({ msg, ok: true });
+            return res;
+          }
+          this.lastResult = { target: target.id, ...res };
+          await this.finishRound(true, opts.input, signatures);
+          return res;
+        }
         this.persist();
         await this.flush();
         this.schedule();
@@ -3643,14 +3610,12 @@ export class Hitmark {
     const el = this.mode && !this.drag && !this.editing ? this.hoverEl : null;
     this.ehl.removeAttribute('data-on');
     if (!el || !el.isConnected || this.active) {
-      this.hl.removeAttribute('data-on');
       this.chip.removeAttribute('data-on');
       return;
     }
     const r = el.getBoundingClientRect();
     if (this.mode === 'text') {
       // Neutral outline + hint on text you can edit; nothing on elements without text of their own.
-      this.hl.removeAttribute('data-on');
       const t = this.editTarget(el);
       if (!t) return this.chip.removeAttribute('data-on');
       const tr = t.getBoundingClientRect();
@@ -3660,32 +3625,11 @@ export class Hitmark {
       return;
     }
     if (this.mode === 'point') {
-      this.hl.removeAttribute('data-on');
       const p = this.pointer || { x: r.left, y: r.top };
       this.setChip(shortLabel(el), `${Math.round(p.x + scrollX)}, ${Math.round(p.y + scrollY)}`, p.x + 14, p.y + 18, p.y + 18);
       this.chip.style.transform = `translate(${clamp(p.x + 14, 4, innerWidth - this.chip.offsetWidth - 4)}px, ${clamp(p.y + 18, 4, innerHeight - 28)}px)`;
       return;
     }
-    const cs = getComputedStyle(el);
-    const n = (p) => Math.max(0, parseFloat(cs.getPropertyValue(p)) || 0);
-    const m = [n('margin-top'), n('margin-right'), n('margin-bottom'), n('margin-left')];
-    const b = [n('border-top-width'), n('border-right-width'), n('border-bottom-width'), n('border-left-width')];
-    const p = [n('padding-top'), n('padding-right'), n('padding-bottom'), n('padding-left')];
-    const M = this.hl.firstChild;
-    const B = M.firstChild;
-    const P = B.firstChild;
-    const C = P.firstChild;
-    const box = (node, w, hgt, widths) => {
-      Object.assign(node.style, { left: '0px', top: '0px', width: `${Math.max(0, w)}px`, height: `${Math.max(0, hgt)}px` });
-      if (widths) node.style.borderWidth = widths.map((x) => x + 'px').join(' ');
-    };
-    box(M, r.width + m[1] + m[3], r.height + m[0] + m[2], m);
-    box(B, r.width, r.height, b);
-    box(P, r.width - b[1] - b[3], r.height - b[0] - b[2], p);
-    box(C, r.width - b[1] - b[3] - p[1] - p[3], r.height - b[0] - b[2] - p[0] - p[2]);
-    this.hl.style.transform = `translate(${r.left - m[3]}px, ${r.top - m[0]}px)`;
-    this.hl.setAttribute('data-on', '');
-    this.setChip(shortLabel(el), `${Math.round(r.width)} × ${Math.round(r.height)}`, r.left, r.top - m[0], r.bottom + m[2]);
   }
 
   drawOutlines() {
@@ -3712,8 +3656,7 @@ export class Hitmark {
       m.toggleAttribute('data-hover', !a.draft && (this.hoverArea === id || this.hoverPin?.id === id || this.focusPin === id));
     }
 
-    // Transient outlines: multi-selection, the element(s) of the open note, hovered pin.
-    const els = [...this.selection];
+    const els = [];
     if (this.active && this.active.ann.kind === 'element') els.push(...this.elementsOf(this.active.ann));
     if (this.moving) {
       const { ann, x, y } = this.moving;
@@ -3726,7 +3669,6 @@ export class Hitmark {
     uniq.forEach((el, i) => {
       const r = el.getBoundingClientRect();
       const o = this.outlines.children[i];
-      o.toggleAttribute('data-soft', !this.selection.includes(el));
       place(o, { x: r.left, y: r.top, w: r.width, h: r.height });
     });
   }
@@ -4026,7 +3968,6 @@ export class Hitmark {
 
   destroy() {
     if (this.destroyed) return;
-    this.cancelHold?.();
     this.cancelMove();
     if (this.active) this.closeActive(true, true);
     else if (this.saveT) this.flush();

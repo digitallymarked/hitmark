@@ -4,11 +4,12 @@ import { expect } from '@playwright/test';
 
 export const ui = (page, sel) => page.locator(`hitmark-overlay ${sel}`);
 
-export async function holdComplete(page, locator = ui(page, '.panel-foot .hold'), ms = 900) {
-  await locator.hover();
-  await page.mouse.down();
-  await page.waitForTimeout(ms);
-  await page.mouse.up();
+export async function completeRoundButton(page, locator = ui(page, '.panel-foot [data-fx="complete"]')) {
+  await locator.click();
+}
+
+export function holdComplete(page, locator, ms) {
+  return completeRoundButton(page, locator);
 }
 
 export async function ready(page) {
@@ -113,4 +114,15 @@ export async function idbSummary(page) {
         req.onerror = () => reject(req.error);
       }),
   );
+}
+
+export async function seedElementNote(page, selectors, note) {
+  await page.evaluate(({ selectors, note }) => {
+    const app = window.__hitmark?.instance || window.handle?.instance || window.guestInstance;
+    const elements = selectors.map((s) => document.querySelector(s));
+    const a = app.draft('element', { elements });
+    a.note = note;
+    app.changed(a);
+    return app.flush();
+  }, { selectors, note });
 }

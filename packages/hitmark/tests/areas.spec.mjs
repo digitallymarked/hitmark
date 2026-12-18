@@ -252,17 +252,15 @@ test('areas are click targets: open in any mode, hover highlight, nested drags, 
     await page.keyboard.press('Escape');
   });
 
-  await test.step('element and text modes: a click inside an area opens it', async () => {
-    for (const key of ['s', 't']) {
-      await page.keyboard.press(key);
-      const p = inside(AREA_A, 0.85, 0.85);
-      await page.mouse.click(p.x, p.y);
-      await expect(pop).toHaveAttribute('data-open', '');
-      await expect(num).toHaveText('1');
-      await expect(page.locator('hitmark-edit')).toHaveCount(0);
-      await page.keyboard.press('Escape');
-      await page.keyboard.press('Escape');
-    }
+  await test.step('Edit text mode: a click inside an area opens it', async () => {
+    await page.keyboard.press('t');
+    const p = inside(AREA_A, 0.85, 0.85);
+    await page.mouse.click(p.x, p.y);
+    await expect(pop).toHaveAttribute('data-open', '');
+    await expect(num).toHaveText('1');
+    await expect(page.locator('hitmark-edit')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
     expect(await anns(page)).toHaveLength(3);
   });
 

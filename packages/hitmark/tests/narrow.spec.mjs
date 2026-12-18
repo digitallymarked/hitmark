@@ -4,7 +4,7 @@ import { test, expect, devices } from '@playwright/test';
 import { ui, ready, writeNote } from './helpers.mjs';
 
 const KEY = 'hitmark:v2:ui';
-const DESKTOP_W = 368.71875;
+const DESKTOP_W = 334.71875;
 
 async function open(page, { corner = 'br', collapsed = false, ui: extra = {} } = {}) {
   await page.addInitScript(([k, v]) => sessionStorage.getItem('seeded') || (localStorage.setItem(k, v), sessionStorage.setItem('seeded', '1')), [KEY, JSON.stringify({ corner, collapsed, target: 'chat', ...extra })]);
@@ -36,7 +36,7 @@ const inside = (q, vw, vh, m = 8) => {
   expect(q.b).toBeLessThanOrEqual(vh - m + 0.5);
 };
 
-const ESSENTIAL = ['dot', 'point', 'element', 'text', 'go'];
+const ESSENTIAL = ['dot', 'point', 'text', 'go'];
 const has = (controls, key) => controls.find((c) => c.action === key || c.action.split(' ').includes(key));
 
 for (const width of [320, 375, 414, 768]) {
@@ -95,15 +95,15 @@ test('desktop 1440: full toolbar, width and placement', async ({ page }) => {
   await expect(ui(page, '.go .tname')).toHaveText('Copy for chat');
 });
 
-test('resize: desktop -> 375 -> desktop refits at once, nothing travels, More closes when it is no longer needed', async ({ page }) => {
+test('resize: desktop -> 360 -> desktop refits at once, nothing travels, More closes when it is no longer needed', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   const d = await bar(page);
-  await page.setViewportSize({ width: 375, height: 700 });
+  await page.setViewportSize({ width: 360, height: 700 });
   await expect.poll(async () => (await bar(page)).compact).toBe(true);
   await page.waitForTimeout(200);
   const m = await bar(page);
-  inside(m.box, 375, 700);
+  inside(m.box, 360, 700);
   expect(await ui(page, '.toolbar').evaluate((el) => [el.hasAttribute('data-snapping'), getComputedStyle(el).transitionDuration])).toEqual([false, '0s']);
   const more = has(m.controls, 'overflow');
   await page.mouse.click(more.l + more.w / 2, more.t + more.h / 2);
@@ -117,8 +117,8 @@ test('resize: desktop -> 375 -> desktop refits at once, nothing travels, More cl
   expect(await page.evaluate(() => window.__hitmark.instance.menu.contains(window.__hitmark.instance.themeSwitch))).toBe(true);
 });
 
-test('More menu (375): holds list, annotation visibility, copy targets and theme; actions work', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 720 });
+test('More menu (360): holds list, annotation visibility, copy targets and theme; actions work', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 720 });
   await open(page, { corner: 'bl' });
   // One note, so the list has something and the More badge counts it.
   await page.keyboard.press('c');
@@ -136,7 +136,7 @@ test('More menu (375): holds list, annotation visibility, copy targets and theme
     await expect(ui(page, '.tb-more')).toHaveAttribute('aria-expanded', 'true');
     await page.waitForTimeout(350);
     const r = rect(await ui(page, '.omenu').evaluate((el) => el.getBoundingClientRect()));
-    inside(r, 375, 720);
+    inside(r, 360, 720);
   };
   await openMore();
   await expect(ui(page, '.omenu [data-more]')).toHaveText([/Notes & history/, /Hide annotations/, /Copy or export/]);
@@ -170,7 +170,7 @@ test('More menu (375): holds list, annotation visibility, copy targets and theme
   await ui(page, '.omenu [data-more=list]').click();
   await expect(ui(page, '.panel')).toHaveAttribute('data-open', '');
   await page.waitForTimeout(350);
-  inside(rect(await ui(page, '.panel').evaluate((el) => el.getBoundingClientRect())), 375, 720);
+  inside(rect(await ui(page, '.panel').evaluate((el) => el.getBoundingClientRect())), 360, 720);
   await page.keyboard.press('Escape');
   await expect(ui(page, '.tb-more')).toBeFocused(); // the list trigger is hidden: focus goes back to More
 
@@ -180,7 +180,7 @@ test('More menu (375): holds list, annotation visibility, copy targets and theme
   await expect(ui(page, '.menu')).toHaveAttribute('data-open', '');
   await expect(ui(page, '.menu .mi', { hasText: 'Export' }).first()).toBeVisible();
   await page.waitForTimeout(350);
-  inside(rect(await ui(page, '.menu').evaluate((el) => el.getBoundingClientRect())), 375, 720);
+  inside(rect(await ui(page, '.menu').evaluate((el) => el.getBoundingClientRect())), 360, 720);
   await page.keyboard.press('Escape');
   await openMore();
   await expect(ui(page, '.omenu [data-more=clear]')).toHaveCount(0);
@@ -190,7 +190,7 @@ test('More menu (375): holds list, annotation visibility, copy targets and theme
   expect(await page.evaluate(() => window.__hitmark.batch().annotations)).toHaveLength(0);
 });
 
-for (const width of [320, 375]) {
+for (const width of [320, 360]) {
   test(`popovers fit at ${width}px: note popover, list, copy menu, More`, async ({ page }) => {
     await page.setViewportSize({ width, height: 640 });
     await open(page);
