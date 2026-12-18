@@ -468,8 +468,7 @@ kbd {
 .drag-dot { left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--page-halo); z-index: 2; }
 .pin[data-hidden] { display: none; }
 .pin[data-copied] { background: #fff; color: var(--ink); box-shadow: var(--halo), inset 0 0 0 2px var(--ink), var(--drop); }
-.pin[data-resolved] { --ink: var(--hm-annotation-resolved); border-radius: 50%; scale: 0.85; font-weight: 800; }
-.pin[data-resolved] > span { animation: none; font-size: 13px; position: absolute; }
+.pin[data-resolved] { --ink: var(--hm-annotation-resolved); scale: 0.85; font-weight: 800; }
 .pin[data-needs-work] { --ink: var(--hm-annotation-work); }
 .pin-badge { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
 .pin[data-needs-work] .pin-badge { outline: 2px dashed var(--ink); outline-offset: 3px; }
@@ -478,6 +477,7 @@ kbd {
   background: var(--ink); color: #fff; box-shadow: 0 0 0 1px #fff; font: bold 11px/12px var(--font);
 }
 .pin[data-copied] .pin-badge::after { content: "↗"; }
+.pin[data-resolved] .pin-badge::after { content: "✓"; }
 .pin[data-needs-work] .pin-badge::after { content: "!"; }
 .pin .cd { display: none; position: absolute; top: -3px; left: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--hm-changed-page); box-shadow: 0 0 0 1.5px #fff; }
 .pin[data-changed] .cd { display: block; }
@@ -612,6 +612,7 @@ kbd {
   min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--primary); color: var(--primary-fg);
   font-size: 11px; font-weight: 600; line-height: 20px; text-align: center; flex: none; font-variant-numeric: tabular-nums;
 }
+.pop-head .num[data-resolved] { background: var(--hm-annotation-resolved); color: #fff; }
 .target { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .target b { font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .target span { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

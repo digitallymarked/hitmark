@@ -42,9 +42,10 @@ test('pins distinguish open, copied, carried and resolved notes through a round'
   await pin.press('r');
   await expect(pin).toHaveAttribute('data-resolved', '');
   await expect(pin).not.toHaveAttribute('data-movable', '');
-  await expect(pin).toHaveText('✓');
-  await expect(pin).toHaveAccessibleName('Note 1 (resolved): Check this.');
-  await openWithEnter('Note 1 (resolved): Check this.');
+  await expect(pin).toHaveText('1');
+  expect(await badge()).toBe('"✓"');
+  await expect(pin).toHaveAccessibleName('Note 1 (resolved): Check this. Press Enter to open and restore.');
+  await openWithEnter('Note 1 (resolved): Check this. Press Enter to open and restore.');
   await expect(pin).toHaveCSS('scale', '0.85');
   await expect(pin).toHaveCSS('opacity', '1');
   await page.keyboard.press('h');

@@ -108,7 +108,9 @@ test('resolve, Resolve-style batch, delete, complete round and undo/redo: pins a
     await ui(page, '.pop .pop-foot .btn').filter({ hasText: 'Resolve' }).click();
     await check('resolve', [`pin:${a2.id}`, `mark:${a2.id}`], base);
     await expect.poll(async () => (await anns(page))[1].resolved > 0).toBe(true);
-    await expect(ui(page, `.pin[data-id="${a2.id}"]`)).toHaveText('✓');
+    const pin = ui(page, `.pin[data-id="${a2.id}"]`);
+    await expect(pin).toHaveText('2');
+    await expect(pin).toHaveAccessibleName('Note 2 (resolved): second area. Press Enter to open and restore.');
   });
 
   await test.step('undo brings it back exactly in place; redo resolves it in place again', async () => {
