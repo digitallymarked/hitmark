@@ -3896,6 +3896,24 @@ export class Hitmark {
     this.schedule();
   }
 
+  nearestGrip(x, y) {
+    let best = null;
+    let distance = Infinity;
+    // Hit testing visits grips from front to back, so ties keep the top grip.
+    for (const grip of this.pins.getRootNode().elementsFromPoint(x, y)) {
+      if (!grip.matches('.grip')) continue;
+      const box = this.pinBoxes.get(grip.dataset.id);
+      if (!box) continue;
+      const d = Math.hypot(box.ax - x, box.ay - y);
+      if (d >= distance) continue;
+      const ann = this.batch.annotations.find((a) => a.id === grip.dataset.id);
+      if (!this.movable(ann) || ann.kind !== 'point') continue;
+      best = { pin: grip.previousElementSibling, handle: grip, ann, box };
+      distance = d;
+    }
+    return best;
+  }
+
   drawPins() {
     const anns = this.batch.annotations.slice();
     if (this.active?.ann.draft) anns.push(this.active.ann);
@@ -3925,14 +3943,21 @@ export class Hitmark {
           this.hideTip();
           if (e.button !== 0 || this.pinDown) return;
           this.draggedPin = null;
-          const a = this.batch.annotations.find((x) => x.id === id);
-          if (!this.movable(a) || this.ui.collapsed || this.ui.marksHidden || this.peek || this.ui.hidden) return;
-          const box = this.pinBoxes.get(id);
-          if (!box) return;
-          const handle = e.currentTarget;
-          if (handle !== pin) handle.setPointerCapture(e.pointerId);
-          const origin = a.kind === 'area' ? this.geom(a) : { x: box.ax, y: box.ay };
-          this.pinDown = { pin, handle, ann: a, box, pointerId: e.pointerId, x: e.clientX, y: e.clientY, origin };
+          if (this.ui.collapsed || this.ui.marksHidden || this.peek || this.ui.hidden) return;
+          let target;
+          if (e.currentTarget !== pin) {
+            target = this.nearestGrip(e.clientX, e.clientY);
+            if (!target) return;
+            target.handle.setPointerCapture(e.pointerId);
+          } else {
+            const ann = this.batch.annotations.find((a) => a.id === id);
+            const box = this.pinBoxes.get(id);
+            if (!this.movable(ann) || !box) return;
+            target = { pin, handle: pin, ann, box };
+          }
+          const { ann, box } = target;
+          const origin = ann.kind === 'area' ? this.geom(ann) : { x: box.ax, y: box.ay };
+          this.pinDown = { ...target, pointerId: e.pointerId, x: e.clientX, y: e.clientY, origin };
         };
         const click = (e) => {
           if (this.moving || (this.draggedPin === pin && e.detail)) return;

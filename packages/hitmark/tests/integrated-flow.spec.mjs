@@ -52,15 +52,11 @@ test('crowded pins through archive, preview, restore, failed copy and round undo
       expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(a.width - 1);
     }
   }
-  // Overlapping grips share the cluster centre. Drag the one actually hit there.
-  const id = await page.evaluate(({ x, y }) => {
-    const hit = document.querySelector('hitmark-overlay').shadowRoot.elementFromPoint(x, y);
-    return hit.closest('.grip')?.previousElementSibling.dataset.id;
-  }, { x, y });
-  const index = points.findIndex(a => a.id === id);
-  expect(index).toBeGreaterThanOrEqual(0);
-  const { vx, vy } = points[index].point;
-  await drag(x, y, 305 + x - vx, 155 + y - vy);
+  // The first note owns the centre even when a later grip covers it.
+  const index = points.findIndex(a => a.point.vx === x && a.point.vy === y);
+  expect(index).toBe(0);
+  const { id } = points[index];
+  await drag(x, y, 305, 155);
   await expect(numbered[index]).toHaveText(String(index + 1));
   await expect.poll(async () => (await draft())[index]).toMatchObject({ id, point: { vx: 305, vy: 155 } });
 

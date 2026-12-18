@@ -327,22 +327,74 @@ test.describe('motion preference', () => {
   });
 });
 
+async function touchDragDown(page, anchor) {
+  const session = await page.context().newCDPSession(page);
+  const touch = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints });
+  try {
+    await touch('touchStart', [anchor]);
+    for (let i = 1; i <= 4; i++) await touch('touchMove', [{ x: anchor.x, y: anchor.y + i * 20 }]);
+    await touch('touchEnd', []);
+  } finally {
+    await session.detach();
+  }
+}
+
+async function checkOverlappingGrips(page, drag) {
+  await open(page, '/demo/');
+  await page.evaluate(async () => {
+    const app = window.__hitmark.instance;
+    for (let i = 0; i < 4; i++) {
+      const ann = app.draft('point', { x: 140 + 21 * i, y: 320 + 7 * i });
+      ann.note = 'Point ' + i;
+      app.changed(ann);
+    }
+    await app.flush();
+  });
+  await expect(ui(page, '.grip:visible')).toHaveCount(4);
+  const snapshot = () => page.evaluate(() => {
+    const app = window.__hitmark.instance;
+    return app.batch.annotations.map(({ id, point }) => ({
+      id, point, number: app.pins.querySelector(`.pin[data-id="${id}"]`).textContent,
+    }));
+  });
+  const expected = await snapshot();
+  const covered = await page.evaluate(() => {
+    const app = window.__hitmark.instance;
+    const root = app.pins.getRootNode();
+    for (const { id } of app.batch.annotations) {
+      const { ax: x, ay: y } = app.pinBoxes.get(id);
+      const hit = root.elementFromPoint(x, y);
+      if (hit?.matches('.grip') && hit.dataset.id !== id) return { id, anchor: { x, y } };
+    }
+    return null;
+  });
+  expect(covered, 'a neighbouring grip covers the anchor').not.toBeNull();
+  await drag(page, covered.anchor);
+  const { point } = expected.find(({ id }) => id === covered.id);
+  const { x, y } = rounded(covered.anchor);
+  Object.assign(point, { x, y: y + 80, vx: x, vy: y + 80 });
+  expect(await snapshot()).toEqual(expected);
+}
+
+test('overlapping grips: mouse drags the note at its anchor', async ({ page }) => {
+  await checkOverlappingGrips(page, async (page, anchor) => {
+    await dragTo(page, anchor, { x: anchor.x, y: anchor.y + 80 }, 4);
+    await page.mouse.up();
+  });
+});
+
 test.describe('mobile drag', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('overlapping grips: touch drags the note at its anchor', async ({ page }) => {
+    await checkOverlappingGrips(page, touchDragDown);
+  });
 
   test('touch drag on the grab zone moves the pin and does not scroll', async ({ page }) => {
     const { anchor } = await ledePin(page, true);
     const target = { x: anchor.x, y: anchor.y + 80 };
     const scroll = await page.evaluate(() => window.scrollY);
-    const session = await page.context().newCDPSession(page);
-    const touch = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints });
-    try {
-      await touch('touchStart', [anchor]);
-      for (let i = 1; i <= 4; i++) await touch('touchMove', [{ x: anchor.x, y: anchor.y + i * 20 }]);
-      await touch('touchEnd', []);
-    } finally {
-      await session.detach();
-    }
+    await touchDragDown(page, anchor);
     await waitForRest(page);
     expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
     await expectStoredPoint(page, target);
