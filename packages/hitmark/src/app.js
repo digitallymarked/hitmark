@@ -1,3 +1,4 @@
+import { historyNotes, snapshotLabel, snapshotText, canRestore, sameOriginPath, restoreId, restoredNote } from './history.js';
 import { bindHold } from './hold.js';
 import { css } from './css.js';
 import { icon } from './icons.js';
@@ -233,7 +234,7 @@ export class Hitmark {
       return;
     }
     try {
-      sessionStorage.setItem(this.store.openKey, ann.id);
+      if (ann.id) sessionStorage.setItem(this.store.openKey, ann.id);
     } catch {}
     this.flush();
     location.assign(url);
@@ -626,7 +627,7 @@ export class Hitmark {
     this.tabHist.addEventListener('click', () => this.setTab('history'));
     this.lClear.addEventListener('click', () => this.clearBatch());
     this.lBody.addEventListener('keydown', (e) => {
-      const items = [...this.lBody.querySelectorAll('.item')];
+      const items = [...this.lBody.querySelectorAll('.history-note, .item')];
       const i = items.indexOf(this.shadow.activeElement);
       if (i < 0) return;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -3072,6 +3073,8 @@ export class Hitmark {
     if (focus && this.panel === 'menu' && this.menu.contains(focus)) back(this.more);
     if (focus && this.panel === 'list' && this.list.contains(focus)) back(this.btn.list);
     if (focus && this.panel === 'overflow' && this.omenu.contains(focus)) this.btn.overflow.focus({ preventScroll: true });
+    this.previewHistory();
+    this.historySelection = null;
     this.list.removeAttribute('data-open');
     this.menu.removeAttribute('data-open');
     this.omenu.removeAttribute('data-open');
@@ -3086,7 +3089,7 @@ export class Hitmark {
       this.renderList();
       this.list.setAttribute('data-open', '');
       this.placeNear(this.list);
-      (this.lBody.querySelector('.item, .btn') || this.tabBatch).focus({ preventScroll: true });
+      (this.lBody.querySelector('.history-note, .item, .btn') || this.tabBatch).focus({ preventScroll: true });
     } else if (next === 'menu') {
       this.renderMenu();
       this.more.setAttribute('aria-expanded', 'true');
@@ -3104,6 +3107,8 @@ export class Hitmark {
   }
 
   setTab(tab) {
+    this.previewHistory();
+    this.historySelection = null;
     this.tab = tab;
     this.tabBatch.setAttribute('aria-selected', String(tab === 'batch'));
     this.tabHist.setAttribute('aria-selected', String(tab === 'history'));
@@ -3122,6 +3127,7 @@ export class Hitmark {
     this.lFootInfo.textContent = '';
     for (const el of [this.lClear, this.lComplete]) el.style.display = this.tab === 'batch' ? '' : 'none';
     this.lClear.disabled = !b.annotations.length;
+    this.list.toggleAttribute('data-history', this.tab === 'history' && !!this.history.length);
     if (this.tab === 'history') return this.renderHistory();
     const nodes = [];
     if (!b.annotations.length) {
@@ -3214,13 +3220,137 @@ export class Hitmark {
     this.openPop(ann);
   }
 
+  historyGeometry(a) {
+    if (!this.isHere(a) || !canRestore(a)) return null;
+    // Use live pin resolution without caching DOM references on the archive.
+    return this.geom({ ...a, _anchor: null, _els: null });
+  }
+
+  historyStatus(a, g = this.historyGeometry(a)) {
+    return !this.isHere(a) ? 'On ' + a.route : g ? 'On this page' : 'Target not found';
+  }
+
+  previewHistory(a, status, scroll = false) {
+    this.historyPreview?.remove();
+    this.historyPreview = this.previewAnn = null;
+    if (!a) return;
+    const g = this.historyGeometry(a);
+    status.textContent = this.historyStatus(a, g);
+    if (!g) return;
+    this.previewAnn = { a, status };
+    this.historyPreview = h('div', { class: 'history-preview', 'aria-hidden': 'true', 'data-kind': a.kind });
+    this.root.insertBefore(this.historyPreview, this.list);
+    this.positionHistoryPreview(g);
+    if (scroll) {
+      const behavior = prefersReducedMotion() ? 'instant' : 'smooth';
+      if (ON_ELEMENT(a)) this.elementsOf({ ...a })[0]?.scrollIntoView({ block: 'center', inline: 'center', behavior });
+      else scrollBy({ left: g.x + g.w / 2 - innerWidth / 2, top: g.y + g.h / 2 - innerHeight / 2, behavior });
+    }
+  }
+
+  positionHistoryPreview(g = this.historyGeometry(this.previewAnn.a)) {
+    if (!g) {
+      this.previewAnn.status.textContent = 'Target not found';
+      return this.previewHistory();
+    }
+    const r = this.previewAnn.a.kind === 'point' ? 8 : 0;
+    Object.assign(this.historyPreview.style, {
+      left: g.x - r + 'px', top: g.y - r + 'px', width: (2 * r || g.w) + 'px', height: (2 * r || g.h) + 'px',
+    });
+  }
+
+  historyRow(group, index) {
+    const { versions } = group;
+    const v = versions[0];
+    const a = v.ann;
+    const status = h('span', { class: 's', id: 'history-status-' + index }, this.historyStatus(a));
+    const preview = () => this.previewHistory(a, status);
+    const clear = () => { if (this.previewAnn?.a === a) this.previewHistory(); };
+    return h('button', {
+      class: 'history-note', type: 'button', 'aria-describedby': status.id,
+      onpointerenter: e => { if (e.pointerType !== 'touch') preview(); },
+      onpointerleave: clear, onfocus: preview, onblur: clear,
+      onclick: () => {
+        this.historySelection = { key: group.key, version: 0, scroll: this.lBody.scrollTop };
+        this.renderHistory();
+      },
+    },
+      h('b', null, snapshotLabel(v), versions.length > 1 ? ' · ' + plural(versions.length, 'version') : ''),
+      h('span', { class: 'n' }, snapshotText(a)),
+      h('span', { class: 's', title: a.route }, KIND_LABEL[a.kind], ' · ', a.route),
+      h('span', { class: 'when' }, plural(a.attachments.length, 'file'), v.at ? ' · ' + fmtTime(v.at) : ''),
+      status,
+    );
+  }
+
+  renderHistoryDetail(group, index) {
+    const selection = this.historySelection;
+    const v = group.versions[selection.version];
+    const a = v.ann;
+    const action = (label, onclick, attrs) => h('button', { type: 'button', class: 'btn', onclick, ...attrs }, label);
+    const back = action('Back', () => {
+      this.historySelection = null;
+      this.renderHistory();
+      this.lBody.scrollTop = selection.scroll;
+      this.lBody.querySelectorAll('.history-note')[index]?.focus({ preventScroll: true });
+    });
+    const status = h('span', { role: 'status' });
+    const here = this.isHere(a);
+    const found = this.historyGeometry(a);
+    status.textContent = this.historyStatus(a, found);
+    const show = found ? action('Show on page', () => this.previewHistory(a, status, true))
+      : !here && sameOriginPath(a.route, location.origin) ? action('Go to ' + a.route, () => this.goToNote({ route: a.route })) : null;
+    const existing = this.batch.annotations.find(n => n.id === restoreId(v));
+    const restore = existing
+      ? [h('b', null, 'Already in this round'), action('Focus note', () =>
+          existing.resolved || existing.detached ? this.openPopDetached(existing) : this.goToNote(existing))]
+      : action('Restore', () => this.restoreHistory(v), { class: 'btn primary', disabled: !canRestore(a) });
+    const versions = group.versions.map((version, i) => action(snapshotLabel(version), () => {
+      selection.version = i;
+      this.renderHistory();
+    }, { 'aria-pressed': String(i === selection.version), title: fmtTime(version.at) }));
+    this.lBody.replaceChildren(h('div', { class: 'history-detail' },
+      back, h('h3', null, snapshotLabel(v)), h('span', { class: 'mono' }, KIND_LABEL[a.kind], ' · ', a.route),
+      h('div', { class: 'history-content' }, snapshotText(a)),
+      a.attachments.map(file => h('span', null, file.name || file.id || 'Attachment')),
+      a.created ? h('small', null, 'Created ' + fmtTime(a.created)) : null,
+      v.at ? h('small', null, 'Archived ' + fmtTime(v.at)) : null,
+      status, h('div', { class: 'history-actions' }, show, restore),
+      versions.length > 1 ? [h('b', null, 'Versions'), h('div', { class: 'history-actions' }, versions)] : null,
+    ));
+    this.lBody.scrollTop = 0;
+    back.focus({ preventScroll: true });
+  }
+
+  restoreHistory(v) {
+    const notes = this.batch.annotations;
+    if (notes.some(a => a.id === restoreId(v))) return this.renderHistory();
+    const a = restoredNote(v, Date.now());
+    a.fp = this.fingerprint(a);
+    const entry = this.record('Restore note ' + (notes.length + 1), [{ id: a.id, index: notes.length, state: null }]);
+    notes.push(a);
+    if (a.kind === 'text' && this.isHere(a)) this.syncEdit(a);
+    this.persist();
+    this.flush();
+    this.schedule();
+    this.showToast({ msg: 'Restored #' + notes.length, undo: () => this.undoEntry(entry) });
+  }
+
   renderHistory() {
+    this.previewHistory();
     if (!this.history.length) {
       this.lBody.replaceChildren(h('div', { class: 'empty' }, h('b', null, 'No completed rounds yet'), 'Complete round archives the round here so you can copy it again later.'));
       return;
     }
     const target = this.targets.get(this.ui.target);
+    const groups = historyNotes(this.history);
+    const selected = this.historySelection;
+    const index = selected ? groups.findIndex(g => g.key === selected.key) : -1;
+    if (index >= 0 && groups[index].versions[selected.version]) return this.renderHistoryDetail(groups[index], index);
+    this.historySelection = null;
     this.lBody.replaceChildren(
+      ...groups.map((group, i) => this.historyRow(group, i)),
+      h('b', { class: 'sec' }, 'Rounds'),
       ...this.history.map((hb) => {
         const copies = hb.copies || [];
         const last = copies[copies.length - 1];
@@ -3622,6 +3752,7 @@ export class Hitmark {
   }
 
   layout() {
+    if (this.previewAnn) this.positionHistoryPreview();
     this.drawHighlight();
     this.drawEdits();
     this.drawOutlines();

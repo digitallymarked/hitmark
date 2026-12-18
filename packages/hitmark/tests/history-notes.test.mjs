@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { historyNotes, restoredNote, canRestore, sameOriginPath } from '../src/history.js';
+
+test('groups by durable id, keeping newest-first snapshots with their own numbers', () => {
+  const batches = [
+    { id: 'old', round: 1, completedAt: 10, annotations: [{ id: 'a' }, { id: 'b', note: 'before' }] },
+    { id: 'new', round: 2, completedAt: 20, annotations: [{ id: 'b', note: 'after' }] },
+  ];
+  const before = structuredClone(batches);
+  const [b, a] = historyNotes(batches);
+  assert.deepEqual(b.versions.map(v => [v.batchId, v.round, v.number, v.ann.note]), [['new', 2, 1, 'after'], ['old', 1, 2, 'before']]);
+  assert.equal(a.versions[0].number, 1);
+  assert.deepEqual(batches, before);
+});
+
+test('legacy snapshots have stable unique keys and route fallbacks', () => {
+  const batches = [
+    { id: 'x', copiedAt: 3, route: '/batch', annotations: [{}, { route: '/own' }] },
+    { id: 'y', copiedAt: 2, page: { route: '/page' }, annotations: [{}] },
+    { id: 'z', annotations: [{}] },
+  ];
+  const notes = historyNotes(batches);
+  assert.deepEqual(notes.map(n => n.versions[0].ann.route), ['/batch', '/own', '/page', '/']);
+  const keys = notes.map(n => n.key);
+  assert.equal(new Set(keys).size, 4);
+  assert.deepEqual(historyNotes(batches.reverse()).map(n => n.key), keys);
+});
+
+test('restore clears draft flags, preserves identity and isolates nested content', () => {
+  const ann = {
+    id: 'kept', kind: 'point', point: { x: 0, y: 0 }, attachments: [{ id: 'blob' }],
+    resolved: true, changed: true, fixed: true, detached: true, _applied: true, copiedAt: 123, fp: { missing: true },
+  };
+  const version = { ann, batchId: 'old', round: 2 };
+  const copy = restoredNote(version, 456);
+  assert.deepEqual(copy, {
+    id: 'kept', kind: 'point', point: { x: 0, y: 0 }, attachments: [{ id: 'blob' }],
+    restoredFrom: { batchId: 'old', round: 2, at: 456 },
+  });
+  assert.ok(canRestore(copy));
+  copy.attachments[0].id = 'changed';
+  assert.equal(ann.attachments[0].id, 'blob');
+  assert.equal(ann.resolved, true);
+});
+
+test('missing geometry is unavailable and anonymous restore ids are repeatable', () => {
+  const version = { ann: { kind: 'area' }, batchId: 'old', number: 2 };
+  assert.equal(canRestore(version.ann), false);
+  assert.equal(restoredNote(version, 1).id, restoredNote(version, 2).id);
+  assert.notEqual(restoredNote(version, 1).id, restoredNote({ ...version, number: 1 }, 1).id);
+});
+
+test('history navigation only accepts same-origin paths', () => {
+  const origin = 'https://example.com';
+  assert.equal(sameOriginPath('/pricing?plan=one#/details', origin), true);
+  for (const route of ['//evil.com', '/\\evil.com', 'https://evil.com', 'javascript:alert(1)', 'relative'])
+    assert.equal(sameOriginPath(route, origin), false);
+});
