@@ -1097,6 +1097,16 @@ export class Hitmark {
     }
   }
 
+  tapGrip({ ann, x, y }, e) {
+    if (!this.mode) return this.active?.ann === ann ? this.closeActive(true) : this.openPop(ann);
+    this.downAt = { x, y };
+    this.setHoverArea(null);
+    if (this.active) this.closeActive(true, true);
+    if (this.mode === 'point') this.drag = { x, y, area: false };
+    if (this.mode === 'text') this.drag = { x, y, text: true };
+    this.onCatcherUp({ clientX: x, clientY: y, altKey: e.altKey, shiftKey: e.shiftKey, metaKey: e.metaKey });
+  }
+
   trackPin(e) {
     const d = this.pinDown;
     if (!d || d.pointerId !== e.pointerId) return;
@@ -1107,7 +1117,10 @@ export class Hitmark {
     const moved = Math.hypot(dx, dy) >= 4;
     if (!this.moving) {
       if (!moved) {
-        if (up) this.pinDown = null;
+        if (up) {
+          this.pinDown = null;
+          if (d.handle !== d.pin) this.tapGrip(d, e);
+        }
         return;
       }
       if (!this.movable(d.ann) || !d.pin.isConnected) return this.cancelMove();
@@ -1139,22 +1152,29 @@ export class Hitmark {
   }
 
   animatePin(pin, box) {
+    if (this.pinMotion?.pin === pin) return this.pinMotion.resume(box);
     this.pinMotion?.stop();
+    // Unit mass: k in s⁻², c in s⁻¹.
+    const PIN_SPRING = {
+      track: { k: 700, c: 37, lift: 1.08 },
+      release: { k: 520, c: 27, lift: 1, squashPerSec: -3, maxPxPerSec: 300 },
+      leanDeg: 6, restPx: 0.3, restPxPerSec: 10, restScale: 0.002, settleMs: 900,
+    };
     const dot = h('span', { class: 'drag-dot', 'aria-hidden': 'true' });
     const line = h('span', { class: 'drag-line', 'aria-hidden': 'true' });
     this.root.append(line, dot);
     const rigid = prefersReducedMotion();
     let x = box.x, y = box.y, vx = 0, vy = 0;
     let ax = box.ax, ay = box.ay, lift = 1, vl = 0;
-    let raf, previous, released = false, elapsed = 0;
+    let raf, previous, releasedAt = null, resumed = false;
     const origin = () => (pin.style.transformOrigin = `${box.cx}px ${box.cy}px`);
     const draw = () => {
       const dx = x + box.cx - ax;
       const dy = y + box.cy - ay;
-      const lean = -clamp(vx * 0.014, -20, 20);
+      const lean = -clamp(vx * 0.014, -PIN_SPRING.leanDeg, PIN_SPRING.leanDeg);
       pin.style.transform = `translate(${x - box.x}px, ${y - box.y}px) rotate(${lean}deg) scale(${lift})`;
       line.style.transform = `translate(${ax}px, ${ay}px) rotate(${Math.atan2(dy, dx)}rad) scaleX(${Math.hypot(dx, dy)})`;
-      dot.style.transform = `translate(${ax}px, ${ay}px) scale(${rigid ? 1 : released ? 1 + (lift - 1) * 5 : 1.5})`;
+      dot.style.transform = `translate(${ax}px, ${ay}px) scale(${rigid ? 1 : releasedAt !== null ? 1 + (lift - 1) * 5 : 1.5})`;
     };
     const stop = () => {
       cancelAnimationFrame(raf);
@@ -1169,23 +1189,31 @@ export class Hitmark {
       if (!rigid && raf == null) raf = requestAnimationFrame(tick);
     };
     const tick = (now) => {
+      if (resumed) {
+        previous = now;
+        resumed = false;
+      }
       const ms = previous == null ? 1000 / 60 : clamp(now - previous, 0, 50);
       previous = now;
-      if (released && (elapsed += ms) >= 550) return stop();
+      const released = releasedAt !== null;
+      if (released && now - releasedAt >= PIN_SPRING.settleMs) return stop();
+      const { k, c, lift: targetLift } = released ? PIN_SPRING.release : PIN_SPRING.track;
       const tx = ax + box.x - box.ax;
       const ty = ay + box.y - box.ay;
       const steps = Math.ceil(ms / (1000 / 120));
       for (let i = 0; i < steps; i++) {
         const dt = ms / steps / 1000;
-        vx += (600 * (tx - x) - 24 * vx) * dt;
-        vy += (600 * (ty - y) - 24 * vy) * dt;
-        vl += (600 * ((released ? 1 : 1.08) - lift) - 24 * vl) * dt;
+        vx += (k * (tx - x) - c * vx) * dt;
+        vy += (k * (ty - y) - c * vy) * dt;
+        vl += (k * (targetLift - lift) - c * vl) * dt;
         x += vx * dt;
         y += vy * dt;
         lift += vl * dt;
       }
+      if (released && Math.hypot(tx - x, ty - y) < PIN_SPRING.restPx &&
+          Math.hypot(vx, vy) < PIN_SPRING.restPxPerSec && Math.abs(lift - 1) < PIN_SPRING.restScale) return stop();
       draw();
-      if (!released && Math.hypot(tx - x, ty - y, vx, vy, vl, 1.08 - lift) < 0.01) {
+      if (!released && Math.hypot(tx - x, ty - y, vx, vy, vl, targetLift - lift) < 0.01) {
         raf = previous = null;
         return;
       }
@@ -1194,6 +1222,13 @@ export class Hitmark {
     this.pinMotion = {
       pin,
       stop,
+      resume(rest) {
+        releasedAt = null;
+        resumed = true;
+        pin.removeAttribute('data-settling');
+        this.place(rest);
+        wake();
+      },
       move(px, py) {
         ax = px;
         ay = py;
@@ -1206,8 +1241,14 @@ export class Hitmark {
       },
       release() {
         if (rigid) return stop();
-        released = true;
-        vl = -3;
+        const speed = Math.hypot(vx, vy);
+        if (speed > PIN_SPRING.release.maxPxPerSec) {
+          const scale = PIN_SPRING.release.maxPxPerSec / speed;
+          vx *= scale;
+          vy *= scale;
+        }
+        releasedAt = performance.now();
+        vl = PIN_SPRING.release.squashPerSec;
         pin.setAttribute('data-settling', '');
         wake();
       },
@@ -3737,7 +3778,10 @@ export class Hitmark {
         const handle = ann.kind === 'point' ? h('span', { class: 'grip', 'data-id': id, 'aria-hidden': 'true' }) : pin;
         if (handle !== pin) {
           handle.addEventListener('pointerdown', down);
-          handle.addEventListener('click', click);
+          handle.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          });
           this.pins.append(handle);
         }
         handle.addEventListener('pointerenter', (e) => {
@@ -3804,6 +3848,7 @@ export class Hitmark {
   placePins(todo) {
     const vw = innerWidth;
     const vh = innerHeight;
+    const gap = matchMedia('(pointer: coarse)').matches ? 18 : 14;
     // One layout read for every width, after all content writes above.
     const sizes = todo.map(([pin]) => [pin.offsetWidth || 18, pin.offsetHeight || 18]);
     const placed = [];
@@ -3812,10 +3857,10 @@ export class Hitmark {
     const live = new Set();
     todo.forEach(([pin, ann, g], i) => {
       const [w, hh] = sizes[i];
-      const anchor = ann.kind === 'point' ? { kind: 'point', x: g.x, y: g.y } : { kind: 'box', box: { l: g.x, t: g.y, r: g.x + g.w, b: g.y + g.h } };
+      const anchor = ann.kind === 'point' ? { kind: 'point', x: g.x, y: g.y, gap } : { kind: 'box', box: { l: g.x, t: g.y, r: g.x + g.w, b: g.y + g.h } };
       const { near, samples } = neighbourhood(anchor, w, hh);
       const complete = near.l >= 0 && near.t >= 0 && near.r <= vw && near.b <= vh;
-      const key = [Math.round(g.x + scrollX), Math.round(g.y + scrollY), Math.round(g.w), Math.round(g.h), w, vw, vh, this.domVersion || 0, complete ? '' : `${scrollX},${scrollY}`].join(',');
+      const key = [Math.round(g.x + scrollX), Math.round(g.y + scrollY), Math.round(g.w), Math.round(g.h), w, vw, vh, anchor.gap, this.domVersion || 0, complete ? '' : `${scrollX},${scrollY}`].join(',');
       live.add(ann.id);
       let hit = cache.get(ann.id);
       if (!hit || hit.key !== key) {
@@ -3835,7 +3880,11 @@ export class Hitmark {
       const box = { ...body, x, y, ax, ay, cx, cy };
       this.pinBoxes.set(ann.id, box);
       if (this.moving?.pin === pin) return;
-      if (ann.kind === 'point') pin.nextElementSibling.style.translate = `${ax}px ${ay}px`;
+      if (ann.kind === 'point') {
+        const grip = pin.nextElementSibling;
+        grip.dataset.q = q;
+        grip.style.translate = `${ax}px ${ay}px`;
+      }
       if (this.pinMotion?.pin === pin) this.pinMotion.place(box);
       pin.dataset.q = q;
       pin.style.setProperty('--x', `${x}px`);
@@ -3847,7 +3896,7 @@ export class Hitmark {
       pin.style.setProperty('--ty', `${ty}px`);
       // Leader from the body's sharp corner to the tip, only when the body was pushed or clamped away.
       const len = Math.hypot(tx - cx, ty - cy);
-      const lead = ann.kind === 'point' && len > GAP * 1.5 + 2;
+      const lead = ann.kind === 'point' && len > (anchor.gap ?? GAP) * 1.5 + 2;
       pin.toggleAttribute('data-lead', lead);
       if (lead) {
         pin.style.setProperty('--lx', `${cx}px`);

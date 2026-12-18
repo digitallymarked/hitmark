@@ -87,10 +87,11 @@ export function measureObstacles(samples, near, skip) {
 // then inside each corner as a fallback (a box filling the viewport has no outside).
 function candidates(anchor, w, h) {
   const out = [];
+  const gap = anchor.gap ?? GAP;
   const add = (q, cx, cy, sx, sy, cost) => {
     for (let k = 0; k <= PUSHES; k++) {
-      const ox = cx + sx * (GAP + k * PUSH);
-      const oy = cy + sy * (GAP + k * PUSH);
+      const ox = cx + sx * (gap + k * PUSH);
+      const oy = cy + sy * (gap + k * PUSH);
       out.push({ q, k, cost: cost + k * PUSH_COST, c: box(sx > 0 ? ox : ox - w, sy > 0 ? oy : oy - h, w, h), ax: cx, ay: cy });
     }
   };

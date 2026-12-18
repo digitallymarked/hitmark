@@ -400,7 +400,9 @@ kbd {
 .catcher[data-area] { cursor: pointer; }
 
 /* ---------- Pins ---------- */
+.pins { isolation: isolate; }
 .pin {
+  z-index: 2;
   position: fixed; left: 0; top: 0; min-width: 18px; height: 18px; padding: 0 2px;
   display: grid; place-items: center; pointer-events: auto;
   --ink: var(--hm-annotation-fill);
@@ -436,16 +438,32 @@ kbd {
 }
 .pin > span { animation: pin-in 250ms var(--spring); display: block; }
 .pin:is([data-active], [data-highlight], :focus-visible), .edge:focus-visible { outline: 3px solid var(--page-ring); outline-offset: 6px; }
-.grip { position: fixed; left: -12px; top: -12px; width: 24px; height: 24px; display: none; pointer-events: none; }
+.grip {
+  --grip: 32px; --grip-in: 10px;
+  --ax: var(--grip-in); --ay: var(--grip-in);
+  position: fixed; z-index: 1; left: calc(0px - var(--ax)); top: calc(0px - var(--ay));
+  width: var(--grip); height: var(--grip); display: none; pointer-events: none;
+}
+.grip[data-q$="r"] { --ax: calc(var(--grip) - var(--grip-in)); }
+.grip[data-q^="d"] { --ay: calc(var(--grip) - var(--grip-in)); }
 .root:not([data-leaving], [data-peek], [data-marks-hidden], [data-collapsed]) .pin[data-movable]:not([data-hidden]) + .grip {
   display: block; pointer-events: auto; touch-action: none; cursor: grab;
 }
-.pin:not([data-dragging]) + .grip:hover::after {
-  content: ""; position: absolute; inset: 5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--hm-annotation); background: var(--hm-annotation-soft);
+.grip::after {
+  content: ""; position: absolute; left: calc(var(--ax) - 8px); top: calc(var(--ay) - 8px);
+  box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--hm-annotation);
+  opacity: 0; transition: opacity 120ms ease; pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pin:not([data-dragging]) + .grip:hover::after { opacity: 0.7; }
+}
+@media (pointer: coarse) {
+  .grip { --grip: 44px; --grip-in: 12px; }
+  .pin:not([data-dragging]) + .grip::after { opacity: 0.35; }
 }
 .pin[data-movable]:not([data-kind="point"]) { touch-action: none; cursor: grab; }
 .root[data-dragging], .root[data-dragging] * { cursor: grabbing !important; }
-.root .pin:is([data-dragging], [data-settling]) { scale: none; transition: none; z-index: 1; }
+.root .pin:is([data-dragging], [data-settling]) { scale: none; transition: none; z-index: 3; }
 .root .pin[data-dragging] { pointer-events: none; }
 .pin:is([data-dragging], [data-settling])::before, .pin:is([data-dragging], [data-settling])::after { display: none; }
 .root .pins .pin[data-dragging] { opacity: 1; --drop: 0 10px 22px rgba(0,0,0,0.32); }
@@ -731,7 +749,7 @@ kbd {
   .dot { transition: none; }
   .dot:active { transform: none; }
   .pin > span { animation: none; }
-  .pin, .outline[data-mark] { transition: none; }
+  .pin, .grip::after, .outline[data-mark] { transition: none; }
   .pins, .marks, .emarks, .root:is([data-marks-hidden], [data-peek]) :is(.pins, .marks, .emarks) { transition: none; }
   .tb, .btn, .act, .send > button, .swap > .ic { transition: none; }
   .tb:active, .btn:active, .act:active, .send > button:active { transform: none; }
