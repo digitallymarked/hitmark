@@ -282,6 +282,7 @@ export class Hitmark {
     this.revNot = h('button', { class: 'btn', type: 'button', title: 'Keep this note open; clear the flag' }, 'Not fixed');
     this.popReview = h('div', { class: 'rev', role: 'group', 'aria-label': 'Review fixed notes' }, h('i', { class: 'rev-dot', 'aria-hidden': 'true' }), this.revLabel, h('span', { class: 'grow' }), this.revNot);
     this.popResolve = h('button', { class: 'btn', type: 'button', title: `Mark as done (R on a focused pin; undo: ${undoKeys})` }, icon('check'), 'Resolve');
+    this.popRestore = h('button', { class: 'btn', type: 'button' }, icon('undo'), 'Restore note');
     this.popSave = h('button', { class: 'btn primary', type: 'button' }, 'Save', h('kbd', null, modEnter));
     this.pop = h(
       'div',
@@ -298,7 +299,7 @@ export class Hitmark {
       this.popDrop,
       this.popThumbs,
       h('div', { class: 'actions' }, this.actAttach),
-      h('div', { class: 'pop-foot' }, this.popDelete, this.popRevert, this.popResolve, h('span', { class: 'grow' }), this.popSave),
+      h('div', { class: 'pop-foot' }, this.popDelete, this.popRevert, this.popResolve, this.popRestore, h('span', { class: 'grow' }), this.popSave),
     );
 
     // ---- List panel (batch + history)
@@ -569,6 +570,7 @@ export class Hitmark {
     this.popSave.addEventListener('click', () => this.closeActive(true));
     this.popDelete.addEventListener('click', () => this.active && this.deleteAnn(this.active.ann));
     this.popResolve.addEventListener('click', () => this.active && this.resolveAnn(this.active.ann));
+    this.popRestore.addEventListener('click', () => this.active && this.restoreNote(this.active.ann));
     this.popRevert.addEventListener('click', () => this.active && this.revertEdit(this.active.ann));
     this.revNot.addEventListener('click', () => this.active && this.notFixed(this.active.ann));
     this.popNote.addEventListener('keydown', (e) => {
@@ -1912,13 +1914,27 @@ export class Hitmark {
   }
 
   unresolveAnn(ann) {
-    if (ann.resolved) this.record(`Reopen note ${this.batch.annotations.indexOf(ann) + 1}`, [this.stateOf(ann)]);
+    const entry = ann.resolved && this.record(`Reopen note ${this.batch.annotations.indexOf(ann) + 1}`, [this.stateOf(ann)]);
     delete ann.resolved;
     delete ann._leaving;
     ann.fp = this.fingerprint(ann);
     this.persist();
     this.flush();
     this.schedule();
+    return entry;
+  }
+
+  restoreNote(ann) {
+    if (this.archiving || !ann || !ann.resolved) return;
+    const n = this.batch.annotations.indexOf(ann) + 1;
+    const entry = this.unresolveAnn(ann);
+    if (this.active?.ann === ann) {
+      this.active.before = this.stateOf(ann);
+      this.syncPopStatus(ann);
+      this.popNote.focus({ preventScroll: true });
+    } else this.openPop(ann);
+    this.announce(`Note ${n} restored`);
+    this.showToast({ msg: `Restored note ${n}`, undo: () => this.undoEntry(entry) });
   }
 
   completeButton() {
@@ -2929,6 +2945,18 @@ export class Hitmark {
   }
 
   // ================================================================ Popover
+  syncPopStatus(ann) {
+    this.popRevert.style.display = ann.kind === 'text' && !ann.resolved ? '' : 'none';
+    this.popResolve.style.display = ann.draft || ann.resolved ? 'none' : '';
+    this.popRestore.style.display = ann.resolved ? '' : 'none';
+    this.popNum.toggleAttribute('data-resolved', !!ann.resolved);
+    const name = ann.resolved ? `Note ${this.popNum.textContent}, resolved` : 'Note';
+    if (ann.resolved) this.popNum.title = name;
+    else this.popNum.removeAttribute('title');
+    this.pop.setAttribute('aria-label', name);
+    this.renderReview(ann);
+  }
+
   openPop(ann) {
     this.cancelMove();
     if (this.active && this.active.ann !== ann) this.closeActive(true, true);
@@ -2961,10 +2989,8 @@ export class Hitmark {
     const isText = ann.kind === 'text';
     this.popDelete.style.visibility = ann.draft ? 'hidden' : 'visible';
     this.popDelete.style.display = isText ? 'none' : '';
-    this.popRevert.style.display = isText && !ann.resolved ? '' : 'none';
-    this.popResolve.style.display = ann.draft || ann.resolved ? 'none' : '';
     this.renderDiff(ann);
-    this.renderReview(ann);
+    this.syncPopStatus(ann);
     this.popNote.placeholder = isText ? 'Optional note: why this wording? Paste or drop images or files here.' : 'What should change? Paste or drop images, videos or files here.';
     // Opening a flagged note counts as "checked it": clear the flag and re-fingerprint.
     if (ann.changed) {
@@ -3801,7 +3827,7 @@ export class Hitmark {
       // Carry preserves the note's creation time and clears copiedAt until the next handoff.
       const needsWork = !resolved && !copied && this.batch.round > 1 && ann.created < this.batch.created;
       const state = resolved ? 'Resolved' : copied ? 'Copied' : needsWork ? 'Needs work' : '';
-      pin.firstChild.textContent = resolved ? '✓' : String(i + 1);
+      pin.firstChild.textContent = String(i + 1);
       pin.toggleAttribute('data-movable', !!this.movable(ann));
       pin.toggleAttribute('data-resolved', resolved);
       pin.toggleAttribute('data-needs-work', needsWork);
@@ -3809,7 +3835,7 @@ export class Hitmark {
       pin.toggleAttribute('data-changed', !!ann.changed);
       pin.toggleAttribute('data-new', !resolved && isNewSinceCopy(this.batch, ann));
       pin.title = ann.changed ? 'Changed, check it' : state;
-      pin.setAttribute('aria-label', `Note ${i + 1}${state ? ' (' + state.toLowerCase() + ')' : ''}${ann.changed ? ' (changed, check it)' : ''}${ann.note ? ': ' + ann.note.slice(0, 60) : ''}.${resolved ? '' : ' Press R to resolve.'}`);
+      pin.setAttribute('aria-label', `Note ${i + 1}${state ? ' (' + state.toLowerCase() + ')' : ''}${ann.changed ? ' (changed, check it)' : ''}${ann.note ? ': ' + ann.note.slice(0, 60) : ''}.${resolved ? ' Press Enter to open and restore.' : ' Press R to resolve.'}`);
       pin.toggleAttribute('data-active', this.active?.ann === ann);
       const g = this.geom(ann);
       if (g && !ann.draft && !resolved && (g.y + g.h < 0 || g.y >= innerHeight)) {

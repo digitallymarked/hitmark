@@ -525,12 +525,15 @@ test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, reso
     await ui(page, '.pin').filter({ hasText: /^3/ }).click();
     await ui(page, '.pop .btn').filter({ hasText: 'Resolve' }).click();
     await toastText(page, 'Resolved note 3');
-    await expect(ui(page, '.pin[data-resolved]:not([data-hidden])')).toHaveText('✓');
+    const resolved = ui(page, '.pin[data-resolved]:not([data-hidden])');
+    await expect(resolved).toHaveText('3');
+    await expect(resolved).toHaveAccessibleName(/^Note 3 \(resolved\): Button label\.{1,2} Press Enter to open and restore\.$/);
     await ui(page, '.toast .btn').filter({ hasText: 'Undo' }).click();
     await expect(ui(page, '.pin[data-resolved]')).toHaveCount(0);
     await ui(page, '.pin').filter({ hasText: /^4/ }).focus();
     await page.keyboard.press('r');
-    await expect(ui(page, '.pin[data-resolved]:not([data-hidden])')).toHaveText('✓');
+    await expect(resolved).toHaveText('4');
+    await expect(resolved).toHaveAccessibleName(/^Note 4 \(resolved\): Price weight, new after copy\.{1,2} Press Enter to open and restore\.$/);
     await page.keyboard.press('l');
     await expect(ui(page, '.sec[data-sec=resolved]')).toContainText('Resolved (1)');
     await page.keyboard.press('Escape');
