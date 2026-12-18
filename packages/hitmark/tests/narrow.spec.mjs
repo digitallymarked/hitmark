@@ -4,7 +4,7 @@ import { test, expect, devices } from '@playwright/test';
 import { ui, ready, writeNote } from './helpers.mjs';
 
 const KEY = 'hitmark:v2:ui';
-const DESKTOP_W = 334.71875;
+const DESKTOP_W = 368.71875;
 
 async function open(page, { corner = 'br', collapsed = false, ui: extra = {} } = {}) {
   await page.addInitScript(([k, v]) => sessionStorage.getItem('seeded') || (localStorage.setItem(k, v), sessionStorage.setItem('seeded', '1')), [KEY, JSON.stringify({ corner, collapsed, target: 'chat', ...extra })]);
@@ -55,7 +55,7 @@ for (const width of [320, 375, 414, 768]) {
       }
       if (o.compact) {
         expect(has(o.controls, 'overflow')?.hit).toBe(true);
-        for (const gone of ['list', 'eye', 'clear']) expect(has(o.controls, gone), gone).toBeFalsy();
+        for (const gone of ['history', 'resolve-all', 'eye', 'clear']) expect(has(o.controls, gone), gone).toBeFalsy();
         await expect(ui(page, '.go .tname')).toBeHidden();
         await expect(ui(page, '.go')).toHaveAttribute('aria-label', /Copy for chat/);
       }
@@ -90,7 +90,7 @@ test('desktop 1440: full toolbar, width and placement', async ({ page }) => {
   expect(Math.abs(o.box.w - DESKTOP_W)).toBeLessThan(0.5);
   expect(o.box.l).toBe(Math.round(1440 - 16 - DESKTOP_W)); // x is rounded to whole px, as before
   expect(o.box.b).toBe(900 - 16);
-  for (const key of [...ESSENTIAL, 'list', 'eye', 'more']) expect(has(o.controls, key)?.hit, key).toBe(true);
+  for (const key of [...ESSENTIAL, 'history', 'resolve-all', 'eye', 'more']) expect(has(o.controls, key)?.hit, key).toBe(true);
   expect(has(o.controls, 'overflow')).toBeFalsy();
   await expect(ui(page, '.go .tname')).toHaveText('Copy for chat');
 });
@@ -117,7 +117,7 @@ test('resize: desktop -> 360 -> desktop refits at once, nothing travels, More cl
   expect(await page.evaluate(() => window.__hitmark.instance.menu.contains(window.__hitmark.instance.themeSwitch))).toBe(true);
 });
 
-test('More menu (360): holds list, annotation visibility, copy targets and theme; actions work', async ({ page }) => {
+test('More menu (360): holds history, annotation visibility, copy targets and theme; actions work', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
   await open(page, { corner: 'bl' });
   // One note, so the list has something and the More badge counts it.
@@ -139,9 +139,9 @@ test('More menu (360): holds list, annotation visibility, copy targets and theme
     inside(r, 360, 720);
   };
   await openMore();
-  await expect(ui(page, '.omenu [data-more]')).toHaveText([/Notes & history/, /Hide annotations/, /Copy or export/]);
+  await expect(ui(page, '.omenu [data-more]')).toHaveText([/Hide annotations/, /History/, /Resolve comments/, /Copy or export/]);
   await expect(ui(page, '.omenu .theme-row')).toBeVisible();
-  await expect(ui(page, '.omenu [data-more=list]')).toBeFocused();
+  await expect(ui(page, '.omenu [data-more=eye]')).toBeFocused();
 
   // Toggle annotations from More.
   await ui(page, '.omenu [data-more=eye]').click();
@@ -155,7 +155,7 @@ test('More menu (360): holds list, annotation visibility, copy targets and theme
   // Keyboard: arrows move, Esc closes and returns focus to More.
   await openMore();
   await page.keyboard.press('ArrowDown');
-  await expect(ui(page, '.omenu [data-more=eye]')).toBeFocused();
+  await expect(ui(page, '.omenu [data-more=history]')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(ui(page, '.omenu')).not.toHaveAttribute('data-open', '');
   await expect(ui(page, '.tb-more')).toBeFocused();
@@ -166,8 +166,8 @@ test('More menu (360): holds list, annotation visibility, copy targets and theme
   await expect(ui(page, '.root')).toHaveAttribute('data-chrome', 'light');
   await ui(page, '.omenu .seg [data-theme=auto]').click();
 
-  // Notes & history opens the list panel, inside the viewport.
-  await ui(page, '.omenu [data-more=list]').click();
+  // History opens the list panel, inside the viewport.
+  await ui(page, '.omenu [data-more=history]').click();
   await expect(ui(page, '.panel')).toHaveAttribute('data-open', '');
   await page.waitForTimeout(350);
   inside(rect(await ui(page, '.panel').evaluate((el) => el.getBoundingClientRect())), 360, 720);
@@ -184,7 +184,8 @@ test('More menu (360): holds list, annotation visibility, copy targets and theme
   await page.keyboard.press('Escape');
   await openMore();
   await expect(ui(page, '.omenu [data-more=clear]')).toHaveCount(0);
-  await ui(page, '.omenu [data-more=list]').click();
+  await ui(page, '.omenu [data-more=history]').click();
+  await page.getByRole('tab', { name: 'Batch' }).click();
   await page.getByRole('button', { name: 'Clear round' }).click();
   await expect(ui(page, '.panel')).not.toHaveAttribute('data-open', '');
   expect(await page.evaluate(() => window.__hitmark.batch().annotations)).toHaveLength(0);

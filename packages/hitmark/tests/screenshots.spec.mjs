@@ -118,12 +118,10 @@ for (const scheme of ['light', 'dark']) {
     await page.keyboard.press('l');
     await settle();
     await shot('resolved');
-    await ui(page, '.panel-foot [data-fx="complete"]').hover();
-    await page.mouse.down();
-    await page.waitForTimeout(450);
-    await shot('complete-round');
     await page.keyboard.press('Escape');
-    await page.mouse.up();
+    await ui(page, '[data-action=resolve-all]').hover();
+    await settle();
+    await shot('complete-round');
     await context.close();
   });
 
@@ -229,7 +227,7 @@ for (const scheme of ['light', 'dark']) {
     await settle();
     await shot('fixed-review-changed');
     await ui(page, '.pop .rev .btn').filter({ hasText: 'Resolve' }).click();
-    await expect(prompt.locator('.btn').filter({ hasText: 'Complete round' })).toBeVisible();
+    await expect(prompt).not.toHaveAttribute('data-open', '');
     await page.waitForTimeout(300);
     await page.evaluate(() => window.__hitmark.instance.hideToast());
     await settle();

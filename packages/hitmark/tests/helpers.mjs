@@ -4,12 +4,8 @@ import { expect } from '@playwright/test';
 
 export const ui = (page, sel) => page.locator(`hitmark-overlay ${sel}`);
 
-export async function completeRoundButton(page, locator = ui(page, '.panel-foot [data-fx="complete"]')) {
-  await locator.click();
-}
-
-export function holdComplete(page, locator, ms) {
-  return completeRoundButton(page, locator);
+export function completeRound(page) {
+  return page.evaluate(() => window.__hitmark.completeRound());
 }
 
 export async function ready(page) {

@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { holdComplete, idbSummary, pasteImage, ready, save, toastText, ui, waitThumbs, writeNote } from './helpers.mjs';
+import { completeRound, idbSummary, pasteImage, ready, save, toastText, ui, waitThumbs, writeNote } from './helpers.mjs';
 
 async function archiveRound(page, archiveAll = false) {
   await page.keyboard.press('l');
-  await holdComplete(page);
+  await completeRound(page);
   if (archiveAll) await page.getByText('Archive all instead').click();
   await toastText(page, 'archived');
 }
@@ -70,7 +70,7 @@ test('a failed archive preserves the draft and lets the user retry with carried 
     };
   });
   await page.keyboard.press('l');
-  await holdComplete(page);
+  await completeRound(page);
   await toastText(page, 'Could not archive Round 1');
   expect(await idbSummary(page)).toEqual(before);
   expect(await page.evaluate(() => [window.__hitmark.round().round, window.__hitmark.history().length])).toEqual([1, 0]);

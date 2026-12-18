@@ -1,8 +1,8 @@
 // "Clear fixed items": after the fix lands (reload / HMR / DOM change), one calm prompt near the
-// toolbar offers Review / Resolve all, then Complete round. The demo source is changed the way an
+// toolbar offers Review / Resolve all. The demo source is changed the way an
 // LLM would change it, by serving an edited copy of demo/index.html on reload.
 import { test, expect } from '@playwright/test';
-import { holdComplete, ui, ready, writeNote, save, toastText } from './helpers.mjs';
+import { completeRound, ui, ready, writeNote, save, toastText } from './helpers.mjs';
 
 const ORIGIN = 'http://127.0.0.1:4997';
 const log = (...a) => console.log('   ', ...a);
@@ -65,7 +65,7 @@ async function fixSource(page, { h1 = true, seats = true, amounts = true } = {})
 
 const prompt = (page) => ui(page, '.fixp');
 
-test('fixed items: one calm prompt "2 fixed · 1 changed", Review steps through, Resolve all with Undo, then Complete round', async ({ browser }) => {
+test('fixed items: one calm prompt "2 fixed · 1 changed", Review steps through, Resolve all with Undo', async ({ browser }) => {
   const { context, page, errors } = await open(browser);
   await round(page);
   await expect(prompt(page)).not.toHaveAttribute('data-open', '');
@@ -126,20 +126,19 @@ test('fixed items: one calm prompt "2 fixed · 1 changed", Review steps through,
     await expect.poll(async () => (await anns(page)).map((a) => a.resolved)).toEqual([true, true, false, false]);
   });
 
-  await test.step('resolving the last flagged note turns the prompt into Complete round; badge counts only unresolved', async () => {
+  await test.step('resolving the last flagged note dismisses the prompt; badge counts only unresolved', async () => {
     await expect(ui(page, '.pop .num')).toHaveText('4');
     await ui(page, '.pop .rev .btn').filter({ hasText: 'Resolve' }).click();
     await expect.poll(async () => (await anns(page)).map((a) => a.resolved)).toEqual([true, true, false, true]);
     await expect(ui(page, '.pop')).not.toHaveAttribute('data-open', '');
-    await expect(prompt(page)).toContainText('3 resolved · 1 open');
-    await expect(prompt(page).locator('.btn').filter({ hasText: 'Complete round' })).toBeVisible();
+    await expect(prompt(page)).not.toHaveAttribute('data-open', '');
     await page.keyboard.press('Alt+KeyD');
     await expect(ui(page, '.tbar-ind .badge')).toHaveText('1');
     await page.keyboard.press('Alt+KeyD');
   });
 
-  await test.step('Complete round runs the existing flow: carry the unresolved note into Round 2', async () => {
-    await holdComplete(page, prompt(page).locator('[data-fx="complete"]'));
+  await test.step('SDK completion: carry the unresolved note into Round 2', async () => {
+    await completeRound(page);
     await expect(prompt(page)).not.toHaveAttribute('data-open', '');
     await toastText(page, 'Round 1 archived · Round 2 started');
     expect(await page.evaluate(() => window.__hitmark.round().round)).toBe(2);

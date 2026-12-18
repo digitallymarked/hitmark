@@ -70,7 +70,7 @@ for (const surface of ['menu', 'popover']) test(`${surface} blocks global copy a
   } else {
     await ui(page, '.pin').click();
     await writeNote(page, 'Edited');
-    await ui(page, '[data-action="list"]').focus();
+    await ui(page, '[data-action="history"]').focus();
   }
   for (const key of ['ControlOrMeta+Enter', 'Shift+C', 'e', 'Meta+e']) await page.keyboard.press(key);
   await page.waitForFunction(() => !window.__hitmark.instance.busy);

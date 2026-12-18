@@ -309,9 +309,8 @@ export class Hitmark {
     this.tabBatch = h('button', { type: 'button', role: 'tab', 'aria-selected': 'true' }, 'Batch');
     this.tabHist = h('button', { type: 'button', role: 'tab', 'aria-selected': 'false' }, icon('history'), 'History');
     this.lBody = h('div', { class: 'panel-body' });
-    this.lFootInfo = h('span', { class: 'grow', style: { fontSize: '12px', color: 'var(--fg3)', paddingLeft: '4px' } });
     this.lClear = h('button', { class: 'ib danger', type: 'button', 'aria-label': 'Clear round', title: `Clear round (undo: ${undoKeys})` }, icon('trash'));
-    this.lComplete = this.completeButton();
+    this.lFoot = h('div', { class: 'panel-foot' }, this.lClear);
     this.list = h(
       'div',
       { class: 'surface float panel', role: 'dialog', 'aria-label': 'Annotations' },
@@ -323,7 +322,7 @@ export class Hitmark {
       ),
       h('div', { style: { padding: '0 8px' } }, h('div', { class: 'tabs', role: 'tablist' }, this.tabBatch, this.tabHist)),
       this.lBody,
-      h('div', { class: 'panel-foot' }, this.lClear, this.lFootInfo, this.lComplete),
+      this.lFoot,
     );
 
     // ---- Target menu
@@ -343,10 +342,12 @@ export class Hitmark {
     this.btn = {
       point: tb('point', icon('point'), `Point or drag an area · ${altKey}-click inside an area drops a pin`, 'C'),
       text: tb('text', icon('text'), 'Edit text', 'T'),
-      list: tb('list', [icon('list'), this.listBadge], 'Notes & history', 'L'),
+      history: tb('history', [icon('history'), this.listBadge], 'History'),
+      resolve: this.guest ? null : tb('resolve-all', icon('check'), 'Resolve comments'),
       eye: tb('eye', [icon('eye'), icon('eyeOff')], 'Hide annotations', 'H'),
     };
-    for (const k of ['point', 'text', 'list', 'eye']) this.btn[k].setAttribute('aria-pressed', 'false');
+    this.btn.history.setAttribute('aria-expanded', 'false');
+    for (const k of ['point', 'text', 'history', 'eye']) this.btn[k].setAttribute('aria-pressed', 'false');
     this.goIcon = h('span', { class: 'swap' }, icon('copy'), icon('check'));
     this.goLabel = h('span', { class: 'tname' });
     this.go = h('button', { class: 'go', type: 'button', 'data-tip': 'Copy', 'data-keys': modEnter }, this.goIcon, this.goLabel);
@@ -367,8 +368,9 @@ export class Hitmark {
       this.btn.point,
       this.btn.text,
       h('span', { class: 'sep', role: 'separator' }),
-      this.btn.list,
       this.btn.eye,
+      this.btn.history,
+      this.btn.resolve,
       this.send,
       this.btn.overflow,
     );
@@ -508,7 +510,8 @@ export class Hitmark {
       if (!b) return;
       const a = b.dataset.action;
       if (a === 'point' || a === 'text') this.toggleMode(a);
-      else if (a === 'list') this.togglePanel('list');
+      else if (a === 'history') this.togglePanel('list', 'history');
+      else if (a === 'resolve-all') this.resolveComments(e.detail === 0 ? 'keyboard' : 'pointer');
       else if (a === 'eye') this.setMarksHidden(!this.ui.marksHidden);
       else if (a === 'overflow') this.togglePanel('overflow');
     });
@@ -523,7 +526,7 @@ export class Hitmark {
     });
     this.toolbar.addEventListener('keydown', (e) => {
       if ((e.target === this.dot && e.shiftKey) || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-      const items = [...this.toolbar.querySelectorAll('button')].filter((b) => b.offsetParent !== null && !b.closest('[inert]'));
+      const items = [...this.toolbar.querySelectorAll('button:enabled')].filter((b) => b.offsetParent !== null && !b.closest('[inert]'));
       const i = items.indexOf(this.shadow.activeElement);
       if (i < 0) return;
       e.preventDefault();
@@ -1448,7 +1451,7 @@ export class Hitmark {
     const path = e.composedPath();
     if (e.key === ' ' || e.key === 'Enter') {
       if (e.repeat && path.includes(this.toast)) return e.preventDefault();
-      if (path.includes(this.host) && path[0]?.dataset?.fx === 'complete') {
+      if (path.includes(this.host) && path[0]?.matches?.('[data-action="resolve-all"], [data-more="resolve-all"]')) {
         if (e.repeat || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) e.preventDefault();
         if (!e.metaKey && !e.ctrlKey) return;
       }
@@ -1500,7 +1503,7 @@ export class Hitmark {
     else if (e.shiftKey) return;
     else if (k === 'KeyC' || k === 'KeyP') (stop(), this.toggleMode('point'));
     else if (k === 'KeyT') (stop(), this.toggleMode('text'));
-    else if (k === 'KeyL') (stop(), this.togglePanel('list'));
+    else if (k === 'KeyL') (stop(), this.togglePanel('list', 'batch'));
     else if (k === 'KeyH') (stop(), this.setMarksHidden(!this.ui.marksHidden));
     else if (k === 'KeyE' && !e.repeat && !this.guest) (stop(), this.runTarget(this.targets.get('zip')));
   }
@@ -1675,7 +1678,7 @@ export class Hitmark {
     this.flagFixed();
     this.updateFixPrompt();
     const state = `Round ${this.batch.round || 1}${this.batch.copiedAt ? ' · copied' : ''}`;
-    this.btn.list.dataset.tip = `Notes & history · ${state}`;
+    this.updateResolveButton(n);
     this.dot.dataset.tip = this.dotTip();
     this.toolbar.dataset.round = state;
     if (this.panel === 'list') this.renderList();
@@ -1952,13 +1955,24 @@ export class Hitmark {
     this.showToast({ msg: `Restored note ${n}`, undo: () => this.undoEntry(entry) });
   }
 
-  completeButton() {
-    const b = h('button', { type: 'button', class: 'btn primary complete', 'data-fx': 'complete' }, 'Complete round');
-    b.addEventListener('click', (e) => {
-      if (!b.closest('[data-open]') || performance.now() < this.completeAfter) return;
-      this.completeRound(e.detail === 0 ? 'keyboard' : 'pointer');
-    });
-    return b;
+  updateResolveButton(n = Number(this.listBadge.dataset.n || 0)) {
+    if (this.guest) return;
+    const reason = this.archiving ? 'saving round' : !n ? 'no open comments' : '';
+    const label = reason ? `Resolve comments · ${reason}` : 'Resolve comments';
+    for (const button of [this.btn.resolve, this.omenuList.querySelector('[data-more="resolve-all"]')]) {
+      if (!button) continue;
+      button.disabled = !!reason;
+      button.setAttribute('aria-disabled', String(!!reason));
+      button.setAttribute('aria-label', label);
+      button.dataset.tip = label;
+    }
+  }
+
+  resolveComments(input) {
+    if (this.guest || this.btn.resolve.disabled) return;
+    if (typeof this.resolveAll === 'function') return this.resolveAll({ input });
+    const open = this.batch.annotations.filter(isOpen);
+    return this.finishRound(true, input, new Map(open.map((a) => [a.id, copySignature(a)])), true);
   }
 
   completeRound(input) {
@@ -1968,7 +1982,7 @@ export class Hitmark {
   }
 
   // Archive the round to History (re-copyable) and start the next one, with a short exit fade.
-  async finishRound(carry, input, signatures) {
+  async finishRound(carry, input, signatures, resolveOnly = false) {
     if (this.archiving) return;
     this.endReview();
     this.closeActive(true, true);
@@ -1998,6 +2012,7 @@ export class Hitmark {
         return c;
       });
     this.archiving = true;
+    this.updateResolveButton();
     this.host.inert = true;
     this.root.setAttribute('data-leaving', '');
     const [saved] = await Promise.all([
@@ -2006,14 +2021,13 @@ export class Hitmark {
     ]);
     if (this.destroyed) return;
     this.archiving = false;
+    this.updateResolveButton();
     this.host.inert = false;
     this.root.removeAttribute('data-leaving');
-    if (!saved && signatures) return this.showToast({ msg: `Round ${n} copied but not completed`, detail: 'Your notes were kept open.', error: true });
+    if (!saved && signatures) return this.showToast({ msg: resolveOnly ? 'Could not resolve comments' : `Round ${n} copied but not completed`, detail: 'Your notes were kept open.', error: true });
     if (!saved) return this.showToast({ msg: `Could not archive Round ${n}`, detail: 'Your draft is unchanged. Try again.', error: true });
-    if (input) this.completeAfter = performance.now() + 600;
-    const restore = { batch: this.batch, handled: this.fixHandled, applied: this.batch.annotations.filter((a) => a._applied) };
+    const restore = { batch: this.batch, applied: this.batch.annotations.filter((a) => a._applied) };
     this.history.unshift(archived);
-    this.fixSeen = this.fixHandled = false;
     // Carried text edits stay live on the page; archived ones put the original text back.
     const live = new Map(this.batch.annotations.map((a) => [a.id, a]));
     const carried = new Set(next.annotations.map((a) => a.id));
@@ -2026,16 +2040,17 @@ export class Hitmark {
     this.resetHistory(); // one undo history per round
     this.persist(false);
     this.layout(); // Remove old pin hit targets before the next pointer event.
-    this.showRoundResult(archived, restore, signatures && resolved);
+    this.showRoundResult(archived, restore, signatures && resolved, resolveOnly);
     if (input === 'keyboard') this.toast.querySelector('.btn').focus({ preventScroll: true });
     else if (input) this.focusNotes();
   }
 
-  showRoundResult(archived, restore, resolved) {
+  showRoundResult(archived, restore, resolved, resolveOnly = false) {
     const n = archived.round;
-    const msg = resolved == null ? `Round ${n} archived · Round ${n + 1} started` : `Copied and resolved ${plural(resolved, 'note')} · Round ${n} archived`;
+    const msg = resolveOnly ? `Resolved ${plural(resolved, 'comment')} · Round ${n} archived`
+      : resolved == null ? `Round ${n} archived · Round ${n + 1} started` : `Copied and resolved ${plural(resolved, 'note')} · Round ${n} archived`;
     const kept = archived.carried;
-    const detail = resolved != null && kept
+    const detail = !resolveOnly && resolved != null && kept
       ? `${plural(kept, 'note')} changed while copying and ${kept === 1 ? 'was' : 'were'} kept open`
       : kept ? `${plural(kept, 'unresolved note')} carried over` : 'Find it under History';
     const expected = { draft: JSON.stringify(this.snapshot()), history: JSON.stringify(archived) };
@@ -2054,6 +2069,7 @@ export class Hitmark {
       return this.showToast({ msg: `Round ${this.batch.round} already has changes`, detail: 'Your new work was kept.' });
     }
     this.archiving = true;
+    this.updateResolveButton();
     this.host.inert = true;
     const draft = undo ? restore.batch : { ...this.batch, annotations: [] };
     try {
@@ -2067,13 +2083,13 @@ export class Hitmark {
       return;
     } finally {
       this.archiving = false;
+      this.updateResolveButton();
       this.host.inert = false;
       if (!this.destroyed) this.focusNotes();
     }
     if (this.destroyed) return;
     if (undo) {
       this.history = this.history.filter((r) => r !== archived);
-      this.fixHandled = restore.handled;
       this.batch = draft;
       // Resolved edits can still have been live at completion.
       for (const a of restore.applied) if (this.isHere(a)) this.syncEdit(a, true);
@@ -2110,27 +2126,16 @@ export class Hitmark {
       const fixed = pending.filter((a) => a.fixed.level === 'fixed');
       return { kind: 'fixed', pending, fixed, changed: pending.length - fixed.length, sig: 'f:' + pending.map((a) => `${a.id}.${a.fixed.level}`).sort().join(',') };
     }
-    const resolved = b.annotations.filter((a) => a.resolved);
-    const open = b.annotations.length - resolved.length;
-    if (resolved.length && (!open || this.fixHandled)) return { kind: 'complete', resolved: resolved.length, open, sig: 'c:' + resolved.map((a) => a.id).sort().join(',') };
     return null;
   }
 
   updateFixPrompt() {
     if (!this.fixp) return;
-    let st = this.fixState();
+    const st = this.fixState();
     const blocked = !!this.panel || this.confirmEl.hasAttribute('data-open');
-    // Once every flagged note is handled, the prompt offers Complete round (if anything got resolved).
-    if (st?.kind === 'fixed') this.fixSeen = true;
-    else if (this.fixSeen) {
-      this.fixSeen = false;
-      this.fixHandled = true;
-      st = this.fixState();
-      if (!st) this.fixHandled = false;
-    }
     const show = st && this.batch.fixDismissed !== st.sig && !blocked;
     if (!show) {
-      if (this.fixp.contains(this.shadow.activeElement)) this.btn.list.focus({ preventScroll: true });
+      if (this.fixp.contains(this.shadow.activeElement)) this.focusNotes();
       this.fixp.removeAttribute('data-open');
       if (!st || this.batch.fixDismissed === st.sig) this.fixSig = null;
       return;
@@ -2148,21 +2153,12 @@ export class Hitmark {
     };
     const close = h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Dismiss', title: 'Dismiss until something else changes', 'data-fx': 'dismiss' }, icon('close'));
     close.addEventListener('click', () => this.onFixAction('dismiss'));
-    let title;
-    let sub;
-    const actions = [];
-    if (st.kind === 'fixed') {
-      const n = st.pending.length;
-      const f = st.fixed.length;
-      title = f ? `${n} ${n === 1 ? 'note looks' : 'notes look'} fixed` : `${n} ${n === 1 ? 'note' : 'notes'} changed`;
-      sub = [f && `${f} fixed`, st.changed && `${st.changed} changed`].filter(Boolean).join(' · ') + (f ? '' : ', check it');
-      actions.push(btn('review', 'Review'));
-      if (f) actions.push(btn('resolve', 'Resolve all', { primary: true, aria: `Resolve all ${plural(f, 'fixed note')}${st.changed ? `; ${st.changed} changed stays for review` : ''}` }));
-    } else {
-      title = st.open ? `${st.resolved} resolved · ${st.open} open` : `All ${plural(st.resolved, 'note')} resolved`;
-      sub = `Round ${this.batch.round || 1}${st.open ? ' · open notes can carry over' : ''}`;
-      actions.push(this.completeButton());
-    }
+    const n = st.pending.length;
+    const f = st.fixed.length;
+    const title = f ? `${n} ${n === 1 ? 'note looks' : 'notes look'} fixed` : `${n} ${n === 1 ? 'note' : 'notes'} changed`;
+    const sub = [f && `${f} fixed`, st.changed && `${st.changed} changed`].filter(Boolean).join(' · ') + (f ? '' : ', check it');
+    const actions = [btn('review', 'Review')];
+    if (f) actions.push(btn('resolve', 'Resolve all', { primary: true, aria: `Resolve all ${plural(f, 'fixed note')}${st.changed ? `; ${st.changed} changed stays for review` : ''}` }));
     this.fixp.dataset.kind = st.kind;
     this.fixp.replaceChildren(
       h('span', { class: 'fx-ic', 'aria-hidden': 'true' }, icon('check')),
@@ -3085,7 +3081,11 @@ export class Hitmark {
   }
 
   // ================================================================ Panels: list + menu
-  togglePanel(name) {
+  togglePanel(name, tab = 'batch') {
+    if (name === 'list' && this.panel === 'list' && tab === 'batch' && this.tab !== tab) {
+      this.setTab(tab);
+      return this.tabBatch.focus({ preventScroll: true });
+    }
     if (this.guest && name === 'menu') return;
     const next = name && this.panel === name ? null : name;
     if (this.panel === next) return;
@@ -3094,7 +3094,7 @@ export class Hitmark {
     const focus = this.shadow.activeElement;
     const back = (el) => ((this.compact ? this.btn.overflow : el).focus({ preventScroll: true }));
     if (focus && this.panel === 'menu' && this.menu.contains(focus)) back(this.more);
-    if (focus && this.panel === 'list' && this.list.contains(focus)) back(this.btn.list);
+    if (focus && this.panel === 'list' && this.list.contains(focus)) back(this.btn.history);
     if (focus && this.panel === 'overflow' && this.omenu.contains(focus)) this.btn.overflow.focus({ preventScroll: true });
     this.previewHistory();
     this.historySelection = null;
@@ -3102,18 +3102,17 @@ export class Hitmark {
     this.list.removeAttribute('data-open');
     this.menu.removeAttribute('data-open');
     this.omenu.removeAttribute('data-open');
-    this.btn.list.setAttribute('aria-pressed', 'false');
+    this.btn.history.setAttribute('aria-pressed', String(next === 'list'));
+    this.btn.history.setAttribute('aria-expanded', String(next === 'list'));
     this.more.setAttribute('aria-expanded', 'false');
     this.btn.overflow.setAttribute('aria-expanded', 'false');
     this.panel = next;
     if (next === 'list') {
       this.closeActive(true, true);
       this.setMode(null);
-      this.btn.list.setAttribute('aria-pressed', 'true');
-      this.renderList();
       this.list.setAttribute('data-open', '');
-      this.placeNear(this.list);
-      (this.lBody.querySelector('.history-note, .history-advanced summary, .item, .btn') || this.tabBatch).focus({ preventScroll: true });
+      this.setTab(tab);
+      (this.lBody.querySelector('.history-note, .history-advanced summary, .item, .btn') || (tab === 'history' ? this.tabHist : this.tabBatch)).focus({ preventScroll: true });
     } else if (next === 'menu') {
       this.renderMenu();
       this.more.setAttribute('aria-expanded', 'true');
@@ -3148,8 +3147,7 @@ export class Hitmark {
     const nAtt = allAtts(b).length;
     const nNew = open.filter((a) => isNewSinceCopy(b, a)).length;
     this.lCount.textContent = `Round ${b.round || 1}${b.copiedAt ? ' · copied' : ''} · ${plural(n, 'note')}${nNew ? ` · ${nNew} new since copy` : ''} · ${plural(nAtt, 'file')}`;
-    this.lFootInfo.textContent = '';
-    for (const el of [this.lClear, this.lComplete]) el.style.display = this.tab === 'batch' ? '' : 'none';
+    this.lFoot.style.display = this.tab === 'batch' ? '' : 'none';
     this.lClear.disabled = !b.annotations.length;
     this.list.toggleAttribute('data-history', this.tab === 'history' && !!this.history.length);
     if (this.tab === 'history') return this.renderHistory(keepAdvanced);
@@ -3160,7 +3158,7 @@ export class Hitmark {
           'div',
           { class: 'empty' },
           h('b', null, this.guest ? 'Point, describe, share' : 'Point, describe, copy'),
-          this.guest ? 'Notes stay here until you choose to share them.' : 'Notes collect here. Copying keeps them on the page until you resolve them or complete the round.',
+          this.guest ? 'Notes stay here until you choose to share them.' : 'Notes collect here. Copying keeps them on the page until you resolve them.',
           h(
             'div',
             { class: 'steps' },
@@ -3376,7 +3374,8 @@ export class Hitmark {
     this.historyAdvanced = null;
     this.previewHistory();
     if (!this.history.length) {
-      this.lBody.replaceChildren(h('div', { class: 'empty' }, h('b', null, 'No notes in History yet'), 'Complete round or Copy for chat & resolve archives your notes here.'));
+      const hint = this.guest ? '' : 'Use Resolve comments or Copy for chat & resolve to archive notes here.';
+      this.lBody.replaceChildren(h('div', { class: 'empty' }, h('b', null, 'No notes in History yet'), hint));
       return;
     }
     const target = this.targets.get(this.ui.target);
@@ -3529,14 +3528,19 @@ export class Hitmark {
       h('button', { class: 'mi', type: 'button', role: 'menuitem', ...attrs }, icon(ic), h('span', { class: 'tx' }, h('span', { class: 't' }, t), h('span', { class: 'd' }, d)), h('span', { class: 'ck' }, ck ? icon('check') : null));
     const go = this.targets.get(this.ui.target) || this.targets.get('chat');
     const items = [
-      [item({ 'data-more': 'list' }, 'list', 'Notes & history', n ? `${n} open in ${this.toolbar.dataset.round || 'this round'} · L` : `${this.toolbar.dataset.round || 'Round 1'} · L`), () => this.togglePanel('list')],
-      [item({ 'data-more': 'eye', role: 'menuitemcheckbox', 'aria-checked': String(hidden) }, hidden ? 'eyeOff' : 'eye', 'Hide annotations', hidden ? 'Pins and areas are hidden · H' : 'Pins and areas stay on the page · H', hidden), () => (this.setMarksHidden(!hidden), this.togglePanel(null))],
-      this.guest
-        ? [item({ 'data-more': 'share' }, 'file', 'Share feedback', 'Preview before downloading or sending'), () => this.primaryAction()]
-        : [item({ 'data-more': 'targets' }, 'chevron', 'Copy or export', `Now: ${go.label} · ${modEnter}`), () => this.togglePanel('menu')],
+      [item({ 'data-more': 'eye', role: 'menuitemcheckbox', 'aria-checked': String(hidden) }, hidden ? 'eyeOff' : 'eye', hidden ? 'Show annotations' : 'Hide annotations', hidden ? 'Pins and areas are hidden · H' : 'Pins and areas stay on the page · H', hidden), () => (this.setMarksHidden(!hidden), this.togglePanel(null))],
+      [item({ 'data-more': 'history' }, 'history', 'History', `${n} open · Batch (L)`), () => this.togglePanel('list', 'history')],
     ];
-    for (const [b, fn] of items) b.addEventListener('click', fn);
-    this.omenuList.replaceChildren(...items.slice(0, 2).map((x) => x[0]), h('div', { class: 'menu-sep', role: 'separator' }), items[2][0]);
+    if (!this.guest) {
+      items.push([item({ 'data-more': 'resolve-all' }, 'check', 'Resolve comments', n ? 'Archive open comments in History' : 'No open comments'),
+        (e) => this.resolveComments(e.detail === 0 ? 'keyboard' : 'pointer')]);
+    }
+    const target = this.guest
+      ? [item({ 'data-more': 'share' }, 'file', 'Share feedback', 'Preview before downloading or sending'), () => this.primaryAction()]
+      : [item({ 'data-more': 'targets' }, 'chevron', 'Copy or export', `Now: ${go.label} · ${modEnter}`), () => this.togglePanel('menu')];
+    for (const [b, fn] of [...items, target]) b.addEventListener('click', fn);
+    this.omenuList.replaceChildren(...items.map(([b]) => b), h('div', { class: 'menu-sep', role: 'separator' }), target[0]);
+    this.updateResolveButton(n);
   }
 
   renderGo() {
@@ -4123,7 +4127,7 @@ export class Hitmark {
 
   // ================================================================ Toast
   focusNotes() {
-    (this.ui.collapsed ? this.dot : this.compact ? this.btn.overflow : this.btn.list).focus({ preventScroll: true });
+    (this.ui.collapsed ? this.dot : this.compact ? this.btn.overflow : this.btn.history).focus({ preventScroll: true });
   }
 
   showToast({ msg, detail, ok, error, undo, undoLabel, action, actions, onExpire }) {

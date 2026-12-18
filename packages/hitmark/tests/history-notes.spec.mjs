@@ -189,7 +189,8 @@ test('round tools are opt-in, keyboard accessible and reset on reopening', async
   await expect(items.first()).toBeVisible();
   await expect(items.first()).toContainText('Round 1');
   await page.keyboard.press('Escape');
-  await page.keyboard.press('l');
+  await ui(page, '.tb-more').click();
+  await ui(page, '[data-more=history]').click();
   await expect(summary).toBeVisible();
   await expect(advanced).toHaveJSProperty('open', false);
 });

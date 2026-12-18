@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
-import { completeRoundButton, pasteImage, ready, save, toastText, ui, waitThumbs, writeNote } from './helpers.mjs';
+import { completeRound, pasteImage, ready, save, toastText, ui, waitThumbs, writeNote } from './helpers.mjs';
 
-const button = (page) => ui(page, '.panel-foot [data-fx="complete"]');
+const button = (page) => ui(page, '[data-action=resolve-all]');
 const round = (page) => page.evaluate(() => window.__hitmark.round().round);
 const undo = (page) => ui(page, '.toast .btn').filter({ hasText: 'Undo' }).click();
 test.beforeEach(async ({ page }) => {
@@ -19,11 +19,10 @@ async function open(page, attachment = false) {
   }
   await save(page);
   await page.keyboard.press('Escape');
-  await page.keyboard.press('l');
-  await expect(button(page)).toHaveAccessibleName('Complete round');
+  await expect(button(page)).toHaveAttribute('aria-label', 'Resolve comments');
 }
 
-test('legacy preference loads with a plain Complete round button and no hold instructions', async ({ page }) => {
+test('legacy preference loads with a plain Resolve comments button and no hold instructions', async ({ page }) => {
   await page.evaluate(() => {
     const app = window.__hitmark.instance;
     return app.store.saveUI({ ...app.ui, heldRound: true });
@@ -33,20 +32,19 @@ test('legacy preference loads with a plain Complete round button and no hold ins
   expect(await page.evaluate(() => window.__hitmark.instance.ui.heldRound)).toBe(true);
   await open(page);
   await button(page).hover();
-  await expect(button(page)).toHaveClass('btn primary complete');
-  await expect(button(page)).toHaveText('Complete round');
+  await expect(button(page)).toHaveClass('tb');
   await expect(ui(page, '.tip')).not.toContainText(/hold/i);
   await expect(ui(page, '.sr[aria-live]')).not.toContainText(/hold/i);
 });
 
-test('click carries open notes and Undo restores the entire draft and History on disk', async ({ page }) => {
+test('SDK completion carries open notes and Undo restores the entire draft and History on disk', async ({ page }) => {
   await open(page, true);
   const before = await page.evaluate(() => {
     const app = window.__hitmark.instance;
     app.batch.annotations[0].copiedAt = Date.now();
     return app.snapshot();
   });
-  await completeRoundButton(page);
+  await completeRound(page);
   await toastText(page, '1 unresolved note carried over');
   expect(await round(page)).toBe(2);
   expect(await page.evaluate(() => window.__hitmark.batch().annotations.map((a) => [a.note, !!a.copiedAt]))).toEqual([['Carry me', false]]);
@@ -70,7 +68,7 @@ for (const state of ['open', 'resolved', 'other route']) test(`text edit survive
   await expect(title).toContainText('Updated');
   if (resolved) await page.evaluate(() => window.__hitmark.resolve(1));
   await page.keyboard.press('l');
-  await completeRoundButton(page);
+  await completeRound(page);
   await toastText(page, 'Round 1 archived');
   const archive = page.getByText('Archive all instead');
   if (resolved) await expect(archive).toHaveCount(0);
@@ -126,27 +124,20 @@ for (const key of ['Space', 'Enter']) test(`${key} completes once and ignores re
   expect(await round(page)).toBe(2);
 });
 
-test('replacing the fixed-items prompt mid-press releases global shortcuts', async ({ page }) => {
+test('resolving the last note mid-press disables the action without archiving', async ({ page }) => {
   await open(page);
-  await page.keyboard.press('Escape');
-  await page.evaluate(() => window.__hitmark.resolve(1));
-  const complete = ui(page, '.fixp [data-fx="complete"]');
-  await expect(complete).toBeVisible();
-  await complete.hover();
+  await button(page).hover();
   await page.mouse.down();
-  await page.evaluate(() => {
-    const app = window.__hitmark.instance;
-    app.renderFixPrompt(app.fixState());
-  });
+  await page.evaluate(() => window.__hitmark.resolve(1));
   await page.mouse.up();
+  await expect(button(page)).toBeDisabled();
+  await expect(ui(page, '.fixp')).not.toHaveAttribute('data-open', '');
   expect(await round(page)).toBe(1);
-  await complete.click();
-  await toastText(page, 'Round 1 archived');
 });
 
 test('Undo explains why it kept changes in the new round', async ({ page }) => {
   await open(page);
-  await completeRoundButton(page);
+  await completeRound(page);
   await toastText(page, 'Round 1 archived');
   await page.evaluate(() => {
     const app = window.__hitmark.instance;
@@ -160,7 +151,7 @@ test('Undo explains why it kept changes in the new round', async ({ page }) => {
 
 test('empty round does not archive', async ({ page }) => {
   await page.keyboard.press('l');
-  await button(page).click();
+  await completeRound(page);
   await toastText(page, 'Nothing in this round yet');
   expect(await page.evaluate(() => window.__hitmark.history())).toEqual([]);
 });
@@ -169,7 +160,7 @@ test('reduced motion completes immediately without progress', async ({ page }) =
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
   await expect(button(page).locator('.hold-status, [role="progressbar"]')).toHaveCount(0);
-  await completeRoundButton(page);
+  await button(page).click();
   await toastText(page, 'Round 1 archived');
 });
 
@@ -177,14 +168,15 @@ test.describe('mobile', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
   test('touch tap completes', async ({ page }) => {
     await open(page);
-    await button(page).tap();
+    await ui(page, '.tb-more').tap();
+    await ui(page, '[data-more=resolve-all]').tap();
     await toastText(page, 'Round 1 archived');
   });
 });
 
 for (const action of ['Undo', 'Archive all instead']) test(`${action} preserves work saved by another tab`, async ({ page, context }) => {
   await open(page);
-  await completeRoundButton(page);
+  await completeRound(page);
   await toastText(page, 'Round 1 archived');
   const other = await context.newPage();
   await other.goto('/demo/');
@@ -206,7 +198,7 @@ for (const action of ['Undo', 'Archive all instead']) test(`${action} preserves 
 
 test('Archive all respects History deleted in another tab', async ({ page, context }) => {
   await open(page);
-  await completeRoundButton(page);
+  await completeRound(page);
   await toastText(page, 'Round 1 archived');
   const other = await context.newPage();
   await other.goto('/demo/');
@@ -225,24 +217,10 @@ test('Archive all respects History deleted in another tab', async ({ page, conte
   await toastText(page, 'changed in another tab');
 });
 
-for (const prompt of [false, true]) test(`modified keys never complete (prompt: ${prompt})`, async ({ page, context }) => {
+test('modified keys never resolve comments', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-write', 'clipboard-read']);
   await open(page);
-  if (prompt) {
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('c');
-    await page.mouse.click(450, 320);
-    await writeNote(page, 'Fixed');
-    await save(page);
-    await page.keyboard.press('Escape');
-    await page.evaluate(() => {
-      const app = window.__hitmark.instance;
-      app.batch.annotations[1].fixed = { level: 'fixed', at: Date.now() };
-      app.updateFixPrompt();
-      window.__hitmark.resolve(2);
-    });
-  }
-  const b = prompt ? ui(page, '.fixp [data-fx="complete"]') : button(page);
+  const b = button(page);
   await expect(b).toBeVisible();
   await b.focus();
   await page.keyboard.down('ControlOrMeta');
@@ -262,19 +240,20 @@ for (const prompt of [false, true]) test(`modified keys never complete (prompt: 
 
 test.describe('captured touch', () => {
   test.use({ hasTouch: true, reducedMotion: 'reduce' });
-  for (const reason of ['route', 'list', 'prompt']) test(`cancel when hiding via ${reason}`, async ({ page, context }) => {
+  for (const reason of ['collapse', 'compact', 'menu close']) test(`cancel when hiding via ${reason}`, async ({ page, context }) => {
     await open(page);
-    if (reason === 'prompt') {
-      await page.keyboard.press('Escape');
-      await page.evaluate(() => window.__hitmark.resolve(1));
+    if (reason === 'menu close') {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await ui(page, '.tb-more').tap();
     }
-    const b = reason === 'prompt' ? ui(page, '.fixp [data-fx="complete"]') : button(page);
+    const b = reason === 'menu close' ? ui(page, '[data-more=resolve-all]') : button(page);
     await expect(b).toBeVisible();
     const { x, y, width, height } = await b.boundingBox();
     const session = await context.newCDPSession(page);
     await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + width / 2, y: y + height / 2 }] });
-    if (reason === 'route') await page.evaluate(() => history.pushState({}, '', '?two'));
-    else await page.evaluate(() => window.__hitmark.instance.togglePanel('list'));
+    if (reason === 'collapse') await page.keyboard.press('Alt+KeyD');
+    else if (reason === 'compact') await page.setViewportSize({ width: 390, height: 844 });
+    else await page.keyboard.press('Escape');
     await expect(b).toBeHidden();
     await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     expect(await round(page)).toBe(1);
@@ -282,33 +261,29 @@ test.describe('captured touch', () => {
   });
 });
 
-for (const prompt of [false, true]) test(`round toast keeps keyboard focus (prompt: ${prompt})`, async ({ page }) => {
+for (const resolve of [false, true]) test(`round toast keeps keyboard focus (resolve: ${resolve})`, async ({ page }) => {
   await page.clock.install();
   await open(page);
-  if (prompt) {
-    await page.keyboard.press('Escape');
-    await page.evaluate(() => window.__hitmark.resolve(1));
-  }
-  const b = prompt ? ui(page, '.fixp [data-fx="complete"]') : button(page);
-  await b.press('Space');
+  if (resolve) await button(page).press('Space');
+  else await page.evaluate(() => window.__hitmark.instance.completeRound('keyboard'));
   await toastText(page, 'Round 1 archived');
   const first = ui(page, '.toast .btn').first();
   await expect(first).toHaveText('Undo');
   await expect(first).toBeFocused();
-  if (!prompt) await page.keyboard.press('Tab');
+  if (!resolve) await page.keyboard.press('Tab');
   await page.clock.fastForward(6500);
   const action = ui(page, '.toast .btn').last();
   await expect(action).toBeFocused();
   await expect(action).toBeVisible();
   await page.keyboard.press('Enter');
-  await toastText(page, prompt ? 'Round 1 restored' : 'Find it under History');
-  await expect(page.getByRole('button', { name: /Notes & history/ })).toBeFocused();
+  await toastText(page, resolve ? 'Round 1 restored' : 'Find it under History');
+  await expect(page.getByRole('button', { name: 'History', exact: true })).toBeFocused();
 });
 
 test('round toast waits for hover to end before expiring', async ({ page }) => {
   await page.clock.install();
   await open(page);
-  await completeRoundButton(page);
+  await button(page).click();
   await toastText(page, 'Round 1 archived');
   const toast = ui(page, '.toast');
   await toast.hover();
@@ -317,13 +292,13 @@ test('round toast waits for hover to end before expiring', async ({ page }) => {
   await page.mouse.move(10, 10);
   await page.clock.fastForward(6500);
   await expect(toast).toBeHidden();
-  await expect(page.getByRole('button', { name: /Notes & history/ })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'History', exact: true })).toBeFocused();
 });
 
 test('a passive round toast expires even if it appears under the pointer', async ({ page }) => {
   await page.clock.install();
   await page.keyboard.press('l');
-  await button(page).click();
+  await completeRound(page);
   await toastText(page, 'Nothing in this round yet');
   const toast = ui(page, '.toast');
   await toast.hover();

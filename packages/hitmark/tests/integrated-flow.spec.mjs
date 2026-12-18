@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { completeRoundButton, ready, save, toastText, ui, writeNote } from './helpers.mjs';
+import { completeRound, ready, save, toastText, ui, writeNote } from './helpers.mjs';
 
 test.use({ viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-write', 'clipboard-read'] });
 
@@ -127,7 +127,7 @@ test('crowded pins through archive, preview, restore, failed copy and round undo
   expect(await rounds()).toEqual([1]);
   await page.keyboard.press('l');
   await ui(page, '.tabs button').first().click();
-  await completeRoundButton(page);
+  await completeRound(page);
   await toastText(page, 'Round 2 archived');
   await ui(page, '.toast .btn').first().click();
   await toastText(page, 'Round 2 restored');

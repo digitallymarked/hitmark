@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ui, ready, writeNote, save, holdComplete } from './helpers.mjs';
+import { ui, ready, writeNote, save, completeRound } from './helpers.mjs';
 
 test('pins distinguish open, copied, carried and resolved notes through a round', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-write', 'clipboard-read']);
@@ -33,7 +33,7 @@ test('pins distinguish open, copied, carried and resolved notes through a round'
   await openWithEnter(/^Note 1 \(copied\)/);
 
   await page.keyboard.press('l');
-  await holdComplete(page);
+  await completeRound(page);
   await expect(pin).toHaveAttribute('data-needs-work', '');
   await expect(pin).toHaveAccessibleName(/Note 1 \(needs work\)/);
   await expect(pin.locator('.pin-badge')).toHaveCSS('outline-style', 'dashed');

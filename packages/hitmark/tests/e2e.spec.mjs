@@ -8,7 +8,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { platform } from 'node:os';
-import { seedElementNote, holdComplete, ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastText, idbSummary } from './helpers.mjs';
+import { seedElementNote, completeRound, ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center, clipboard, toastText, idbSummary } from './helpers.mjs';
 
 const COMPANION = 'http://127.0.0.1:4997';
 const TEST_HOME = process.env.HITMARK_TEST_HOME;
@@ -112,7 +112,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await page.keyboard.press('l');
     await expect(ui(page, '.panel[aria-label=Annotations]')).toHaveAttribute('data-open', '');
     await expect(ui(page, '.panel .item')).toHaveCount(4);
-    await expect(ui(page, '.panel-foot .btn')).toHaveText(['Complete round']);
+    await expect(ui(page, '.panel-foot .btn')).toHaveCount(0);
     await expect(ui(page, '.panel')).not.toContainText(/capture|screenshot/i);
     await page.keyboard.press('Escape');
   });
@@ -259,7 +259,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
 
   await test.step('complete round (archive all) moves it to History; empty round asks before copying', async () => {
     await page.keyboard.press('l');
-    await holdComplete(page);
+    await completeRound(page);
     await page.getByText('Archive all instead').click();
     await toastText(page, 'Round 1 archived · Round 2 started');
     expect(await page.evaluate(() => window.__hitmark.round().round)).toBe(2);
@@ -554,7 +554,7 @@ test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, reso
 
   await test.step('complete round with unresolved notes: carry them into Round 2 (default)', async () => {
     await page.keyboard.press('l');
-    await holdComplete(page);
+    await completeRound(page);
     await toastText(page, 'Round 1 archived · Round 2 started');
     expect(await page.evaluate(() => window.__hitmark.round())).toEqual({ round: 2, copied: false, copies: 0 });
     const carried = await page.evaluate(() => window.__hitmark.batch().annotations.map((a) => a.note));
