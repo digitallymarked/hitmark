@@ -51,5 +51,13 @@ test('local additions follow a remote rollover and start at its counter', () => 
   const { draft } = mergeDrafts(base, mine, theirs);
   assert.equal(draft.round, 2);
   assert.deepEqual(draft.annotations, [{ id: 'other', number: 1 }, { id: 'local', number: 3 }]);
-  assert.equal(draft.nextNumber, 8);
+  assert.equal(draft.nextNumber, 4);
+});
+
+test('an unchanged local draft leaves an empty remote rollover at number 1', () => {
+  const base = { ...newDraft(1, 'https://test'), nextNumber: 7, annotations: [{ id: 'old', number: 6 }] };
+  const theirs = { ...newDraft(2, 'https://test'), nextNumber: 1, annotations: [] };
+  const { draft } = mergeDrafts(base, base, theirs);
+  assert.deepEqual(draft.annotations, []);
+  assert.equal(draft.nextNumber, 1);
 });

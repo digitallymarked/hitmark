@@ -197,7 +197,7 @@ export function mergeDrafts(base, mine, theirs) {
     merged.set(id, { ...a, number });
   }
   draft.annotations = [...merged.values()].sort((a, b) => a.number - b.number);
-  draft.nextNumber = Math.max(next, mine.nextNumber || 1);
+  draft.nextNumber = next;
   return { draft, renumbered };
 }
 
