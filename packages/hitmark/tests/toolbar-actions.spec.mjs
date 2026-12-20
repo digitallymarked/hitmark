@@ -72,7 +72,7 @@ test('Tab from History and Enter resolves comments', async ({ page }) => {
   await toastMessage(page, 'Resolved 1 note');
   await expect(ui(page, '.toast .btn').first()).toBeFocused();
   await history(page).click();
-  await expect(ui(page, '.history-note b')).toHaveText('Round 1 · #1');
+  await expect(ui(page, '.history-note b')).toHaveText('R1 · #1');
   await page.keyboard.press('Escape');
   await add(page);
   expect(await page.evaluate(() => window.__hitmark.batch().annotations.map(a => a.number))).toEqual([1]);

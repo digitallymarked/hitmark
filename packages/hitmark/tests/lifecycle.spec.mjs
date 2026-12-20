@@ -31,7 +31,7 @@ test('R removes #2, moves focus and leaves stable numbers in the list and partia
   await page.keyboard.press('l');
   await expect(ui(page, '.item .num')).toHaveText(['1', '3']);
   await page.getByRole('tab', { name: 'History', exact: true }).click();
-  await expect(ui(page, '.history-note b')).toHaveText('#2');
+  await expect(ui(page, '.history-note b')).toHaveText('R1 · #2');
   await ui(page, '.history-note').hover();
   await expect(ui(page, '.history-preview')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -176,10 +176,10 @@ test('list resolution removes area, moves focus and restores the same identity a
     await row.focus();
     await expect(ui(page, '.history-preview[data-kind=area]')).toBeVisible();
     await row.click();
-    await page.getByRole('button', { name: 'Restore', exact: true }).click();
+    await page.getByRole('button', { name: 'Restore as #' + number, exact: true }).click();
     await toastText(page, 'Restored as #' + number);
-    await expect(page.getByText('Already open as #' + number)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Restore', exact: true })).toHaveCount(0);
+    await expect(page.getByText('Open as #' + number)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Restore as #/ })).toHaveCount(0);
     await expect(mark).toHaveAttribute('data-id', original.id);
     await page.keyboard.press('Escape');
   };

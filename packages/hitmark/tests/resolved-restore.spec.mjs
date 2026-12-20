@@ -21,8 +21,11 @@ const secondNote = (page) => page.evaluate(() => {
 async function showSecond(page) {
   await page.keyboard.press('l');
   await page.getByRole('tab', { name: 'History', exact: true }).click();
+  await expect(ui(page, '.history-note b')).toHaveText('R1 · #2');
   await ui(page, '.history-note').press('Enter');
-  return page.getByRole('button', { name: 'Restore', exact: true });
+  await expect(ui(page, '.history-heading h3')).toHaveText('Round 1 · #2');
+  await expect(ui(page, '.history-preview')).toHaveText('R1 · #2');
+  return page.getByRole('button', { name: 'Restore as #2', exact: true });
 }
 
 test('resolving the last pin by number returns focus to History', async ({ page }) => {
@@ -40,7 +43,7 @@ test('restore from History keeps geometry, focus action opens an editable note',
   const before = await secondNote(page);
   await page.evaluate(() => window.__hitmark.resolve(2));
   await (await showSecond(page)).press('Enter');
-  await expect(page.getByText('Already open as #2')).toBeVisible();
+  await expect(page.getByText('Open as #2')).toBeVisible();
   await page.getByRole('button', { name: 'Focus note' }).click();
   await expect(ui(page, '.pop textarea')).toHaveValue(before.note);
   await expect(ui(page, '.pop .num')).toHaveText('2');
@@ -59,7 +62,7 @@ test('toast Undo removes only the restored note', async ({ page }) => {
   expect(await secondNote(page)).toEqual(before);
   await ui(page, '.toast .btn').filter({ hasText: 'Undo' }).click();
   await expect(ui(page, '.pin')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Restore as #2', exact: true })).toBeVisible();
 });
 
 test.describe('narrow touch screen', () => {
@@ -76,7 +79,7 @@ test.describe('narrow touch screen', () => {
     await ui(page, '[data-more=history]').tap();
     await expect(page.getByRole('tab', { name: 'History', exact: true })).toHaveAttribute('aria-selected', 'true');
     await ui(page, '.history-note').tap();
-    await page.getByRole('button', { name: 'Restore', exact: true }).tap();
+    await page.getByRole('button', { name: 'Restore as #1', exact: true }).tap();
     await expect(ui(page, '.pin')).toHaveText('1');
     await page.getByRole('button', { name: 'Focus note' }).tap();
     await expect(ui(page, '.pop textarea')).toHaveValue('Touch note');

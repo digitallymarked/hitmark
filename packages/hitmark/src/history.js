@@ -13,9 +13,12 @@ export function historyNotes(batches, currentRound) {
         attachments: a.attachments || [],
         note: a.note || '',
       };
+      // Some old archives used a boolean flag instead of a resolution timestamp.
+      const resolved = Number.isFinite(a.resolved) && a.resolved > 0 && Number.isFinite(new Date(a.resolved).getTime());
       groups.get(key).versions.push({
         batchId: batch.id, round: batch.round ?? null, earlier: !!batch.round && batch.round < currentRound, index,
-        number: Number.isInteger(a.number) && a.number > 0 ? a.number : index + 1, at: batch.id?.startsWith('round:') ? a.resolved || time(batch) : time(batch), ann,
+        number: Number.isInteger(a.number) && a.number > 0 ? a.number : index + 1,
+        at: resolved ? a.resolved : time(batch), resolved, ann,
       });
     });
   }
@@ -29,10 +32,11 @@ export function historyNotes(batches, currentRound) {
 export const snapshotLabel = v => v.earlier ? 'Round ' + v.round + ' · #' + v.number
   : '#' + v.number + (v.round ? '' : ' · Legacy');
 
-export function snapshotText({ note, edit, targets }) {
+export function snapshotText({ note, edit, kind }) {
   const s = edit?.segment;
-  const diff = s && '“' + s.before + '” → “' + s.after + '”';
-  return [diff, note].filter(Boolean).join('\n') || targets[0]?.selector || 'No note';
+  const diff = s && '“' + (s.before ?? '') + '” → “' + (s.after ?? '') + '”';
+  const fallback = { point: 'Untitled point', area: 'Untitled area', element: 'Untitled element', text: 'Text edit' };
+  return [diff, note?.trim() && note].filter(Boolean).join('\n') || fallback[kind] || 'Untitled note';
 }
 
 // Incomplete legacy snapshots can be read even when they cannot form a live pin.
