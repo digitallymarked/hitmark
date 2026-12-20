@@ -25,13 +25,13 @@ async function showSecond(page) {
   return page.getByRole('button', { name: 'Restore', exact: true });
 }
 
-test('resolving the last pin by number returns focus to History', async ({ page }) => {
+test('resolving the last pin by number returns focus to Batch and History', async ({ page }) => {
   await pointNotes(page, ['First note', 'Second note']);
   const pins = ui(page, '.pin');
   await pins.nth(1).press('r');
   await expect(pins).toHaveCount(1);
   await expect(pins).toHaveText('1');
-  await expect(page.getByRole('button', { name: 'History', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Batch and History', exact: true })).toBeFocused();
   await expect(ui(page, '.sr[aria-live]')).toContainText('Note 2 resolved');
 });
 

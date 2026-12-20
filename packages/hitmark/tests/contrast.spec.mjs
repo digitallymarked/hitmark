@@ -9,20 +9,10 @@
 // The shell's known backdrop-filter flaw (page TEXT behind the surface drawn partly unblurred) needs
 // content behind the surface, which these pages don't have; screenshots use full Chromium for that.
 import { test, expect } from '@playwright/test';
-import { ui, ready } from './helpers.mjs';
+import { ui, ready, ratio, rgb } from './helpers.mjs';
 
 const page0 = (bg) =>
   `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:${bg}}</style></head><body><script src="/hitmark.js" defer></script></body></html>`;
-
-const lum = ([r, g, b]) => {
-  const lin = (c) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-};
-const ratio = (a, b) => {
-  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
-  return (x + 0.05) / (y + 0.05);
-};
-const rgb = (s) => s.match(/[\d.]+/g).slice(0, 3).map(Number);
 
 // Median colour of a small viewport rect from a real screenshot (decoded in the page).
 async function sample(page, { x, y, w = 6, h = 4 }) {

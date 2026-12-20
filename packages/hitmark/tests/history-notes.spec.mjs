@@ -162,7 +162,7 @@ test.describe('touch', () => {
 });
 
 test('keyboard navigation ends at the last note with no whole-round actions', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 800 });
+  await page.setViewportSize({ width: 360, height: 800 });
   await archive(page);
   await expect(ui(page, '.history-advanced')).toHaveCount(0);
   await rows(page).last().press('ArrowDown');

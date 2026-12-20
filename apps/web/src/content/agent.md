@@ -21,7 +21,7 @@ A person opens their running app (localhost, a preview build or a static HTML fi
 - Edit text: press T, click text and type the new copy in place. It becomes a before/after note.
 - Notes can include attachments (pasted, dropped or picked files up to 50 MB). They are references the user supplied, not screenshots.
 - Copy for chat (⌘↩ / Ctrl+Enter, alias ⇧C) puts the open notes grouped by route on the clipboard as Markdown for an LLM: page URL, route, viewport, and for every note a unique CSS selector, the element's text, computed style, box, and for text edits a diff with the exact before/after strings.
-- Pins stay on the page after copying. When the code under a pin changes (reload, HMR or re-render), the pin is flagged "changed, check it". Resolve a note to move it to History. The toolbar’s Resolve comments button moves all open notes to History without copying. Use History to review or restore them, or press L for Batch. Numbering restarts at #1 after the last open note is resolved.
+- Pins stay on the page after copying. When the code under a pin changes (reload, HMR or re-render), the pin is flagged "changed, check it". Resolve a note to move it to History. Press L to open Batch. Choose Resolve all in the footer to move all open notes to History without copying. Open History to review or restore them. Numbering restarts at #1 after the last open note is resolved.
 
 All overlay UI lives in an open Shadow DOM. The SDK never contacts a server unless the companion is enabled.
 

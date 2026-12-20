@@ -66,6 +66,7 @@ for (const os of ['mac', 'win']) {
       await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
       await expect(ui(page, '.pop .btn.danger')).toHaveAttribute('title', `Delete note (undo: ${K.glyph})`);
       await ui(page, '.pop .btn.danger').click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete note' }).click();
       const t = await toastText(page, 'Note deleted');
       expect(t).toContain(K.glyph);
       await expect.poll(async () => (await anns(page)).map((a) => a.note)).toEqual(['first', 'third']);
@@ -201,6 +202,7 @@ test('undo/redo: a text edit is undone off the page and redone onto it; Clear an
   await addPoints(page, ['a point']);
   await page.keyboard.press('l');
   await page.getByRole('button', { name: 'Clear open notes', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete 2 notes' }).click();
   await expect.poll(() => anns(page)).toHaveLength(0);
   await expect(h1).toHaveText('Billing');
   await page.keyboard.press('Meta+z');

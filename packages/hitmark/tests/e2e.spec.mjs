@@ -112,7 +112,7 @@ test('script tag: point, area and element notes with attachments; copy targets 1
     await page.keyboard.press('l');
     await expect(ui(page, '.panel[aria-label=Annotations]')).toHaveAttribute('data-open', '');
     await expect(ui(page, '.panel .item')).toHaveCount(4);
-    await expect(ui(page, '.panel-foot .btn')).toHaveCount(0);
+    await expect(ui(page, '.panel-foot .btn')).toHaveText('Resolve all');
     await expect(ui(page, '.panel')).not.toContainText(/capture|screenshot/i);
     await page.keyboard.press('Escape');
   });
@@ -258,10 +258,10 @@ test('script tag: point, area and element notes with attachments; copy targets 1
   });
 
   await test.step('resolve all moves it to History; copying with no notes asks for confirmation', async () => {
-    await ui(page, '[data-action=resolve-all]').click();
+    await page.keyboard.press('l');
+    await ui(page, '.panel-foot .resolve-all').click();
     await expect(ui(page, '.toast[data-open] .msg small')).toHaveText('Moved to History');
     expect(await page.evaluate(() => window.__hitmark.round().round)).toBe(2);
-    await page.keyboard.press('l');
     await ui(page, '.tabs button').filter({ hasText: 'History' }).click();
     await expect(ui(page, '.history-note')).toHaveCount(4);
     await expect(ui(page, '.history-advanced')).toHaveCount(0);
@@ -549,7 +549,8 @@ test('round lifecycle: copy keeps pins, new-since-copy, changed + detached, reso
   });
 
   await test.step('resolve remaining notes and restart numbering', async () => {
-    await ui(page, '[data-action=resolve-all]').click();
+    await page.keyboard.press('l');
+    await ui(page, '.panel-foot .resolve-all').click();
     await expect(ui(page, '.toast[data-open] .msg small')).toHaveText('Moved to History');
     expect(await page.evaluate(() => window.__hitmark.round())).toEqual({ round: 2, copied: false, copies: 0 });
     expect(await page.evaluate(() => window.__hitmark.batch().annotations)).toEqual([]);

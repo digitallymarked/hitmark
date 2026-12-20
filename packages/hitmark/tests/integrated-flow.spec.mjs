@@ -3,7 +3,7 @@ import { ready, save, toastMessage, toastText, ui, writeNote } from './helpers.m
 
 test.use({ viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-write', 'clipboard-read'] });
 
-test('crowded pins through archive, preview, restore, failed copy and undoing Resolve comments', async ({ page }) => {
+test('crowded pins through archive, preview, restore, failed copy and undoing Resolve all', async ({ page }) => {
   await page.goto('/demo/');
   await ready(page);
   const draft = () => page.evaluate(() => window.__hitmark.batch().annotations);
@@ -123,7 +123,8 @@ test('crowded pins through archive, preview, restore, failed copy and undoing Re
   await toastText(page, 'Copy for chat failed');
   expect(await draft()).toEqual(before);
   expect(await rounds()).toEqual([1]);
-  await ui(page, '[data-action=resolve-all]').click();
+  await ui(page, '[data-action=history]').click();
+  await ui(page, '.panel-foot .resolve-all').click();
   await toastMessage(page, 'Resolved 2 notes');
   await expect(ui(page, '.toast[data-open] .msg small')).toHaveText('Moved to History');
   await ui(page, '.toast .btn').first().click();

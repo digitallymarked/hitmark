@@ -4,7 +4,7 @@ import { test, expect, devices } from '@playwright/test';
 import { ui, ready, writeNote } from './helpers.mjs';
 
 const KEY = 'hitmark:v2:ui';
-const DESKTOP_W = 368.71875;
+const DESKTOP_W = 334.71875;
 
 async function open(page, { corner = 'br', collapsed = false, ui: extra = {} } = {}) {
   await page.addInitScript(([k, v]) => sessionStorage.getItem('seeded') || (localStorage.setItem(k, v), sessionStorage.setItem('seeded', '1')), [KEY, JSON.stringify({ corner, collapsed, target: 'chat', ...extra })]);
@@ -90,7 +90,7 @@ test('desktop 1440: full toolbar, width and placement', async ({ page }) => {
   expect(Math.abs(o.box.w - DESKTOP_W)).toBeLessThan(0.5);
   expect(o.box.l).toBe(Math.round(1440 - 16 - DESKTOP_W)); // x is rounded to whole px, as before
   expect(o.box.b).toBe(900 - 16);
-  for (const key of [...ESSENTIAL, 'history', 'resolve-all', 'eye', 'more']) expect(has(o.controls, key)?.hit, key).toBe(true);
+  for (const key of [...ESSENTIAL, 'history', 'eye', 'more']) expect(has(o.controls, key)?.hit, key).toBe(true);
   expect(has(o.controls, 'overflow')).toBeFalsy();
   await expect(ui(page, '.go .tname')).toHaveText('Copy for chat');
 });
@@ -139,7 +139,7 @@ test('More menu (360): holds history, annotation visibility, copy targets and th
     inside(r, 360, 720);
   };
   await openMore();
-  await expect(ui(page, '.omenu [data-more]')).toHaveText([/Hide annotations/, /History/, /Resolve comments/, /Copy or export/]);
+  await expect(ui(page, '.omenu [data-more]')).toHaveText([/Hide annotations/, /Batch and History/, /Copy or export/]);
   await expect(ui(page, '.omenu .theme-row')).toBeVisible();
   await expect(ui(page, '.omenu [data-more=eye]')).toBeFocused();
 
@@ -166,7 +166,7 @@ test('More menu (360): holds history, annotation visibility, copy targets and th
   await expect(ui(page, '.root')).toHaveAttribute('data-chrome', 'light');
   await ui(page, '.omenu .seg [data-theme=auto]').click();
 
-  // History opens the list panel, inside the viewport.
+  // Batch and History opens the list panel, inside the viewport.
   await ui(page, '.omenu [data-more=history]').click();
   await expect(ui(page, '.panel')).toHaveAttribute('data-open', '');
   await page.waitForTimeout(350);
@@ -185,8 +185,9 @@ test('More menu (360): holds history, annotation visibility, copy targets and th
   await openMore();
   await expect(ui(page, '.omenu [data-more=clear]')).toHaveCount(0);
   await ui(page, '.omenu [data-more=history]').click();
-  await page.getByRole('tab', { name: 'Batch' }).click();
+  await expect(page.getByRole('tab', { name: 'Batch' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Clear open notes' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete 1 note' }).click();
   await expect(ui(page, '.panel')).not.toHaveAttribute('data-open', '');
   expect(await page.evaluate(() => window.__hitmark.batch().annotations)).toHaveLength(0);
 });

@@ -308,7 +308,8 @@ export class Hitmark {
     this.tabHist = h('button', { type: 'button', role: 'tab', 'aria-selected': 'false' }, icon('history'), 'History');
     this.lBody = h('div', { class: 'panel-body' });
     this.lClear = h('button', { class: 'ib danger', type: 'button', 'aria-label': 'Clear open notes', title: `Clear open notes (undo: ${undoKeys})` }, icon('trash'));
-    this.lFoot = h('div', { class: 'panel-foot' }, this.lClear);
+    this.lResolve = this.guest ? null : h('button', { class: 'btn resolve-all', type: 'button' }, icon('check'), 'Resolve all');
+    this.lFoot = h('div', { class: 'panel-foot' }, this.lClear, this.lResolve);
     this.list = h(
       'div',
       { class: 'surface float panel', role: 'dialog', 'aria-label': 'Annotations' },
@@ -340,8 +341,7 @@ export class Hitmark {
     this.btn = {
       point: tb('point', icon('point'), `Point or drag an area · ${altKey}-click inside an area drops a pin`, 'C'),
       text: tb('text', icon('text'), 'Edit text', 'T'),
-      history: tb('history', [icon('history'), this.listBadge], 'History'),
-      resolve: this.guest ? null : tb('resolve-all', icon('check'), 'Resolve comments'),
+      history: tb('history', [icon('history'), this.listBadge], 'Batch and History', 'L'),
       eye: tb('eye', [icon('eye'), icon('eyeOff')], 'Hide annotations', 'H'),
     };
     this.btn.history.setAttribute('aria-expanded', 'false');
@@ -368,7 +368,6 @@ export class Hitmark {
       h('span', { class: 'sep', role: 'separator' }),
       this.btn.eye,
       this.btn.history,
-      this.btn.resolve,
       this.send,
       this.btn.overflow,
     );
@@ -512,8 +511,7 @@ export class Hitmark {
       if (!b) return;
       const a = b.dataset.action;
       if (a === 'point' || a === 'text') this.toggleMode(a);
-      else if (a === 'history') this.togglePanel('list', 'history');
-      else if (a === 'resolve-all') this.resolveComments(e.detail === 0 ? 'keyboard' : 'pointer');
+      else if (a === 'history') this.toggleNotes();
       else if (a === 'eye') this.setMarksHidden(!this.ui.marksHidden);
       else if (a === 'overflow') this.togglePanel('overflow');
     });
@@ -575,7 +573,7 @@ export class Hitmark {
     // ---- Popover
     this.pop.querySelector('[data-close]').addEventListener('click', () => this.closeActive(true));
     this.popSave.addEventListener('click', () => this.closeActive(true));
-    this.popDelete.addEventListener('click', () => this.active && this.deleteAnn(this.active.ann));
+    this.popDelete.addEventListener('click', () => this.active && this.confirmDelete(this.popDelete, this.active.ann));
     this.popResolve.addEventListener('click', () => this.active && this.resolveAnn(this.active.ann));
 
     this.popRevert.addEventListener('click', () => this.active && this.revertEdit(this.active.ann));
@@ -639,7 +637,8 @@ export class Hitmark {
     this.list.querySelector('[data-close]').addEventListener('click', () => this.togglePanel(null));
     this.tabBatch.addEventListener('click', () => this.setTab('batch'));
     this.tabHist.addEventListener('click', () => this.setTab('history'));
-    this.lClear.addEventListener('click', () => this.clearBatch());
+    this.lClear.addEventListener('click', () => this.confirmDelete(this.lClear));
+    this.lResolve?.addEventListener('click', () => this.resolveAll({ fromBatch: true }));
     this.lBody.addEventListener('keydown', (e) => {
       const items = [...this.lBody.querySelectorAll('.history-note, .item')]
         .filter(el => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
@@ -651,9 +650,7 @@ export class Hitmark {
       } else if (this.tab === 'batch' && ((e.key === 'Backspace' && (e.metaKey || e.ctrlKey)) || e.key === 'Delete')) {
         e.preventDefault();
         const ann = this.batch.annotations.find((a) => a.id === items[i].dataset.id);
-        if (ann) this.deleteAnn(ann);
-        const next = this.lBody.querySelectorAll('.item')[Math.min(i, this.batch.annotations.length - 1)];
-        if (next) next.focus();
+        if (ann) this.confirmDelete(items[i], ann, i);
       }
     });
 
@@ -1456,6 +1453,15 @@ export class Hitmark {
   onKey(e) {
     if (e.isComposing || e.keyCode === 229) return;
     if (!this.loaded || this.archiving || this.guest?.isIdle() || this.guest?.isDialogOpen()) return;
+    if (this.cancelDelete) {
+      // Only the dialog owns the keyboard, including while Edit text mode is on.
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.escape();
+      }
+      return;
+    }
     if (e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') {
       e.preventDefault();
       e.stopPropagation();
@@ -1466,7 +1472,7 @@ export class Hitmark {
     const path = e.composedPath();
     if (e.key === ' ' || e.key === 'Enter') {
       if (e.repeat && path.includes(this.toast)) return e.preventDefault();
-      if (path.includes(this.host) && path[0]?.matches?.('[data-fx="resolve"], [data-action="resolve-all"], [data-more="resolve-all"]')) {
+      if (path.includes(this.host) && (path[0] === this.lResolve || path[0]?.matches?.('[data-fx="resolve"]'))) {
         if (e.repeat || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) e.preventDefault();
         if (!e.metaKey && !e.ctrlKey) return;
       }
@@ -1548,6 +1554,7 @@ export class Hitmark {
   }
 
   escape() {
+    if (this.cancelDelete) return this.cancelDelete(), true;
     if (this.confirmEl.hasAttribute('data-open')) return this.closeConfirm(), true;
     if (this.panel) return this.togglePanel(null), true;
     if (this.active) return this.closeActive(false), true;
@@ -1705,9 +1712,12 @@ export class Hitmark {
     this.toolbar.toggleAttribute('data-has-open', n > 0);
     this.flagFixed();
     this.updateFixPrompt();
-    this.updateResolveButton(n);
+    this.updateBatchActions(n);
     this.dot.dataset.tip = this.dotTip();
-    if (this.panel === 'list') this.renderList();
+    if (this.panel === 'list') {
+      this.renderList();
+      if (this.tab === 'batch') this.placeNear(this.list);
+    }
   }
 
   async refreshNotes() {
@@ -1772,6 +1782,8 @@ export class Hitmark {
     }
     this.applyEdits();
     this.persist(false);
+    // A confirmation must never apply to a different set of notes after a merge.
+    this.cancelDelete?.();
     this.layout();
     if (renumbered.length) this.showToast({
       msg: 'Notes changed in another tab — merged',
@@ -1795,6 +1807,60 @@ export class Hitmark {
     });
     this.saving = this.lastSave = save;
     return save;
+  }
+
+  confirmDelete(trigger, ann, rowIndex) {
+    if (this.cancelDelete || this.archiving || ann?.draft) return;
+    const surface = trigger.closest('.panel, .pop');
+    const count = this.batch.annotations.length;
+    const files = ann ? attIds(ann).length : allAtts(this.batch).length;
+    const withFiles = files ? ' and ' + plural(files, 'file') : '';
+    const title = ann ? `Delete note ${ann.number}?` : `Delete ${plural(count, 'open note')}${withFiles}?`;
+    const detail = ann ? `This removes the note${withFiles} from this batch.` : 'This removes all open notes from this batch.';
+    const cancel = h('button', { type: 'button', class: 'btn ghost', autofocus: true }, 'Cancel');
+    const remove = h('button', { type: 'button', class: 'btn danger' }, ann ? 'Delete note' : 'Delete ' + plural(count, 'note'));
+    const dialog = h('dialog', {
+      class: 'surface confirm delete-confirm', role: 'alertdialog', 'aria-modal': 'true',
+      'aria-labelledby': 'hm-delete-title', 'aria-describedby': 'hm-delete-detail',
+    },
+      h('b', { id: 'hm-delete-title' }, title),
+      h('p', { id: 'hm-delete-detail' }, detail + ' You can undo right away.'),
+      h('div', { class: 'actions' }, cancel, remove),
+    );
+
+    const dismiss = () => {
+      this.cancelDelete = null;
+      dialog.close();
+      dialog.remove();
+      // A target change can rebuild and reorder the rows while the dialog is open.
+      if (rowIndex == null) trigger.focus({ preventScroll: true });
+      else {
+        const row = [...this.lBody.querySelectorAll('.item')].find(el => el.dataset.id === ann.id);
+        (row || this.tabBatch).focus();
+      }
+    };
+    this.cancelDelete = dismiss;
+    cancel.addEventListener('click', dismiss);
+    dialog.addEventListener('cancel', dismiss);
+    // Native modal backdrops receive the outside click instead of the page or panel.
+    dialog.addEventListener('click', (e) => {
+      if (e.target !== dialog) return;
+      const r = dialog.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dismiss();
+    });
+    remove.addEventListener('click', () => {
+      dismiss();
+      if (!ann) return this.clearBatch();
+      this.deleteAnn(ann);
+      if (rowIndex == null) return this.focusNotes();
+      const rows = this.lBody.querySelectorAll('.item');
+      (rows[Math.min(rowIndex, rows.length - 1)] || this.tabBatch).focus();
+    });
+    // The top layer inherits the surface's --x and --y as it moves.
+    dialog.style.width = surface.offsetWidth - 16 + 'px';
+    dialog.style.setProperty('--anchor-height', surface.offsetHeight + 'px');
+    surface.append(dialog);
+    dialog.showModal();
   }
 
   deleteAnn(ann) {
@@ -2030,29 +2096,19 @@ export class Hitmark {
     return { id: change.id, batch, remove: !batch };
   }
 
-  updateResolveButton(n = this.batch.annotations.length) {
-    if (this.guest) return;
-    const reason = this.archiving ? 'saving notes' : !n ? 'no open comments' : '';
-    const label = reason ? `Resolve comments · ${reason}` : 'Resolve comments';
-    for (const button of [this.btn.resolve, this.omenuList.querySelector('[data-more="resolve-all"]')]) {
-      if (!button) continue;
-      button.disabled = !!reason;
-      button.setAttribute('aria-disabled', String(!!reason));
-      button.setAttribute('aria-label', label);
-      button.dataset.tip = label;
-    }
-  }
-
-  resolveComments(input) {
-    if (this.guest || this.btn.resolve.disabled) return;
-    return this.resolveAll(input);
+  updateBatchActions(n = this.batch.annotations.length) {
+    this.lClear.disabled = !n || !!this.archiving;
+    if (!this.lResolve) return;
+    this.lResolve.disabled = this.lClear.disabled;
+    this.lResolve.setAttribute('aria-label', 'Resolve all ' + plural(n, 'note'));
   }
 
   async commit(draft, change, failure) {
+    this.cancelDelete?.();
     if (this.saveT) this.flush();
     this.archiving = true;
     const focused = this.shadow.activeElement;
-    this.updateResolveButton();
+    this.updateBatchActions();
     this.host.inert = true;
     try {
       const saved = await this.store.commitDraft(draft, change);
@@ -2074,7 +2130,7 @@ export class Hitmark {
       return false;
     } finally {
       this.archiving = false;
-      this.updateResolveButton();
+      this.updateBatchActions();
       this.host.inert = false;
       focused?.focus({ preventScroll: true });
     }
@@ -2087,7 +2143,7 @@ export class Hitmark {
     return this.archiveNotes([ann], { ...opts, single: true });
   }
 
-  async resolveAll(input) {
+  async resolveAll({ fromBatch = false } = {}) {
     if (this.archiving || !this.loaded || this.destroyed) return 0;
     this.endReview();
     this.closeActive(true, true);
@@ -2095,9 +2151,11 @@ export class Hitmark {
       this.showToast({ msg: 'No open notes' });
       return 0;
     }
-    this.togglePanel(null);
+    // The footer will be disabled after rollover. Keep focus on a stable, visible tab.
+    if (fromBatch) this.tabBatch.focus({ preventScroll: true });
+    else this.togglePanel(null);
     this.setMode(null);
-    return this.archiveNotes(this.batch.annotations, { input });
+    return this.archiveNotes(this.batch.annotations);
   }
 
   async resolveCopied(signatures) {
@@ -3123,6 +3181,7 @@ export class Hitmark {
   closeActive(save, silent) {
     const a = this.active;
     if (!a) return;
+    this.cancelDelete?.();
     const ann = a.ann;
     if (save) ann.note = this.popNote.value;
     if (this.review && !this.reviewing && this.review.current === ann.id) this.review = null;
@@ -3143,7 +3202,13 @@ export class Hitmark {
   }
 
   // ================================================================ Panels: list + menu
+  toggleNotes() {
+    if (this.panel === 'list') return this.togglePanel(null);
+    this.togglePanel('list', this.batch.annotations.length ? 'batch' : 'history');
+  }
+
   togglePanel(name, tab = 'batch') {
+    this.cancelDelete?.();
     if (name === 'list' && this.panel === 'list' && this.tab !== tab) {
       this.setTab(tab);
       return (tab === 'history' ? this.tabHist : this.tabBatch).focus({ preventScroll: true });
@@ -3173,6 +3238,7 @@ export class Hitmark {
       this.setMode(null);
       this.list.setAttribute('data-open', '');
       this.setTab(tab);
+      if (this.toast.hasAttribute('data-open')) this.placeToast();
       (this.lBody.querySelector('.history-note, .item, .btn') || (tab === 'history' ? this.tabHist : this.tabBatch)).focus({ preventScroll: true });
     } else if (next === 'menu') {
       this.renderMenu();
@@ -3208,7 +3274,6 @@ export class Hitmark {
     const nNew = open.filter((a) => isNewSinceCopy(b, a)).length;
     this.lCount.textContent = `${plural(n, 'note')}${nNew ? ` · ${nNew} new since copy` : ''} · ${plural(nAtt, 'file')}`;
     this.lFoot.style.display = this.tab === 'batch' ? '' : 'none';
-    this.lClear.disabled = !b.annotations.length;
     this.list.toggleAttribute('data-history', this.tab === 'history' && !!this.history.length);
     if (this.tab === 'history') return this.renderHistory();
     const nodes = [];
@@ -3552,18 +3617,13 @@ export class Hitmark {
     const go = this.defaultChoice();
     const items = [
       [item({ 'data-more': 'eye', role: 'menuitemcheckbox', 'aria-checked': String(hidden) }, hidden ? 'eyeOff' : 'eye', hidden ? 'Show annotations' : 'Hide annotations', hidden ? 'Pins and areas are hidden · H' : 'Pins and areas stay on the page · H', hidden), () => (this.setMarksHidden(!hidden), this.togglePanel(null))],
-      [item({ 'data-more': 'history' }, 'history', 'History', `${n} open · Batch (L)`), () => this.togglePanel('list', 'history')],
+      [item({ 'data-more': 'history' }, 'history', 'Batch and History', `${n} open · Batch (L)`), () => this.toggleNotes()],
     ];
-    if (!this.guest) {
-      items.push([item({ 'data-more': 'resolve-all' }, 'check', 'Resolve comments', n ? 'Move open comments to History' : 'No open comments'),
-        (e) => this.resolveComments(e.detail === 0 ? 'keyboard' : 'pointer')]);
-    }
     const target = this.guest
       ? [item({ 'data-more': 'share' }, 'file', 'Share feedback', 'Preview before downloading or sending'), () => this.primaryAction()]
       : [item({ 'data-more': 'targets' }, 'chevron', 'Copy or export', `Now: ${go.label} · ${modEnter}`), () => this.togglePanel('menu')];
     for (const [b, fn] of [...items, target]) b.addEventListener('click', fn);
     this.omenuList.replaceChildren(...items.map(([b]) => b), h('div', { class: 'menu-sep', role: 'separator' }), target[0]);
-    this.updateResolveButton(n);
   }
 
   renderGo() {
@@ -4172,6 +4232,16 @@ export class Hitmark {
     if (error) this.toast.setAttribute('data-tone', 'error');
     this.toast.setAttribute('data-open', '');
     this.toast.setAttribute('role', error ? 'alert' : 'status');
+    this.placeToast();
+    const duration = undo || action || actions || error ? 6000 : 2600;
+    const expire = () => {
+      if ((undo || action || actions) && this.toast.matches(':hover, :focus-within')) this.toastT = this.after(expire, duration);
+      else this.hideToast();
+    };
+    this.toastT = this.after(expire, duration);
+  }
+
+  placeToast() {
     const tw = this.toast.offsetWidth;
     const th = this.toast.offsetHeight;
     const { x, y, w, h: tbh, corner } = this.tb;
@@ -4186,13 +4256,8 @@ export class Hitmark {
     }
     this.setXY(this.toast, clamp(tx, 8, innerWidth - tw - 8), y2);
     this.toast.style.setProperty('--origin', corner[0] === 'b' ? 'bottom center' : 'top center');
-    const duration = undo || action || actions || error ? 6000 : 2600;
-    const expire = () => {
-      if ((undo || action || actions) && this.toast.matches(':hover, :focus-within')) this.toastT = this.after(expire, duration);
-      else this.hideToast();
-    };
-    this.toastT = this.after(expire, duration);
   }
+
   hideToast() {
     this.clearAfter(this.toastT);
     if (this.toast.contains(this.shadow.activeElement)) this.focusNotes();

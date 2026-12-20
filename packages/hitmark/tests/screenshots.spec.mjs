@@ -118,8 +118,7 @@ for (const scheme of ['light', 'dark']) {
     await page.keyboard.press('l');
     await settle();
     await shot('resolved');
-    await page.keyboard.press('Escape');
-    await ui(page, '[data-action=resolve-all]').hover();
+    await ui(page, '.panel-foot .resolve-all').hover();
     await settle();
     await shot('resolve-comments');
     await context.close();
