@@ -9,10 +9,10 @@ const description = 'Hit your mark. Point at your running UI, annotate it, and h
 
 const build = `cd path/to/hitmark    # your checkout of the repository
 npm ci
-npm run pack:sdk       # builds packages/hitmark, packs artifacts/hitmark-0.4.0.tgz`;
+npm run pack:sdk       # builds packages/hitmark, packs artifacts/hitmark-0.5.0-rc.1.tgz`;
 
 const install = `# from your app's root
-npm install -D path/to/hitmark/artifacts/hitmark-0.4.0.tgz
+npm install -D path/to/hitmark/artifacts/hitmark-0.5.0-rc.1.tgz
 
 # or, while hacking on hitmark itself, link the folder
 npm install -D --no-install-links path/to/hitmark/packages/hitmark`;
@@ -112,7 +112,7 @@ In the source of the element above, replace the exact before string \`Billing\` 
 <Base title={title} description={description} path="/">
   <section class="hero" aria-labelledby="hero-title">
     <div class="wrap hero-stack">
-      <p class="status">Pre-release · v0.4.0</p>
+      <p class="status">Pre-release · v0.5.0-rc.1</p>
       <h1 id="hero-title" class="h-display">Hit your mark.</h1>
       <p class="lede"><strong>Point at your running UI, annotate it, and hand the notes to your coding agent.</strong> A drop-in overlay for any page. Zero runtime dependencies.</p>
       <p class="live-hint">hitmark is running on this page. Press <kbd>C</kbd> and click anything, or use the toolbar in the corner.</p>

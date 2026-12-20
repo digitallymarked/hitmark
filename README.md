@@ -26,7 +26,7 @@ npm run build         # SDK: packages/hitmark/dist/hitmark.js + hitmark.min.js
 npm test              # SDK: protocol tests + build + every headless browser spec
 npm run serve         # SDK: companion on http://127.0.0.1:4999
 npm run review        # SDK: two-person guest review demo
-npm run pack:sdk      # SDK: build + pack artifacts/hitmark-0.4.0.tgz
+npm run pack:sdk      # SDK: build + pack artifacts/hitmark-0.5.0-rc.1.tgz
 
 npm run web:dev       # site: build the SDK, then the Astro dev server
 npm run web:build     # site: build the SDK, then apps/web/dist

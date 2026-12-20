@@ -82,7 +82,7 @@ npm ci
 npm run pack:sdk       # build + npm pack -w hitmark into ./artifacts
 
 # From your app's root:
-npm install -D ~/Projects/hitmark/artifacts/hitmark-0.4.0.tgz
+npm install -D ~/Projects/hitmark/artifacts/hitmark-0.5.0-rc.1.tgz
 ```
 
 **Local folder (linked, useful while developing Hitmark):** from your app's root, run `npm install -D --no-install-links ~/Projects/hitmark/packages/hitmark`. Build the clone with `npm ci && npm run build` first if you need its CLI or classic bundles. The archive is a snapshot; rebuilding the clone doesn't update an app that installed the archive. Neither method publishes anything. Absolute `file:` dependencies aren't portable to other machines or CI; keep the install local or use a private artifact path available to every intended installer.

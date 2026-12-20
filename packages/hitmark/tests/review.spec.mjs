@@ -7,7 +7,7 @@ import { seedElementNote, pasteImage, save, writeNote, waitThumbs } from './help
 const scope = { projectKey: 'acme', reviewId: 'billing', buildId: 'test-1' };
 const moduleURL = '/review-source/review.js';
 
-test('review is an SSR-safe package subpath at SDK version 0.4.0', async ({ page }) => {
+test('review is an SSR-safe package subpath at SDK version 0.5.0-rc.1', async ({ page }) => {
   const { mountGuestReview, mountReviewInbox } = await import('hitmark/review');
   expect(typeof mountGuestReview).toBe('function');
   expect(typeof mountReviewInbox).toBe('function');
@@ -19,7 +19,7 @@ test('review is an SSR-safe package subpath at SDK version 0.4.0', async ({ page
     await handle.ready;
     return { cold, version: handle.version, review: !!document.querySelector('hitmark-review') };
   });
-  expect(result).toEqual({ cold: true, version: '0.4.0', review: false });
+  expect(result).toEqual({ cold: true, version: '0.5.0-rc.1', review: false });
 });
 
 async function openPage(page, url = '/billing?private=SECRET#anchor') {

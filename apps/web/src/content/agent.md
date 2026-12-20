@@ -6,7 +6,7 @@ hitmark is made by Mark Markov (https://digitallymarked.com). It is MIT licensed
 
 - Website: https://hitmark.dev
 - Agent guide (this file): https://hitmark.dev/llms.txt and https://hitmark.dev/agent
-- Status: pre-release, version 0.4.0. Not published to npm yet.
+- Status: pre-release, version 0.5.0-rc.1. Not published to npm yet.
 
 ## Read this first: install status
 
@@ -45,13 +45,13 @@ From the hitmark checkout (an npm workspace; the SDK is `packages/hitmark`):
 ```bash
 cd path/to/hitmark
 npm ci
-npm run pack:sdk           # builds packages/hitmark and packs artifacts/hitmark-0.4.0.tgz
+npm run pack:sdk           # builds packages/hitmark and packs artifacts/hitmark-0.5.0-rc.1.tgz
 ```
 
 Then, from the user's app:
 
 ```bash
-npm install -D path/to/hitmark/artifacts/hitmark-0.4.0.tgz
+npm install -D path/to/hitmark/artifacts/hitmark-0.5.0-rc.1.tgz
 ```
 
 Or link the folder while developing hitmark itself:
