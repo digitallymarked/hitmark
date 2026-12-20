@@ -3,6 +3,8 @@
 //  - companion: ~/.dial-notes copied to ~/.hitmark on first run, old folder untouched
 //  - back-compat: window.__dialNotes getter, /dial-notes.js alias
 import { test, expect } from '@playwright/test';
+import { once } from 'node:events';
+import { createConnection, createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -90,7 +92,7 @@ test('overlay: IndexedDB + localStorage from dial-notes are copied to hitmark on
     await save(page);
   };
   await pt(400, 220, 'History note');
-  await page.evaluate(() => window.__hitmark.instance.finishRound(false)); // archive without the confirm dialog
+  await page.evaluate(() => window.__hitmark.resolveAll()); // archive without the confirm dialog
   await expect.poll(() => page.evaluate(() => window.__hitmark.history().length)).toBe(1);
   await page.waitForTimeout(500); // round exit fade
   await pt(420, 300, 'Draft note with image', true);
@@ -154,7 +156,21 @@ test('back-compat: window.__dialNotes aliases window.__hitmark; /dial-notes.js s
 });
 
 // Runs the real CLI with HOME pointed at a temp dir, so homedir() resolves there.
-async function runCompanion(home, port) {
+async function runCompanion(home) {
+  const probe = createServer();
+  probe.listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address();
+  await new Promise((resolve) => probe.close(resolve));
+  const occupied = await new Promise((resolve) => {
+    const socket = createConnection(port, '127.0.0.1');
+    socket.once('connect', () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once('error', () => resolve(false));
+  });
+  expect(occupied, `Companion port ${port} already has a listener`).toBe(false);
   const env = { ...process.env, HOME: home };
   delete env.HITMARK_HOME;
   delete env.DIAL_NOTES_HOME;
@@ -188,7 +204,7 @@ test('companion: ~/.dial-notes is copied to ~/.hitmark on first run, never delet
     const cfg = { port: 4999, host: '127.0.0.1', inboxDir: join(legacy, 'inbox'), allowOrigins: ['http://example.test'], allowFileOrigin: true, maxUploadMB: 123 };
     writeFileSync(join(legacy, 'config.json'), JSON.stringify(cfg, null, 2));
 
-    const first = await runCompanion(home, 4994);
+    const first = await runCompanion(home);
     console.log('[migrate] companion first run:', first.out.trim().split('\n')[0]);
     const nu = join(home, '.hitmark');
     expect(first.out).toContain('copied');
@@ -203,7 +219,7 @@ test('companion: ~/.dial-notes is copied to ~/.hitmark on first run, never delet
 
     // second run: ~/.hitmark exists, nothing is copied again
     writeFileSync(join(legacy, 'inbox', 'late.txt'), 'x');
-    const second = await runCompanion(home, 4994);
+    const second = await runCompanion(home);
     expect(second.out).not.toContain('copied');
     expect(second.health.inboxDir).toBe(join(nu, 'inbox'));
     expect(existsSync(join(nu, 'inbox', 'late.txt'))).toBe(false);

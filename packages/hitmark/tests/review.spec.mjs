@@ -2,12 +2,12 @@ import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { pasteImage, save, writeNote, waitThumbs } from './helpers.mjs';
+import { seedElementNote, pasteImage, save, writeNote, waitThumbs } from './helpers.mjs';
 
 const scope = { projectKey: 'acme', reviewId: 'billing', buildId: 'test-1' };
 const moduleURL = '/review-source/review.js';
 
-test('review is an SSR-safe package subpath at SDK version 0.4.0', async ({ page }) => {
+test('review is an SSR-safe package subpath at SDK version 0.5.0-rc.1', async ({ page }) => {
   const { mountGuestReview, mountReviewInbox } = await import('hitmark/review');
   expect(typeof mountGuestReview).toBe('function');
   expect(typeof mountReviewInbox).toBe('function');
@@ -19,7 +19,7 @@ test('review is an SSR-safe package subpath at SDK version 0.4.0', async ({ page
     await handle.ready;
     return { cold, version: handle.version, review: !!document.querySelector('hitmark-review') };
   });
-  expect(result).toEqual({ cold: true, version: '0.4.0', review: false });
+  expect(result).toEqual({ cold: true, version: '0.5.0-rc.1', review: false });
 });
 
 async function openPage(page, url = '/billing?private=SECRET#anchor') {
@@ -36,7 +36,17 @@ async function mount(page, mode, options = {}) {
     const review = await import(moduleURL);
     const { inbox, ...config } = options;
     if (inbox) config.loadPackets = async () => window.inbox;
-    window.handle = review[mode]({ ...scope, ...config });
+    const { Hitmark } = await import('/review-source/app.js');
+    const load = Hitmark.prototype.load;
+    Hitmark.prototype.load = function () {
+      window.guestInstance = this;
+      return load.call(this);
+    };
+    try {
+      window.handle = review[mode]({ ...scope, ...config });
+    } finally {
+      Hitmark.prototype.load = load;
+    }
     await window.handle.ready;
   }, { moduleURL, mode, scope, options });
 }
@@ -74,7 +84,7 @@ test('guest drafts survive reload and only export a previewed, pathname-only pac
   page.on('download', (d) => downloads.push(d.suggestedFilename()));
   await page.keyboard.press('e');
   await expect(page.getByRole('button', { name: 'Choose copy target' })).toHaveCount(0);
-  await page.keyboard.press('ControlOrMeta+Shift+C');
+  await page.keyboard.press('ControlOrMeta+Enter');
   await expect(page.getByRole('dialog', { name: 'Share feedback' })).toBeVisible();
   await expect(page.getByText('Please clarify this heading', { exact: true })).toBeVisible();
   await page.getByLabel('Name (optional)').fill('Morgan');
@@ -357,11 +367,7 @@ test('narrow guest can share an area, element and text suggestion without export
   await writeNote(page, 'Area feedback');
   await save(page);
   await page.keyboard.press('Escape');
-  await page.keyboard.press('s');
-  await page.mouse.click(100, 120);
-  await writeNote(page, 'Element feedback');
-  await save(page);
-  await page.keyboard.press('Escape');
+  await seedElementNote(page, ['main p'], 'Element feedback');
   await page.keyboard.press('t');
   await page.mouse.click(26, 39);
   await page.keyboard.insertText('Account');
@@ -397,11 +403,7 @@ test('guest element notes on matching selectors keep their own routes', async ({
     if (route !== '/billing') await page.goto(route);
     await mount(page, 'mountGuestReview');
     await page.getByRole('button', { name: 'Add feedback' }).click();
-    await page.keyboard.press('s');
-    await page.mouse.click(26, 39);
-    await writeNote(page, text);
-    await save(page);
-    await page.keyboard.press('Escape');
+    await seedElementNote(page, ['main h1'], text);
   }
   await page.getByRole('button', { name: 'Share feedback' }).click();
   const { notes } = await downloadPacket(page);
@@ -421,14 +423,37 @@ test('guest retains a note on an unsupported encoded pathname without sharing it
   await expect(page.getByText('Still here locally', { exact: true })).toBeVisible();
 });
 
-test('keyboard opens Share feedback while the element tool is active', async ({ page }) => {
+test('guest has no element picker and can open Share feedback in Point mode', async ({ page }) => {
   await openPage(page);
   await mount(page, 'mountGuestReview');
   await page.getByRole('button', { name: 'Add feedback' }).press('Enter');
   await point(page, 'First note');
-  await page.keyboard.press('s');
+  await expect(page.locator('hitmark-overlay [data-action=element], hitmark-overlay [data-action=copy-resolve]')).toHaveCount(0);
+  for (const key of ['s', 'v']) {
+    await page.keyboard.press(key);
+    await expect(page.locator('hitmark-overlay .catcher')).not.toHaveAttribute('data-on', '');
+  }
+  await page.keyboard.press('c');
   await page.mouse.move(30, 120);
   await expect(page.locator('hitmark-overlay .chip')).toHaveAttribute('data-on', '');
   await page.getByRole('button', { name: 'Share feedback' }).press('Enter');
   await expect(page.getByRole('dialog', { name: 'Share feedback' })).toBeVisible();
+});
+
+test('guest resolves locally and shares only notes still open after reload', async ({ page }) => {
+  await openPage(page);
+  const guest = async () => {
+    await mount(page, 'mountGuestReview');
+    await page.getByRole('button', { name: 'Add feedback' }).click();
+  };
+  await guest();
+  await point(page, 'Keep local');
+  await point(page, 'Share this', 240);
+  await page.locator('hitmark-overlay .pin').first().press('r');
+  await expect(page.locator('hitmark-overlay .pin')).toHaveText(['2']);
+  await page.reload();
+  await guest();
+  expect(await page.evaluate(() => window.guestInstance.history[0].annotations[0].note)).toBe('Keep local');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  expect((await downloadPacket(page)).notes.map(a => a.note)).toEqual(['Share this']);
 });

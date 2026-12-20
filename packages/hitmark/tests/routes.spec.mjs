@@ -1,5 +1,5 @@
 // Multiple routes: one round per origin, notes keep their route, SPA navigation swaps the pins,
-// the list groups by route, Copy groups by route (or copies this route only), and old per-route
+// the list and Copy group by route, and old per-route
 // drafts/history are merged once.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -106,8 +106,9 @@ test('SPA: a route change closes the popover and waits for the new DOM before pl
   await context.close();
 });
 
-test('Copy: all routes grouped under ## /route headings with global numbers; This route only', async ({ browser }) => {
+test('Copy groups all routes with global numbers despite old UI preferences', async ({ browser }) => {
   const { context, page } = await setup(browser);
+  await page.addInitScript(() => localStorage.setItem('hitmark:v2:ui', JSON.stringify({ routeOnly: true, target: 'files' })));
   await page.goto('/spa/');
   await ready(page);
   await pointNote(page, '#cta', 'Home CTA');
@@ -116,30 +117,24 @@ test('Copy: all routes grouped under ## /route headings with global numbers; Thi
   await spaGo(page, 'nav-home', '#cta');
   await pointNote(page, 'h1', 'Home heading');
 
-  await page.evaluate(() => window.__hitmark.copy('chat'));
+  await expect(ui(page, '.send .go')).toHaveText('Copy');
+  await ui(page, '.send .more').click();
+  await expect(ui(page, '.menu')).not.toContainText('This route only');
+  await expect(ui(page, '.menu .mi .t')).toHaveText(['Copy', 'Export', 'Copy & Resolve']);
+  await page.keyboard.press('ArrowDown');
+  await expect(ui(page, '.menu [data-target=zip]')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(ui(page, '.menu [data-theme=auto]')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(ui(page, '.menu [data-target=chat]')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.__hitmark.copy());
   const md = (await clipboard(page))['text/plain'];
   expect(md).toContain('Routes covered: `/spa/` (2 notes) · `/spa/pricing` (1 note)');
   const order = ['## /spa/', '## 1. ', '## 3. ', '## /spa/pricing', '## 2. '].map((s) => md.indexOf(s));
   expect(order.every((i) => i >= 0)).toBe(true);
   expect([...order].sort((a, b) => a - b)).toEqual(order);
   expect(md).toContain('**Note:** Pricing button');
-
-  // This route only: a checkbox item in the Copy menu, remembered.
-  await ui(page, '.send .more').click();
-  const only = ui(page, '.menu [role=menuitemcheckbox]');
-  await expect(only).toContainText('This route only');
-  await expect(only).toHaveAttribute('aria-checked', 'false');
-  await only.click();
-  await expect(only).toHaveAttribute('aria-checked', 'true');
-  await expect(ui(page, '.menu')).toHaveAttribute('data-open', '');
-  await page.keyboard.press('Escape');
-  await spaGo(page, 'nav-pricing', '#buy');
-  await page.evaluate(() => window.__hitmark.copy('chat', { scope: 'all' }));
-  const one = (await clipboard(page))['text/plain'];
-  expect(one).toContain('## 2. ');
-  expect(one).not.toContain('## 1. ');
-  expect(one).not.toContain('## /spa/');
-  expect(one).toContain('**Note:** Pricing button');
   await context.close();
 });
 

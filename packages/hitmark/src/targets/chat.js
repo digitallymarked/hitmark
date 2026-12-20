@@ -1,12 +1,12 @@
 // Default target: Markdown as text/plain plus an HTML flavour with images inlined as data URIs,
 // so rich editors (chat apps, docs) receive the pictures and plain fields receive the text.
 //
-// Plain-text pastes cannot carry images. So when the companion is reachable, the batch is also
+// Plain-text pastes cannot include images. So when the companion is reachable, the batch is also
 // saved to ~/.hitmark/inbox/<batch>/ and the text/plain flavour points at the saved files by
 // ABSOLUTE path (a local agent can open them). When it is offline, the text keeps relative paths
 // and says plainly that the attachments were not included.
 const MAX_INLINE = 8 * 1024 * 1024;
-const OFFLINE_HINT = (n, word = 'Image', off = false) => `${n === 1 ? word : word + 's'} not included in plain-text paste - ${off ? 'use' : 'start companion or use'} Export .zip`;
+const OFFLINE_HINT = (n, word = 'Image', off = false) => `${n === 1 ? word : word + 's'} not included in plain-text paste - ${off ? 'use' : 'start companion or use'} Export`;
 
 const toDataURI = (blob) =>
   new Promise((resolve, reject) => {
@@ -18,8 +18,8 @@ const toDataURI = (blob) =>
 
 export default {
   id: 'chat',
-  label: 'Copy for chat',
-  description: 'Markdown + inline images; saves files if companion runs',
+  label: 'Copy',
+  description: 'Copy Markdown and inline images to the clipboard',
   icon: 'copy',
   finishes: true,
   async run(ctx) {
@@ -54,7 +54,7 @@ export default {
     await ctx.clipboard.write({ 'text/plain': text.then((s) => new Blob([s], { type: 'text/plain' })), 'text/html': html });
     const r = await saved;
     const n = ctx.batch.annotations.length;
-    const message = `Copied ${n} annotation${n === 1 ? '' : 's'} for chat`;
+    const message = `Copied ${n} note${n === 1 ? '' : 's'}`;
     const inl = inlined ? ` · ${inlined} image${inlined === 1 ? '' : 's'} inline in rich text` : '';
     if (r.dir) return { message, detail: `Files saved to ${r.dir}${inl}`, saved: r.dir };
     if (!nAtt) return { message, detail: r.error ? `Companion save failed: ${r.error.message}` : 'Text only (no images attached)' };

@@ -111,7 +111,7 @@ test.describe('live re-detection', () => {
     await open(page, '/t-live/', LIVE);
     expect(await chrome(page)).toBe('dark');
     const shell = sampleBg(page, '.tbar-shell', 900);
-    const button = sampleBg(page, '.panel-foot .btn.primary', 900); // .btn transitions background-color
+    const button = sampleBg(page, '.pop-foot .btn.primary', 900); // .btn transitions background-color
     await page.evaluate(() => document.documentElement.classList.add('dark'));
     expect(await shell).toEqual(['rgba(23, 23, 23, 0.72)', 'rgba(255, 255, 255, 0.8)']); // toolbar glass (--bg-bar)
     expect(await button).toEqual(['rgb(237, 237, 237)', 'rgb(23, 23, 23)']);

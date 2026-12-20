@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ui, ready, writeNote, save, clipboard, toastText, waitThumbs } from './helpers.mjs';
+import { ui, ready, writeNote, save, clipboard, toastMessage, toastText, waitThumbs } from './helpers.mjs';
 
 const ORIGIN = 'http://127.0.0.1:4997';
 const FILES = fileURLToPath(new URL('./fixtures/attachments/', import.meta.url));
@@ -87,9 +87,9 @@ test('any file type attaches: PDF and Markdown as file cards (reference), inline
   expect(m).toContain('- [ ] Icons for the feature list (green check, 16px)\n```');
   expect(m).not.toMatch(/```pdf/);
 
-  await test.step('Copy for chat with the companion saves every file and lists absolute paths', async () => {
+  await test.step('Copy with the companion saves every file and lists absolute paths', async () => {
     await page.evaluate(() => window.__hitmark.copy('chat'));
-    await toastText(page, 'Copied · Round 1');
+    await toastMessage(page, 'Copied 1 note');
     const text = (await clipboard(page))['text/plain'];
     const dir = /Saved batch: `(.+)\/notes\.md`/.exec(text)[1];
     expect(readdirSync(join(dir, 'attachments')).sort()).toEqual(['01-a.pdf', '01-b.md', '01-c.mp4']);
@@ -136,8 +136,8 @@ test('notes without a description: an attachment counts as content, so Copy goes
 
   await test.step('Copy copies directly: no "no description" warning for a note with an attachment', async () => {
     await page.evaluate(() => navigator.clipboard.writeText('untouched'));
-    await page.keyboard.press('ControlOrMeta+Shift+C');
-    await toastText(page, 'Copied · Round 1');
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await toastMessage(page, 'Copied 2 notes');
     await expect(ui(page, '.toast')).not.toContainText('no description');
     const text = (await clipboard(page))['text/plain'];
     expect(text).not.toBe('untouched');
@@ -179,7 +179,7 @@ test('a note with no description and no attachments: Copy warns (Add / Copy anyw
 
   await test.step('Copy shows a non-blocking warning instead of copying', async () => {
     await page.evaluate(() => navigator.clipboard.writeText('untouched'));
-    await page.keyboard.press('ControlOrMeta+Shift+C');
+    await page.keyboard.press('ControlOrMeta+Enter');
     const t = await toastText(page, '1 note has no description');
     expect(t).toContain('Add');
     expect(t).toContain('Copy anyway');
@@ -192,10 +192,10 @@ test('a note with no description and no attachments: Copy warns (Add / Copy anyw
     await page.keyboard.press('Escape');
   });
   await test.step('Copy anyway copies', async () => {
-    await page.keyboard.press('ControlOrMeta+Shift+C');
+    await page.keyboard.press('ControlOrMeta+Enter');
     await toastText(page, '1 note has no description');
     await ui(page, '.toast .btn').filter({ hasText: 'Copy anyway' }).click();
-    await toastText(page, 'Copied · Round 1');
+    await toastMessage(page, 'Copied 2 notes');
   });
   expect((await md(page)).split('## 2.')[1]).toContain('**Note:** _(none)_');
   expect(errors).toEqual([]);
@@ -353,7 +353,7 @@ test('notes made with an older version: Copy backfills from the live DOM, or say
   await ready(page);
   expect(await page.locator('main > h1').innerText()).toBe('Billing page');
   await page.evaluate(() => window.__hitmark.copy('chat'));
-  await toastText(page, 'Copied · Round 3');
+  await toastMessage(page, 'Copied 3 notes');
   const text = (await clipboard(page))['text/plain'];
   log(text.split('## 1.')[1]);
   const s1 = text.split('## 1.')[1].split('## 2.')[0];

@@ -15,7 +15,7 @@ const FENCE = { md: 'md', markdown: 'md', txt: 'text', json: 'json', css: 'css',
 export function assignNames(batch) {
   const names = new Map();
   batch.annotations.forEach((a, i) => {
-    // `number` = the note's pin number in its round (copies may hold a subset, e.g. only new notes).
+    // Keep pin numbers even when resolved notes leave gaps.
     const num = a.number || i + 1;
     (a.attachments || []).forEach((att, j) => names.set(att.id, `${pad(num)}-${String.fromCharCode(97 + (j % 26))}${j >= 26 ? Math.floor(j / 26) : ''}.${extFor(att.type, att.name)}`));
   });
@@ -33,7 +33,7 @@ const REF_TEXT = 'reference: example of the desired result';
 const DOC_REF_TEXT = 'reference: supporting file for this note (brief, spec or example), not the current page';
 const attRuns = (pathFor, names) => (att) => [{ code: pathFor(names.get(att.id)) }, ` (${attLabel(att)}) — ${isMedia(att) ? REF_TEXT : DOC_REF_TEXT}`];
 
-// Text files carry their content (first 16 KB) so the copy works without opening them.
+// Text files include their content (first 16 KB) so the copy works without opening them.
 function fileContentBlocks(B, atts, pathFor, names) {
   for (const att of atts) {
     if (att.text == null) continue;
@@ -173,12 +173,11 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
   if (grouped) {
     const count = (r) => batch.annotations.filter((a) => a.route === r).length;
     head.push(['Routes covered: ', ...routes.flatMap((r, i) => [i ? ' · ' : '', { code: r }, ` (${count(r)} note${count(r) === 1 ? '' : 's'})`])]);
-  } else if (batch.routeOnly && routes[0]) head.push(['Only the notes on ', { code: routes[0] }, ' (This route only); other routes were left out']);
-  if (batch.round) head.push([`Round: ${batch.round}${batch.scope === 'new' ? ' · only notes added since the last copy (earlier notes were sent before)' : ''}`]);
+  }
   head.push([`Annotations: ${batch.annotations.length} · Attachments: ${nAtt}`]);
   B.push({ ul: head });
   if (attachmentsMissing && nAtt)
-    B.push({ p: [{ b: 'Attachments not included:' }, ` this plain-text copy only names the ${nAtt === 1 ? 'file' : 'files'} below (relative paths); the ${nAtt === 1 ? 'image is' : 'images are'} not attached. Ask for them, or re-send with the companion running, or use Export .zip.`] });
+    B.push({ p: [{ b: 'Attachments not included:' }, ` this plain-text copy only names the ${nAtt === 1 ? 'file' : 'files'} below (relative paths); the ${nAtt === 1 ? 'image is' : 'images are'} not attached. Ask for them, or re-send with the companion running, or use Export.`] });
 
   const order = grouped ? routes.flatMap((r) => batch.annotations.filter((a) => a.route === r)) : batch.annotations;
   order.forEach((a) => {

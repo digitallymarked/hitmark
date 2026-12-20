@@ -1,6 +1,6 @@
 // Hosted pages that can never reach the companion: data-companion="off" (or
 // window.HITMARK_COMPANION = 'off' / false) makes hitmark send no companion requests at all,
-// shows the companion targets as unavailable, and keeps Copy for chat / Export .zip working.
+// rejects companion targets through the API, and keeps Copy / Export working.
 // Also pins down the default offline behaviour: no polling, one cached health check per 5 s.
 import { test, expect } from '@playwright/test';
 import { ui, ready, pasteImage, waitThumbs, writeNote, save, center, clipboard, toastText } from './helpers.mjs';
@@ -27,7 +27,7 @@ async function pin(page, note) {
   await page.keyboard.press('Escape');
 }
 
-test('companion off (global): no requests, targets unavailable, Copy for chat works', async ({ browser }) => {
+test('companion off (global): no requests, targets unavailable, Copy works', async ({ browser }) => {
   const context = await browser.newContext();
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
   const page = await context.newPage();
@@ -45,9 +45,7 @@ test('companion off (global): no requests, targets unavailable, Copy for chat wo
   await pin(page, 'Hosted page, no companion.');
   for (let i = 0; i < 3; i++) {
     await ui(page, '.send .more').click();
-    await expect(ui(page, '.mi[data-target=paths]')).toBeDisabled();
-    await expect(ui(page, '.mi[data-target=paths] .d')).toHaveText('Needs the local companion · not on this page');
-    await expect(ui(page, '.mi[data-target=files]')).toBeDisabled();
+    await expect(ui(page, '.menu .mi .t')).toHaveText(['Copy', 'Export', 'Copy & Resolve']);
     await expect(ui(page, '.mi[data-target=chat]')).toBeEnabled();
     await expect(ui(page, '.mi[data-target=zip]')).toBeEnabled();
     await page.keyboard.press('Escape');
@@ -63,12 +61,12 @@ test('companion off (global): no requests, targets unavailable, Copy for chat wo
   await waitThumbs(page, 1);
   await save(page);
   await page.evaluate(() => window.__hitmark.copy('chat', { scope: 'all' }));
-  const toast = await toastText(page, 'Image not included in plain-text paste - use Export .zip');
+  const toast = await toastText(page, 'Image not included in plain-text paste - use Export');
   expect(toast).not.toContain('start companion');
 
   // Calling a companion target directly fails with a clear message and no request.
   await page.evaluate(() => window.__hitmark.copy('paths', { scope: 'all' }));
-  await toastText(page, 'Copy with file paths is unavailable here');
+  expect(await toastText(page, 'Copy with file paths is unavailable here')).toContain('Use Copy or Export.');
 
   await page.waitForTimeout(6000); // no polling while idle
   expect(api, api.join('\n')).toEqual([]);
@@ -88,22 +86,25 @@ test('companion off (script attribute data-companion="off")', async ({ page }) =
   await ready(page);
   expect(await page.evaluate(() => window.__hitmark.instance.companionUrl)).toBeNull();
   await ui(page, '.send .more').click();
-  await expect(ui(page, '.mi[data-target=paths]')).toBeDisabled();
+  await expect(ui(page, '.menu .mi .t')).toHaveText(['Copy', 'Export', 'Copy & Resolve']);
   await page.keyboard.press('Escape');
   expect(api).toEqual([]);
   expect(errors).toEqual([]);
 });
 
-test('companion unreachable (default): no polling, menu checks are cached for 5 s', async ({ page }) => {
+test('no polling, only custom companion targets trigger cached menu checks', async ({ page }) => {
   const { api } = watch(page);
   await page.goto('/demo/');
   await ready(page);
   await page.evaluate(() => (window.__hitmark.instance.companionUrl = 'http://127.0.0.1:9'));
   await page.waitForTimeout(6000);
-  expect(api.filter((u) => u.includes(':9/'))).toEqual([]); // nothing while idle
+  await ui(page, '.send .more').click();
+  await page.keyboard.press('Escape');
+  expect(api.filter((u) => u.includes(':9/'))).toEqual([]);
+  await page.evaluate(() => window.__hitmark.registerTarget({ id: 'local', label: 'Save locally', requires: 'companion', run() {} }));
   for (let i = 0; i < 4; i++) {
     await ui(page, '.send .more').click();
-    await expect(ui(page, '.mi[data-target=paths] .d')).toHaveText('Companion offline · npm run serve');
+    await expect(ui(page, '.mi[data-target=local] .d')).toHaveText('Companion offline · npm run serve');
     await page.keyboard.press('Escape');
   }
   expect(api.filter((u) => u.includes(':9/')).length).toBe(1);

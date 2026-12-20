@@ -1,5 +1,67 @@
-/*! hitmark v0.4.0 | MIT */
+/*! hitmark v0.5.0-rc.1 | MIT */
 (() => {
+  // src/history.js
+  function historyNotes(batches, currentRound) {
+    const groups = /* @__PURE__ */ new Map();
+    const time = (b) => b.completedAt || b.copiedAt || 0;
+    for (const batch of [...batches].sort((a, b) => time(b) - time(a))) {
+      batch.annotations.forEach((a, index) => {
+        const key = "note:" + restoreId({ ann: a, batchId: batch.id, index });
+        if (!groups.has(key)) groups.set(key, { key, versions: [] });
+        const ann = {
+          ...a,
+          route: a.route || batch.route || batch.page?.route || "/",
+          targets: a.targets?.length ? a.targets : a.selector ? [{ selector: a.selector }] : [],
+          attachments: a.attachments || [],
+          note: a.note || ""
+        };
+        const resolved = Number.isFinite(a.resolved) && a.resolved > 0 && Number.isFinite(new Date(a.resolved).getTime());
+        groups.get(key).versions.push({
+          batchId: batch.id,
+          round: batch.round ?? null,
+          earlier: !!batch.round && batch.round < currentRound,
+          index,
+          number: Number.isInteger(a.number) && a.number > 0 ? a.number : index + 1,
+          at: resolved ? a.resolved : time(batch),
+          resolved,
+          ann
+        });
+      });
+    }
+    for (const { versions } of groups.values()) {
+      versions.sort((a, b) => b.at - a.at || (a.batchId === b.batchId ? b.index - a.index : 0));
+    }
+    return [...groups.values()];
+  }
+  var snapshotLabel = (v) => v.earlier ? "Round " + v.round + " \xB7 #" + v.number : "#" + v.number + (v.round ? "" : " \xB7 Legacy");
+  function snapshotText({ note, edit, kind }) {
+    const s = edit?.segment;
+    const diff = s && "\u201C" + (s.before ?? "") + "\u201D \u2192 \u201C" + (s.after ?? "") + "\u201D";
+    const fallback = { point: "Untitled point", area: "Untitled area", element: "Untitled element", text: "Text edit" };
+    return [diff, note?.trim() && note].filter(Boolean).join("\n") || fallback[kind] || "Untitled note";
+  }
+  function canRestore(a) {
+    const p = a[a.kind];
+    if (a.kind === "point" || a.kind === "area")
+      return Number.isFinite(p?.x) && Number.isFinite(p?.y) && (a.kind === "point" || Number.isFinite(p.w) && p.w > 0 && Number.isFinite(p.h) && p.h > 0);
+    return !!a.targets[0]?.selector && (a.kind === "element" || a.kind === "text" && !!a.edit?.segment);
+  }
+  function sameOriginPath(route, origin) {
+    if (typeof route !== "string" || !/^\/(?![\/\\])/.test(route)) return false;
+    try {
+      return new URL(route, origin).origin === origin;
+    } catch {
+      return false;
+    }
+  }
+  function restoredNote(version, at) {
+    const { batchId, round, ann } = version;
+    const copy = JSON.parse(JSON.stringify(ann, (k, v) => k.startsWith("_") ? void 0 : v));
+    for (const k of ["number", "draft", "copiedAt", "changed", "detached", "resolved", "fixed", "fp"]) delete copy[k];
+    return { ...copy, id: restoreId(version), restoredFrom: { batchId, round, number: version.number, at } };
+  }
+  var restoreId = ({ ann, batchId, index, number }) => ann.id || "legacy_" + encodeURIComponent(batchId) + "_" + (index == null ? number : index + 1);
+
   // src/css.js
   var SPRING = "linear(0, 0.067, 0.215, 0.393, 0.565, 0.714, 0.832, 0.918, 0.976, 1.012, 1.031, 1.038, 1.037, 1.032, 1.026, 1.019, 1.013, 1.008, 1.004, 1.002, 1)";
   var SPRING_OPEN = "linear(0, 0.069, 0.216, 0.386, 0.547, 0.683, 0.792, 0.872, 0.928, 0.966, 0.989, 1.002, 1.009, 1.011, 1.011, 1.009, 1.008, 1.006, 1.004, 1.003, 1.002, 1)";
@@ -9,15 +71,21 @@
     /* css */
     `
   /* Spec: chrome-tokens-spec.md (product designer). Light chrome, normally over a dark page. */
-  --bg: rgba(255, 255, 255, 0.9);          /* panels, popover, menu, toast, confirm, fixp */
+  --bg: rgba(255, 255, 255, 0.9);          /* panels, popover, menu, toast, fixp */
   --bg-bar: rgba(255, 255, 255, 0.8);      /* toolbar shell: icons only, glassiest */
   --bg-solid: #ffffff;
   --bg-raised: #ffffff;                    /* tooltip (solid), selected seg/tab, no-blur fallback */
+  --pop-bg: rgba(247, 247, 247, 0.96);     /* keep the card below white, even on a white page */
+  --pop-raised: #f7f7f7;
+  --field: #ffffff;                        /* --fg 17.93:1 */
+  --field-edge: rgba(0, 0, 0, 0.09);
+  --field-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --field-muted: #707070;                  /* placeholder and clip 4.95:1 on the field */
   /* Tone-pin the backdrop: black page -> #606060 before compositing, so 0.9 alpha lands at #efefef. */
   --backdrop: blur(24px) saturate(1.8) contrast(0.5) brightness(1.5);
   --fg: #171717;
   --fg2: #3d3d3d;                          /* >= 8.38:1 worst (row-hover over black) */
-  --fg3: #5c5c5c;                          /* >= 5.16:1 worst; placeholder too */
+  --fg3: #5c5c5c;                          /* >= 5.16:1 worst */
   --line: rgba(0, 0, 0, 0.08);
   --line2: rgba(0, 0, 0, 0.14);
   --row: rgba(0, 0, 0, 0.04);
@@ -28,6 +96,7 @@
   --pressed: rgba(0, 0, 0, 0.11);
   --ring-color: #737373;
   --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
+  --ok: #07804c;
   --danger: #b9272c;                       /* 5.39:1 surface, 4.77:1 on danger-soft */
   --danger-soft: rgba(185, 39, 44, 0.08);
   --hm-changed: #d97706;
@@ -45,11 +114,17 @@
   --bg-bar: rgba(23, 23, 23, 0.72);
   --bg-solid: #0a0a0a;
   --bg-raised: #1f1f1f;
+  --pop-bg: rgba(20, 20, 20, 0.97);        /* stays below the field even without tone filtering */
+  --pop-raised: #141414;
+  --field: #1d1d1d;                        /* --fg 14.40:1 */
+  --field-edge: rgba(255, 255, 255, 0.08);
+  --field-shadow: none;
+  --field-muted: #939393;                  /* placeholder and clip 5.49:1 on the field */
   /* Tone-pin the backdrop: white page -> #666 before compositing, so 0.84 alpha lands at #242424. */
   --backdrop: blur(24px) saturate(1.8) brightness(0.4);
   --fg: #ededed;
   --fg2: #c2c2c2;                          /* >= 7.09:1 worst (row-hover over white) */
-  --fg3: #a1a1a1;                          /* >= 4.89:1 worst; placeholder too */
+  --fg3: #a1a1a1;                          /* >= 4.89:1 worst */
   --line: rgba(255, 255, 255, 0.1);
   --line2: rgba(255, 255, 255, 0.16);
   --row: rgba(255, 255, 255, 0.05);
@@ -60,6 +135,7 @@
   --pressed: rgba(255, 255, 255, 0.14);
   --ring-color: #8f8f8f;
   --ring: 0 0 0 2px var(--bg-solid), 0 0 0 4px var(--ring-color);
+  --ok: #128b54;
   --danger: #ff6b6f;                       /* 5.63:1 surface, 4.72:1 on danger-soft */
   --danger-soft: rgba(255, 107, 111, 0.12);
   --hm-changed: #f5a524;
@@ -73,13 +149,9 @@
     /* css */
     `
   --hm-annotation: #e5484d;
-  --hm-annotation-hover: #c62a2f;
   --hm-annotation-soft: rgba(229, 72, 77, 0.1);
   --hm-annotation-faint: rgba(229, 72, 77, 0.05);
-  --hm-annotation-copied-bg: #f9dedf; /* quiet copied pin */
-  --hm-annotation-copied-fg: #b42318; /* 5.18:1 on the copied bg */
   --hm-changed-page: #d97706;
-  --hl-content: rgba(229, 72, 77, 0.14);
   --hl-line: rgba(229, 72, 77, 0.9);
   --edit-line: #737373; /* neutral: hovering/typing is not yet an annotation */
   --edit-halo: rgba(115, 115, 115, 0.18);
@@ -94,13 +166,9 @@
     /* css */
     `
   --hm-annotation: #ff6166;
-  --hm-annotation-hover: #e5484d;
   --hm-annotation-soft: rgba(255, 97, 102, 0.14);
   --hm-annotation-faint: rgba(255, 97, 102, 0.06);
-  --hm-annotation-copied-bg: #3b1b1c;
-  --hm-annotation-copied-fg: #ff8589; /* 6.6:1 */
   --hm-changed-page: #f5a524;
-  --hl-content: rgba(255, 97, 102, 0.16);
   --hl-line: rgba(255, 97, 102, 0.9);
   --edit-line: #a1a1a1;
   --edit-halo: rgba(161, 161, 161, 0.22);
@@ -135,9 +203,6 @@
   --spring-pop: ${SPRING_POP};
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
-  --hl-margin: rgba(246, 166, 35, 0.22);
-  --hl-border: rgba(255, 214, 102, 0.4);
-  --hl-padding: rgba(80, 180, 110, 0.22);
   /* Annotation red on the chrome (badges): the filled red carries white digits in both themes
      (white on #d93036 = 4.74:1; #e5484d would be 3.91:1 and fail AA). */
   --hm-annotation-fill: #d93036;
@@ -149,7 +214,7 @@ ${PAGE_LIGHT}
 /* Two independent themes (src/theme.js sets both on .root):
    data-chrome: the tool's own surfaces (toolbar, collapsed circle, popovers, menus, list, toasts,
      tooltips, the clear-fixed prompt, focus rings). Inverse of the page, or the user's override.
-   data-page: marks drawn ON the page (pins, area/selection/hover outlines, edit markers, the
+   data-page: marks drawn ON the page (pins, area/hover outlines, edit markers, the
      selector chip). Always the page's own theme, so they contrast with the page, not the chrome. */
 .root[data-chrome="dark"] {
 ${CHROME_DARK}
@@ -283,8 +348,8 @@ kbd {
   display: grid; place-items: center; color: var(--fg2);
   transition: background-color 120ms ease, color 120ms ease, transform 160ms var(--ease-out);
 }
-@media (hover: hover) and (pointer: fine) { .tb:hover { background: var(--row-hover); color: var(--fg); } }
-.tb:active { transform: scale(0.94); }
+@media (hover: hover) and (pointer: fine) { .tb:where(:enabled):hover { background: var(--row-hover); color: var(--fg); } }
+.tb:where(:enabled):active { transform: scale(0.94); }
 .tb:focus-visible, .dot:focus-visible, .send > button:focus-visible { box-shadow: var(--ring); }
 .tb[aria-pressed="true"] { background: var(--pressed); color: var(--fg); }
 .badge {
@@ -320,6 +385,8 @@ kbd {
 .send { display: flex; align-items: center; height: 32px; border-radius: 9px; background: var(--fg); color: var(--bg-solid); margin-left: 2px; }
 .send > button { height: 32px; display: flex; align-items: center; gap: 6px; color: inherit; border-radius: 9px; transition: opacity 120ms ease, transform 160ms var(--ease-out); }
 .send .go { padding: 0 8px 0 10px; font-size: 12px; font-weight: 500; white-space: nowrap; border-radius: 9px 0 0 9px; }
+/* Keep the full toolbar's original hit area and compact breakpoint for short labels. */
+.toolbar:not([data-compact]) .send:not([data-guest]) .go { min-width: 118px; justify-content: center; }
 :host([data-review-idle]) { display: none !important; }
 .send[data-guest] .go { border-radius: 9px; }
 .send .go .tname { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
@@ -328,12 +395,12 @@ kbd {
 .send > button:active { transform: scale(0.97); }
 .send[data-busy] .go { opacity: 0.6; pointer-events: none; }
 
-/* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Element, Text, Copy (icon), More.
-   List, eye, the copy-target chevron and the theme row live in the '\u22EF More' menu. The spacing comes from
+/* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Text, Copy (icon), More.
+   Batch and History, eye, the copy-target chevron and the theme row live in the '\u22EF More' menu. The spacing comes from
    --hm-gap (JS shrinks it only if the bar would still overflow). Desktop (no data-compact) is untouched. */
 .tb-more { display: none; }
 .toolbar[data-compact] .tb-more { display: grid; }
-.toolbar[data-compact] :is(.sep, .tb[data-action="list"], .tb[data-action="eye"], .send .more, .send .go .tname) { display: none; }
+.toolbar[data-compact] :is(.sep, .tb[data-action="history"], .tb[data-action="eye"], .send .more, .send .go .tname) { display: none; }
 .toolbar[data-compact] .send { margin-left: 0; }
 .toolbar[data-compact] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
 @media (min-width: 352px) and (pointer: fine), (min-width: 400px) {
@@ -368,10 +435,9 @@ kbd {
 .tip[data-open] { opacity: 1; }
 .tip[data-hint]:not([data-open]) { transition: none; }
 
-/* ---------- Pick overlay, highlight, drawing ---------- */
+/* ---------- Catcher, highlight, drawing ---------- */
 .catcher { position: fixed; inset: 0; pointer-events: auto; cursor: crosshair; display: none; }
 .catcher[data-on] { display: block; }
-.catcher[data-mode="element"] { cursor: default; }
 .catcher[data-mode="text"] { cursor: text; }
 /* Edit text: neutral hover outline (chrome), neutral ring while typing, red marks once recorded. */
 .ehl, .ering, .emark { position: fixed; left: 0; top: 0; pointer-events: none; display: none; }
@@ -380,13 +446,6 @@ kbd {
 .ering { border-radius: 4px; box-shadow: 0 0 0 1.5px var(--edit-line), 0 0 0 4px var(--edit-halo); }
 .emarks .emark { display: block; background: var(--hm-annotation-faint); border-bottom: 1.5px dashed var(--hm-annotation); border-radius: 2px 2px 0 0; }
 .emarks .emark[data-active] { background: var(--hm-annotation-soft); border-bottom-style: solid; }
-.hl { position: fixed; left: 0; top: 0; pointer-events: none; display: none; }
-.hl[data-on] { display: block; }
-.hl .m, .hl .b, .hl .p, .hl .c { position: absolute; box-sizing: border-box; border-style: solid; }
-.hl .m { border-color: var(--hl-margin); }
-.hl .b { border-color: var(--hl-border); outline: 1px solid var(--hl-line); }
-.hl .p { border-color: var(--hl-padding); }
-.hl .c { background: var(--hl-content); border-width: 0; }
 .chip {
   position: fixed; left: 0; top: 0; display: none; align-items: center; gap: 6px;
   max-width: min(440px, calc(100vw - 16px)); height: 22px; padding: 0 7px; border-radius: 6px;
@@ -396,30 +455,32 @@ kbd {
 .chip[data-on] { display: flex; }
 .chip .sel { overflow: hidden; text-overflow: ellipsis; }
 .chip .dim { color: var(--chip-fg2); flex: none; font-variant-numeric: tabular-nums; }
-.drawing, .outline { position: fixed; left: 0; top: 0; pointer-events: none; }
+.drawing, .exit-area, .outline { position: fixed; left: 0; top: 0; pointer-events: none; }
 .drawing { display: none; border-radius: 4px; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-soft); }
 .drawing[data-on] { display: block; }
-.outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--hm-annotation), 0 0 0 4px var(--hm-annotation-soft); }
-.outline[data-soft] { box-shadow: 0 0 0 1.5px var(--hm-annotation); background: var(--hm-annotation-soft); }
-.outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-faint); }
+.exit-area, .outline { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--hm-annotation); background: var(--hm-annotation-soft); }
+.exit-area, .outline[data-mark] { border-radius: 4px; box-shadow: none; border: 1.5px dashed var(--hm-annotation); background: var(--hm-annotation-faint); }
 .outline[data-mark][data-active] { border-style: solid; background: var(--hm-annotation-soft); }
 /* Saved areas are hit targets outside modes (in modes the catcher hit-tests them). Hover / a focused
    pin: solid border plus a 1px ring, no geometry change. Never while collapsed or leaving. */
-.root:not([data-mode]):not([data-collapsed]) .outline[data-mark]:not([data-leaving]) { pointer-events: auto; cursor: pointer; }
+.root:not([data-mode]):not([data-collapsed]) .outline[data-mark] { pointer-events: auto; cursor: pointer; }
 .outline[data-mark][data-hover],
-.root:not([data-mode]):not([data-collapsed]) .outline[data-mark]:not([data-leaving]):hover { border-style: solid; box-shadow: 0 0 0 1px var(--hm-annotation); }
+.root:not([data-mode]):not([data-collapsed]) .outline[data-mark]:hover { border-style: solid; box-shadow: 0 0 0 1px var(--hm-annotation); }
 .catcher[data-area] { cursor: pointer; }
 
 /* ---------- Pins ---------- */
-.pin {
-  position: fixed; left: 0; top: 0; min-width: 18px; height: 18px; padding: 0 5px;
+.pins { isolation: isolate; }
+.pin, .exit-pin {
+  z-index: 2;
+  position: fixed; left: 0; top: 0; min-width: 18px; height: 18px; padding: 0 2px;
   display: grid; place-items: center; pointer-events: auto;
-  background: var(--hm-annotation-fill); color: var(--hm-annotation-fg);
+  --ink: var(--hm-annotation-fill);
+  --drop: 0 3px 8px rgba(0,0,0,0.28);
+  --halo: 0 0 0 2px #fff, 0 0 0 3px rgba(10,10,10,0.85);
+  background: var(--ink); color: var(--hm-annotation-fg);
   font: 600 10px/1 var(--font); font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 0 1.5px var(--page-halo), 0 2px 6px rgba(0, 0, 0, 0.22);
-  /* Position with the individual translate property, never transform: the exit animates scale, and
-     scale composes inside translate (about the pin's own centre). With transform: translate(), scale
-     applied about the layout box at the viewport's top-left, so a leaving pin flew toward 0.6\xD7(x, y). */
+  box-shadow: var(--halo), var(--drop);
+  /* Individual translate keeps scale local to the pin. */
   translate: var(--x) var(--y);
   border-radius: 999px;
   transition: box-shadow 120ms ease, background-color 120ms ease;
@@ -428,56 +489,74 @@ kbd {
    (u/d, r/l) and the sharp corner faces the anchor. Point pins add a 6px tip dot exactly on the
    recorded point at --tx/--ty; a leader joins body and dot only when the body was pushed further out.
    Scale (enter/exit/hover) is about the body's centre; a point pin's about its tip, so the dot never moves. */
-.pin[data-kind="point"] { transform-origin: var(--tx, 50%) var(--ty, 50%); }
-.pin[data-q="ur"] { border-radius: 999px 999px 999px 3px; }
-.pin[data-q="ul"] { border-radius: 999px 999px 3px 999px; }
-.pin[data-q="dr"] { border-radius: 3px 999px 999px 999px; }
-.pin[data-q="dl"] { border-radius: 999px 3px 999px 999px; }
-.pin[data-kind="point"]::after {
+:is(.pin, .exit-pin)[data-kind="point"] { transform-origin: var(--tx, 50%) var(--ty, 50%); }
+:is(.pin, .exit-pin)[data-q="ur"] { border-radius: 999px 999px 999px 3px; }
+:is(.pin, .exit-pin)[data-q="ul"] { border-radius: 999px 999px 3px 999px; }
+:is(.pin, .exit-pin)[data-q="dr"] { border-radius: 3px 999px 999px 999px; }
+:is(.pin, .exit-pin)[data-q="dl"] { border-radius: 999px 3px 999px 999px; }
+:is(.pin, .exit-pin)[data-kind="point"]::after {
   content: ""; position: absolute; left: calc(var(--tx, -8px) - 3px); top: calc(var(--ty, 26px) - 3px); width: 6px; height: 6px; border-radius: 999px;
-  background: var(--hm-annotation-fill); box-shadow: 0 0 0 1.5px var(--page-halo); pointer-events: none;
+  background: var(--ink); box-shadow: 0 0 0 1.5px #fff, 0 0 0 2px #222; pointer-events: none;
 }
-.pin[data-lead]::before {
+:is(.pin, .exit-pin)[data-lead]::before {
   content: ""; position: absolute; left: var(--lx); top: calc(var(--ly) - 0.5px); width: var(--ll); height: 1px;
-  background: var(--hm-annotation-fill); opacity: 0.8; transform-origin: 0 50%; rotate: var(--la); pointer-events: none;
+  background: var(--ink); box-shadow: 0 0 0 0.5px #fff; transform-origin: 0 50%; rotate: var(--la); pointer-events: none;
 }
-/* Hover: see through the body to what is underneath; the number stays legible. */
 @media (hover: hover) and (pointer: fine) {
-  .pin:hover:not([data-dragging], [data-settling]):not([data-active]):not([data-leaving]) { background: color-mix(in srgb, var(--hm-annotation-hover) 45%, transparent); text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); scale: 1.06; box-shadow: 0 0 0 1.5px var(--page-halo), 0 4px 10px rgba(0, 0, 0, 0.26); }
+  .pin:hover:not([data-dragging], [data-settling], [data-active]) { scale: 1.06; }
 }
 .pin > span { animation: pin-in 250ms var(--spring); display: block; }
-.pin[data-active], .pin:focus-visible { box-shadow: 0 0 0 2px var(--page-halo), 0 0 0 4px var(--page-ring), 0 2px 6px rgba(0,0,0,0.22); }
-.grip { position: fixed; left: -12px; top: -12px; width: 24px; height: 24px; display: none; pointer-events: none; }
-.root:not([data-leaving], [data-peek], [data-marks-hidden], [data-collapsed]) .pin[data-movable]:not([data-hidden], [data-leaving]) + .grip {
+.pin:is([data-active], [data-highlight], :focus-visible), .edge:focus-visible { outline: 3px solid var(--page-ring); outline-offset: 6px; }
+.grip {
+  --grip: 32px; --grip-in: 10px;
+  --ax: var(--grip-in); --ay: var(--grip-in);
+  position: fixed; z-index: 1; left: calc(0px - var(--ax)); top: calc(0px - var(--ay));
+  width: var(--grip); height: var(--grip); display: none; pointer-events: none;
+}
+.grip[data-q$="r"] { --ax: calc(var(--grip) - var(--grip-in)); }
+.grip[data-q^="d"] { --ay: calc(var(--grip) - var(--grip-in)); }
+.root:not([data-peek], [data-marks-hidden], [data-collapsed]) .pin[data-movable]:not([data-hidden]) + .grip {
   display: block; pointer-events: auto; touch-action: none; cursor: grab;
 }
-.pin:not([data-dragging]) + .grip:hover::after {
-  content: ""; position: absolute; inset: 5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--hm-annotation); background: var(--hm-annotation-soft);
+.grip::after {
+  content: ""; position: absolute; left: calc(var(--ax) - 8px); top: calc(var(--ay) - 8px);
+  box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--hm-annotation);
+  opacity: 0; transition: opacity 120ms ease; pointer-events: none;
 }
-.pin[data-movable]:not([data-kind="point"], [data-leaving]) { touch-action: none; cursor: grab; }
+@media (hover: hover) and (pointer: fine) {
+  .pin:not([data-dragging]) + .grip:hover::after { opacity: 0.7; }
+}
+@media (pointer: coarse) {
+  .grip { --grip: 44px; --grip-in: 12px; }
+  .pin:not([data-dragging]) + .grip::after { opacity: 0.35; }
+}
+.pin[data-movable]:not([data-kind="point"]) { touch-action: none; cursor: grab; }
 .root[data-dragging], .root[data-dragging] * { cursor: grabbing !important; }
-.root .pin:is([data-dragging], [data-settling]) { scale: none; transition: none; z-index: 1; }
+.root .pin:is([data-dragging], [data-settling]) { scale: none; transition: none; z-index: 3; }
 .root .pin[data-dragging] { pointer-events: none; }
 .pin:is([data-dragging], [data-settling])::before, .pin:is([data-dragging], [data-settling])::after { display: none; }
-.root .pins .pin[data-dragging] { opacity: 1; box-shadow: 0 0 0 1.5px var(--page-halo), 0 10px 22px rgba(0,0,0,0.32); }
+.root .pins .pin[data-dragging] { opacity: 1; --drop: 0 10px 22px rgba(0,0,0,0.32); }
 .drag-dot, .drag-line { position: fixed; pointer-events: none; background: var(--hm-annotation-fill); }
 .drag-line { left: 0; top: -0.5px; width: 1px; height: 1px; transform-origin: 0 50%; }
 .drag-dot { left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--page-halo); z-index: 2; }
 .pin[data-hidden] { display: none; }
-.pin { gap: 2px; grid-auto-flow: column; }
-.pin .pc { display: none; width: 9px; height: 9px; }
-.pin .pc svg { width: 9px; height: 9px; display: block; stroke-width: 3; }
-/* Copied in this round: quiet, dimmed red with a check. */
-.pin[data-copied] { background: var(--hm-annotation-copied-bg); color: var(--hm-annotation-copied-fg); box-shadow: 0 0 0 1.5px var(--page-halo), inset 0 0 0 1px var(--hm-annotation), 0 1px 3px rgba(0, 0, 0, 0.12); }
-.pin[data-copied] .pc { display: block; }
-.pin[data-copied][data-kind="point"]::after { background: var(--hm-annotation); opacity: 0.7; }
-/* Target changed since it was noted/copied: small amber dot on the pin's top-right. */
-.pin .cd { display: none; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--hm-changed-page); box-shadow: 0 0 0 1.5px var(--page-halo); }
-.pin[data-changed] .cd { display: block; }
-/* Resolve / complete-round exits. */
+:is(.pin, .exit-pin)[data-copied] { background: #fff; color: var(--ink); box-shadow: var(--halo), inset 0 0 0 2px var(--ink), var(--drop); }
+.pin-badge { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.pin-badge::after {
+  position: absolute; right: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--ink); color: #fff; box-shadow: 0 0 0 1px #fff; font: bold 11px/12px var(--font);
+}
+:is(.pin, .exit-pin)[data-copied] .pin-badge::after { content: "\u2197"; }
+:is(.pin, .exit-pin) .cd { display: none; position: absolute; top: -3px; left: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--hm-changed-page); box-shadow: 0 0 0 1.5px #fff; }
+:is(.pin, .exit-pin)[data-changed] .cd { display: block; }
+:is(.pin, .exit-pin)[data-q="dl"] .pin-badge::after, .pin[data-q="dr"] .cd { top: auto; bottom: -6px; }
+.edge {
+  position: fixed; left: 50%; translate: -50% 0; min-width: 44px; height: 28px; padding: 0 12px; border-radius: 99px;
+  pointer-events: auto; background: var(--chip-bg); color: var(--chip-fg); font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+}
+@media (pointer: coarse) { .edge { height: 44px; } }
+.root:is([data-marks-hidden], [data-peek], [data-collapsed]) .edge { display: none; }
 .pin, .outline[data-mark] { transition: box-shadow 120ms ease, background-color 120ms ease, opacity 180ms ease, scale 180ms var(--ease-out); }
-.pin[data-leaving], .outline[data-mark][data-leaving], .root[data-leaving] .pin, .root[data-leaving] .outline[data-mark] { opacity: 0; scale: 0.6; pointer-events: none; }
-.outline[data-mark][data-leaving], .root[data-leaving] .outline[data-mark] { scale: 1; }
 @keyframes pin-in { from { opacity: 0; scale: 0.6; } to { opacity: 1; scale: 1; } }
 
 /* ---------- Panels ---------- */
@@ -488,7 +567,56 @@ kbd {
 .panel-title span { font-size: 11px; line-height: 14px; color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .panel-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px; scrollbar-width: thin; display: flex; flex-direction: column; gap: 4px; }
 .panel-foot { display: flex; align-items: center; gap: 4px; padding: 8px; flex: none; border-top: 1px solid var(--line); }
-.panel-foot .grow { flex: 1; }
+.panel-foot .resolve-all { margin-left: auto; }
+.panel[data-history] { height: min(568px, calc(100vh - 88px)); }
+.panel[data-history] .panel-body { flex: 1; padding-top: 4px; scroll-padding-block: 4px; }
+.panel[data-history] .item { flex: none; }
+.history-note {
+  flex: none; display: grid; grid-template-columns: minmax(0, 1fr) 16px; gap: 3px 8px; width: 100%; padding: 8px 10px;
+  border-radius: 8px; background: var(--row); text-align: left; font-size: 12px; line-height: 17px;
+}
+.history-note > .ic { grid-area: 1 / 2 / 3; align-self: center; rotate: -90deg; color: var(--fg3); }
+.history-note:focus-visible { box-shadow: var(--ring); }
+@media (hover: hover) and (pointer: fine) { .history-note:hover { background: var(--row-hover); } }
+.history-note:active { background: var(--row-on); }
+.history-note .n { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.history-note .when { color: var(--fg3); font-size: 11px; line-height: 15px; font-variant-numeric: tabular-nums; }
+.history-note .when, .history-status, .history-actions .btn > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.history-note b { font-weight: 500; color: var(--fg2); }
+.history-note .muted, .history-content.muted { color: var(--fg3); }
+.history-note:active :is(.when, .muted, .ic) { color: var(--fg2); }
+
+.history-preview {
+  position: fixed; pointer-events: none; border-radius: 4px; background: var(--hm-annotation-soft);
+  box-shadow: inset 0 0 0 2px var(--hm-annotation), 0 0 0 1px var(--page-halo);
+}
+.history-preview[data-kind="point"] {
+  border-radius: 50%; background: var(--hm-annotation); box-shadow: 0 0 0 2px var(--page-halo), 0 0 0 6px var(--hm-annotation-soft);
+}
+.history-preview .num {
+  position: absolute; padding: 0 7px; white-space: nowrap; background: var(--hm-annotation-fill); color: var(--hm-annotation-fg);
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(10,10,10,0.85), 0 3px 8px rgba(0,0,0,0.28);
+}
+
+.history-detail { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 0 4px 4px; overflow-wrap: anywhere; }
+.history-heading { display: flex; align-items: center; gap: 6px; margin-left: -4px; }
+.history-heading h3 { font-size: 13px; font-weight: 600; }
+.history-heading .ib { width: 32px; height: 32px; }
+.history-heading .ic { rotate: 90deg; }
+.history-content { white-space: pre-wrap; user-select: text; padding: 10px; border-radius: 8px; background: var(--row); }
+.history-files { list-style: none; display: grid; gap: 4px; }
+.history-files li { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; }
+.history-files .ic { color: var(--fg3); }
+.history-dates, .history-status, .history-actions small { color: var(--fg2); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.history-dates:empty, .history-status:empty { display: none; }
+.history-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.history-actions b { width: 100%; font-size: 12px; font-weight: 600; }
+.history-actions .btn { max-width: 100%; }
+.history-actions [aria-pressed="true"] { background: var(--row-on); outline: 1px solid var(--fg3); outline-offset: -1px; }
+@media (pointer: coarse) {
+  .history-heading .ib { width: 44px; height: 44px; }
+  .history-actions .btn { min-height: 44px; }
+}
 .ib {
   width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--fg2); flex: none;
   transition: background-color 120ms ease, color 120ms ease;
@@ -533,14 +661,28 @@ kbd {
 .act:active { transform: scale(0.97); }
 .act:focus-visible { box-shadow: var(--ring); }
 
-.note {
-  display: block; width: 100%; min-height: 64px; max-height: 180px; resize: none;
-  padding: 8px 10px; border-radius: 8px; border: 0;
-  background: var(--row); color: var(--fg); font-size: 13px; line-height: 18px;
-  transition: box-shadow 120ms ease;
+/* Note composer. Only the caret signals typing. Buttons retain their own focus rings. */
+.composer {
+  --text-inset: 12px;
+  position: relative; display: flex; flex-direction: column; cursor: text;
+  background: var(--field); border: 1px solid var(--field-edge); border-radius: 8px; box-shadow: var(--field-shadow);
 }
-.note::placeholder { color: var(--fg3); }
-.note:focus { box-shadow: inset 0 0 0 1px var(--ring-color); }
+.note {
+  display: block; width: 100%; min-height: 48px; max-height: 180px; resize: none;
+  padding: 10px var(--text-inset) 2px; border-radius: 0; border: 0; box-shadow: none;
+  background: transparent; color: var(--fg); caret-color: var(--fg); font-size: 13px; line-height: 18px;
+}
+.note::placeholder { color: var(--field-muted); opacity: 1; }
+.composer-bar { display: flex; align-items: center; padding: 4px 6px 6px; gap: 4px; }
+.attach { width: 28px; height: 28px; padding: 0; background: transparent; color: var(--field-muted); }
+.attach .ic { color: inherit; }
+@media (hover: hover) and (pointer: fine) { .attach:hover { color: var(--fg); } }
+@media (pointer: coarse) {
+  .composer { --text-inset: 14px; }
+  .composer-bar { padding: 4px; }
+  .attach { width: 36px; height: 36px; }
+}
+@media (prefers-contrast: more) { .composer { --field-muted: var(--fg2); } }
 
 /* Attachments */
 .thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -566,7 +708,17 @@ kbd {
 .thumb[data-file] .fsub { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .thumbs.sm .thumb[data-file] { width: auto; min-width: 0; max-width: 132px; padding: 0 6px; gap: 4px; }
 .thumbs.sm .thumb[data-file] .fname { font-size: 11px; line-height: 14px; }
-.drop { position: relative; }
+.composer .thumbs { padding: 6px var(--text-inset) 2px; max-height: 164px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.composer .thumb { cursor: default; }
+.composer .thumb .tools { top: 4px; right: 4px; gap: 4px; }
+/* Let a document share a row with a preview. Reserve space for Remove even before hover. */
+.composer .thumb[data-file] { flex: 1 1 168px; min-width: 0; max-width: 100%; padding-inline-end: 30px; }
+.composer .thumb[data-file] .tools { bottom: 4px; align-items: center; }
+@media (hover: none) {
+  .composer .thumb .tools { opacity: 1; }
+  .composer .thumb[data-file] { padding-inline-end: 34px; }
+  .composer .thumb .tools button { width: 24px; height: 24px; }
+}
 .drop[data-over]::after {
   content: "Drop files"; position: absolute; inset: 0; border-radius: 8px; display: grid; place-items: center;
   background: var(--row-on); color: var(--fg); font-size: 12px; font-weight: 500;
@@ -574,16 +726,25 @@ kbd {
 }
 
 /* ---------- Popover ---------- */
-.pop { width: 340px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
-.pop-head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-left: 2px; }
+.pop {
+  --bg: var(--pop-bg); --bg-raised: var(--pop-raised);
+  width: 340px; max-width: calc(100vw - 16px); border-radius: 16px; padding: 8px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+/* Keep the controls reachable where a tall note meets the toolbar. Preserve other open dialogs and toasts. */
+.pop[data-open]:not(:has(~ .float[data-open])) { z-index: 1; }
+.pop-head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-left: 4px; }
 .num {
   min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--primary); color: var(--primary-fg);
   font-size: 11px; font-weight: 600; line-height: 20px; text-align: center; flex: none; font-variant-numeric: tabular-nums;
 }
-.target { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.target { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .target b { font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .target span { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pop-foot { display: flex; align-items: center; gap: 4px; padding-top: 2px; }
+.pop .rev .rev-l { white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
+.pop-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.pop-foot .primary { margin-left: auto; }
+.pop-foot .primary kbd { padding: 0; font-weight: 400; box-shadow: none; }
 /* Text edit: before/after of the changed segment. Neutral, like a code diff in the chrome. */
 .pdiff { display: flex; flex-direction: column; gap: 1px; border-radius: 8px; overflow: hidden; font: 12px/17px var(--mono); }
 .pdiff:empty { display: none; }
@@ -593,7 +754,6 @@ kbd {
 .pdiff .del .tx { color: var(--fg2); text-decoration: line-through; text-decoration-color: var(--fg3); }
 .pdiff .dattr { padding: 3px 10px 5px; background: var(--row); color: var(--fg3); font: 11px/14px var(--font); }
 .item .meta .n.edit { font-family: var(--mono); font-size: 11px; line-height: 16px; -webkit-line-clamp: 2; }
-.pop-foot .grow { flex: 1; }
 
 /* ---------- List / history ---------- */
 .tabs { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--row); margin: 0 0 4px; }
@@ -618,10 +778,6 @@ kbd {
 .item .meta .n { font-size: 12px; line-height: 17px; color: var(--fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .item .meta .n.muted { color: var(--fg3); }
 .item[data-detached] .num { background: var(--fg3); }
-.item .when { font-size: 11px; color: var(--fg3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.item .status { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--fg2); }
-.item .status i { width: 6px; height: 6px; border-radius: 9px; background: #3fb950; }
-.item .status.err i { background: var(--danger); }
 
 /* Menu (send targets) */
 .menu, .omenu { width: 320px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 4px; }
@@ -645,7 +801,7 @@ kbd {
 .seg button[aria-checked="true"] { background: var(--bg-raised); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,0.08), inset 0 0 0 1px var(--line); }
 .seg button:focus-visible { box-shadow: var(--ring); }
 
-/* Round state: tags in the list, section headings, confirm dialog. */
+/* Round state: tags in the list and section headings. */
 .tag { display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border-radius: 5px; font-size: 10px; line-height: 16px; font-weight: 500; background: var(--row-on); color: var(--fg2); white-space: nowrap; }
 .tag[data-tone="changed"] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--hm-changed); }
 .tag[data-tone="changed"]::before { content: ""; width: 6px; height: 6px; border-radius: 9px; background: var(--hm-changed); }
@@ -660,14 +816,18 @@ kbd {
 .irow { display: flex; align-items: flex-start; gap: 4px; }
 .irow > .item { flex: 1; min-width: 0; }
 .irow > .ib { margin-top: 6px; flex: none; }
-.irow[data-resolved] .item { opacity: 1; } /* was .7: failed 4.5:1; the state shows in the --fg2 number and --fg3 badge */
-.irow[data-resolved] .item .meta .n { color: var(--fg2); }
-.irow[data-resolved] .num { background: var(--fg3); }
-.confirm { width: 320px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
-.confirm b { font-size: 13px; line-height: 18px; font-weight: 600; }
-.confirm p { margin: 0; font-size: 12px; line-height: 17px; color: var(--fg2); }
-.confirm .opts { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
-.confirm .opts .btn { justify-content: center; }
+.delete-confirm {
+  position: fixed; inset: auto auto max(8px, calc(100vh - var(--y) - var(--anchor-height) + 8px)) calc(var(--x) + 8px);
+  max-width: calc(100vw - 32px); max-height: calc(100vh - 16px);
+  border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px;
+  color: var(--fg); background: var(--bg-raised);
+}
+.delete-confirm b { font-size: 13px; line-height: 18px; font-weight: 600; }
+.delete-confirm p { margin: 0; font-size: 12px; line-height: 17px; color: var(--fg2); }
+.delete-confirm::backdrop { background: transparent; }
+.delete-confirm .actions { justify-content: flex-end; gap: 8px; margin-top: 6px; }
+:is(.panel-foot, .delete-confirm) .btn:active { transform: none; }
+.root:has(.toolbar:is([data-compact], [data-coarse])) :is(.panel-foot, .delete-confirm) button { min-width: 44px; min-height: 44px; }
 
 /* ---------- Clear fixed items prompt ----------
    Neutral chrome (never annotation red). Positioned instantly with the untransitioned translate of
@@ -696,6 +856,8 @@ kbd {
 /* ---------- Toast ---------- */
 .toast { display: flex; align-items: center; gap: 8px; min-height: 38px; max-width: min(460px, calc(100vw - 16px)); padding: 6px 6px 6px 12px; border-radius: 12px; font-size: 12px; line-height: 16px; }
 .toast:not(:has(.btn)) { padding-right: 12px; }
+.toast:has(.btn + .btn) { flex-wrap: wrap; }
+.toast:has(.btn + .btn) .msg { flex-basis: 160px; }
 .toast .msg { flex: 1; min-width: 0; }
 .toast .msg small { display: block; color: var(--fg3); font: 11px/15px var(--mono); overflow-wrap: anywhere; }
 .toast .ic { color: var(--fg); }
@@ -729,7 +891,7 @@ kbd {
   .dot { transition: none; }
   .dot:active { transform: none; }
   .pin > span { animation: none; }
-  .pin, .outline[data-mark] { transition: none; }
+  .pin, .grip::after, .outline[data-mark] { transition: none; }
   .pins, .marks, .emarks, .root:is([data-marks-hidden], [data-peek]) :is(.pins, .marks, .emarks) { transition: none; }
   .tb, .btn, .act, .send > button, .swap > .ic { transition: none; }
   .tb:active, .btn:active, .act:active, .send > button:active { transform: none; }
@@ -860,10 +1022,10 @@ kbd {
     if (cls.length) seg += cls.map((c) => "." + esc(c)).join("");
     const parent = el.parentElement;
     if (parent) {
-      const same = [...parent.children].filter((s) => s.localName === tag);
-      if (same.length > 1) {
-        const matching = cls.length ? same.filter((s) => cls.every((c) => s.classList.contains(c))) : same;
-        if (matching.length > 1) seg += `:nth-of-type(${same.indexOf(el) + 1})`;
+      const same2 = [...parent.children].filter((s) => s.localName === tag);
+      if (same2.length > 1) {
+        const matching = cls.length ? same2.filter((s) => cls.every((c) => s.classList.contains(c))) : same2;
+        if (matching.length > 1) seg += `:nth-of-type(${same2.indexOf(el) + 1})`;
       }
     }
     return seg;
@@ -1441,12 +1603,11 @@ kbd {
     if (grouped) {
       const count = (r) => batch.annotations.filter((a) => a.route === r).length;
       head.push(["Routes covered: ", ...routes.flatMap((r, i) => [i ? " \xB7 " : "", { code: r }, ` (${count(r)} note${count(r) === 1 ? "" : "s"})`])]);
-    } else if (batch.routeOnly && routes[0]) head.push(["Only the notes on ", { code: routes[0] }, " (This route only); other routes were left out"]);
-    if (batch.round) head.push([`Round: ${batch.round}${batch.scope === "new" ? " \xB7 only notes added since the last copy (earlier notes were sent before)" : ""}`]);
+    }
     head.push([`Annotations: ${batch.annotations.length} \xB7 Attachments: ${nAtt}`]);
     B.push({ ul: head });
     if (attachmentsMissing && nAtt)
-      B.push({ p: [{ b: "Attachments not included:" }, ` this plain-text copy only names the ${nAtt === 1 ? "file" : "files"} below (relative paths); the ${nAtt === 1 ? "image is" : "images are"} not attached. Ask for them, or re-send with the companion running, or use Export .zip.`] });
+      B.push({ p: [{ b: "Attachments not included:" }, ` this plain-text copy only names the ${nAtt === 1 ? "file" : "files"} below (relative paths); the ${nAtt === 1 ? "image is" : "images are"} not attached. Ask for them, or re-send with the companion running, or use Export.`] });
     const order = grouped ? routes.flatMap((r) => batch.annotations.filter((a) => a.route === r)) : batch.annotations;
     order.forEach((a) => {
       const i = batch.annotations.indexOf(a);
@@ -1786,27 +1947,120 @@ kbd {
   var strip = (batch) => JSON.parse(
     JSON.stringify(batch, (k, v) => k.startsWith("_") ? void 0 : v)
   );
-  function pendingDraft(key, id) {
+  var roundId = (draft) => `round:${draft.id}:${draft.round}`;
+  var newDraft = (round = 1, origin = pageKey()) => ({
+    id: `draft:${origin}`,
+    pageKey: origin,
+    status: "draft",
+    round,
+    nextNumber: 1,
+    created: Date.now(),
+    annotations: []
+  });
+  var copySignature = (a) => JSON.stringify(a, (k, v) => k.startsWith("_") || ["copiedAt", "fp", "changed", "fixed"].includes(k) ? void 0 : v);
+  var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function mergeSignature(a) {
+    if (!a) return;
+    const { v, legacy, detached, nearest, insertion, overlaps, common, contained, targets, ...note } = a;
+    if (a.kind === "element" || a.kind === "text") note.targets = targets?.map((t) => t.selector);
+    if (a.edit) {
+      const { html, parent, occurrences, landed, ...edit } = a.edit;
+      note.edit = edit;
+    }
+    return copySignature(note);
+  }
+  function mergeDrafts(base, mine, theirs) {
+    const draft = { ...theirs };
+    for (const key of /* @__PURE__ */ new Set([...Object.keys(base), ...Object.keys(mine)])) {
+      if (["annotations", "nextNumber"].includes(key) || !same(theirs[key], base[key])) continue;
+      if (key in mine) draft[key] = mine[key];
+      else delete draft[key];
+    }
+    const byId = (b) => new Map(b.annotations.map((a) => [a.id, a]));
+    const before = byId(base), local = byId(mine), stored = byId(theirs);
+    const merged = new Map(stored);
+    const renumbered = [];
+    const rolled = draft.round !== mine.round;
+    const taken = new Set(theirs.annotations.map((a) => a.number));
+    let next = Math.max(theirs.nextNumber || 1, ...theirs.annotations.map((a) => a.number + 1));
+    if (!rolled) next = Math.max(next, mine.nextNumber || 1, ...mine.annotations.map((a) => a.number + 1));
+    for (const id of /* @__PURE__ */ new Set([...before.keys(), ...local.keys()])) {
+      const a = local.get(id);
+      if (same(a, before.get(id))) continue;
+      if (!same(stored.get(id), before.get(id)) && mergeSignature(a) === mergeSignature(before.get(id))) continue;
+      if (!a) {
+        merged.delete(id);
+        continue;
+      }
+      let number = stored.get(id)?.number ?? a.number;
+      if (!stored.has(id) && (rolled || taken.has(number) || !before.has(id) && number < theirs.nextNumber)) {
+        number = next++;
+      }
+      if (number !== a.number) renumbered.push({ id, from: a.number, to: number });
+      merged.set(id, { ...a, number });
+    }
+    draft.annotations = [...merged.values()].sort((a, b) => a.number - b.number);
+    draft.nextNumber = next;
+    return { draft, renumbered };
+  }
+  function mergeSnapshot(base, mine, stored) {
+    const empty = { ...newDraft(mine.round, mine.pageKey), created: mine.created };
+    return mergeDrafts(base ? JSON.parse(base) : empty, mine, stored || empty);
+  }
+  function appendResolved(draft, previous, notes) {
+    return {
+      id: roundId(draft),
+      pageKey: draft.pageKey,
+      status: "round",
+      round: draft.round,
+      created: previous?.created ?? draft.created,
+      ...draft.migrated && { migrated: draft.migrated },
+      ...draft.page && { page: draft.page },
+      completedAt: Math.max(previous?.completedAt || 0, ...notes.map((a) => a.resolved)),
+      copies: draft.copies || previous?.copies || [],
+      copiedAt: draft.copiedAt || previous?.copiedAt || null,
+      annotations: [...previous?.annotations || [], ...notes]
+    };
+  }
+  function migrateDraft(draft, previous, route, now = Date.now()) {
+    const valid = (n) => Number.isInteger(n) && n > 0;
+    const reserved = /* @__PURE__ */ new Map();
+    const original = /* @__PURE__ */ new Map();
+    let nextNumber = draft.nextNumber || 1;
+    for (const a of previous?.annotations || []) {
+      if (!valid(a.number)) continue;
+      reserved.set(a.number, a.id);
+      original.set(a.id, a.number);
+    }
+    for (const a of draft.annotations) {
+      if (valid(a.number) && !reserved.has(a.number)) reserved.set(a.number, a.id);
+    }
+    for (const n of reserved.keys()) nextNumber = Math.max(nextNumber, n + 1);
+    const annotations = [], resolved = [];
+    const assigned = /* @__PURE__ */ new Set();
+    draft.annotations.forEach((note, i) => {
+      let number = original.get(note.id) ?? (valid(note.number) ? note.number : i + 1);
+      if (assigned.has(number) || reserved.has(number) && reserved.get(number) !== note.id) number = nextNumber;
+      assigned.add(number);
+      nextNumber = Math.max(nextNumber, number + 1);
+      const a = { ...note, number, route: note.route || route };
+      if (a.resolved) resolved.push({ ...a, resolved: typeof a.resolved === "number" ? a.resolved : now });
+      else annotations.push(a);
+    });
+    const archived = resolved.length ? appendResolved(draft, previous, resolved) : previous;
+    const next = !annotations.length && archived?.annotations.length ? newDraft(draft.round + 1, draft.pageKey) : { ...draft, annotations, nextNumber };
+    if (draft.migrated) next.migrated = draft.migrated;
+    return { next, archived };
+  }
+  function readPending(key) {
     try {
-      const pending = JSON.parse(localStorage.getItem(key));
-      if (pending?.batch?.id === id && Array.isArray(pending.batch.annotations)) return pending.batch;
+      return localStorage.getItem(key);
     } catch {
     }
   }
-  async function saveDraft(key, batch, dbRun) {
-    const snapshot = strip(batch);
-    const pending = JSON.stringify({ token: Math.random(), batch: snapshot });
+  function clearPending(key, value) {
     try {
-      localStorage.setItem(key, pending);
-    } catch {
-      try {
-        localStorage.removeItem(key);
-      } catch {
-      }
-    }
-    await dbRun("batches", "readwrite", (s) => snapshot.annotations.length ? s.put(snapshot) : s.delete(snapshot.id));
-    try {
-      if (localStorage.getItem(key) === pending) localStorage.removeItem(key);
+      if (value && readPending(key) === value) localStorage.removeItem(key);
     } catch {
     }
   }
@@ -1824,48 +2078,45 @@ kbd {
     const base = site ? site.annotations.slice() : [];
     const merged = site ? { ...site } : { id: `draft:${origin}`, pageKey: origin, status: "draft", created: Math.min(...ordered.map((d) => d.created || Date.now())), annotations: [] };
     merged.annotations = base.concat(items.map((x) => x.a));
-    const num = new Map(merged.annotations.map((a, i) => [a, i + 1]));
+    let next = Math.max(site?.nextNumber || 1, base.length + 1);
+    for (const { a } of items) a.number = next++;
     merged.round = Math.max(site?.round || 0, ...ordered.map((d) => d.round || 0)) || 1;
     const copies = [...site?.copies || [], ...ordered.flatMap((d) => d.copies || [])].sort((a, b) => (a.at || 0) - (b.at || 0));
     if (copies.length) merged.copies = copies;
     const copiedAt = Math.max(site?.copiedAt || 0, ...ordered.map((d) => d.copiedAt || 0));
     if (copiedAt) merged.copiedAt = copiedAt;
     delete merged.fixDismissed;
-    merged.migrated = [...site?.migrated || [], ...ordered.map((d) => ({ from: d.id, route: routeOf(d), at: Date.now(), map: Object.fromEntries(d.annotations.map((a, i) => [i + 1, num.get(a)])) }))];
+    merged.migrated = [...site?.migrated || [], ...ordered.map((d) => ({ from: d.id, route: routeOf(d), at: Date.now(), map: Object.fromEntries(d.annotations.map((a, i) => [i + 1, a.number])) }))];
     return merged;
   }
   async function migrateRoutes(origin = location.origin) {
-    const all = await run(DB_NAME, "batches", "readonly", (s) => s.getAll()) || [];
-    const mine = (b) => typeof b.pageKey === "string" && b.pageKey.startsWith(origin + "/");
-    const drafts = all.filter((b) => b.status === "draft" && mine(b) && b.id !== `draft:${origin}`);
-    const hist = all.filter((b) => b.status !== "draft" && mine(b));
-    if (!drafts.length && !hist.length) return false;
-    const site = all.find((b) => b.id === `draft:${origin}`) || null;
-    const merged = drafts.length ? mergeRouteDrafts(site, drafts, origin) : null;
-    for (const b of hist) {
-      const route = b.pageKey.slice(origin.length) || "/";
-      for (const a of b.annotations || []) a.route ||= route;
-      b.route = route;
-      b.pageKey = origin;
-    }
-    const d = await openDatabase(DB_NAME);
-    await new Promise((resolve2, reject) => {
-      const tx = d.transaction("batches", "readwrite");
-      const s = tx.objectStore("batches");
-      if (merged) s.put(strip(merged));
-      for (const b of drafts) s.delete(b.id);
-      for (const b of hist) s.put(b);
-      tx.oncomplete = resolve2;
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
+    await run(DB_NAME, "batches", "readwrite", (s) => {
+      const rows = s.getAll();
+      rows.onsuccess = () => {
+        const all = rows.result;
+        const mine = (b) => typeof b.pageKey === "string" && b.pageKey.startsWith(origin + "/");
+        const drafts = all.filter((b) => b.status === "draft" && mine(b) && b.id !== `draft:${origin}`);
+        const hist = all.filter((b) => b.status !== "draft" && mine(b));
+        if (!drafts.length && !hist.length) return;
+        const site = all.find((b) => b.id === `draft:${origin}`) || null;
+        const merged = drafts.length ? mergeRouteDrafts(site, drafts, origin) : null;
+        for (const b of hist) {
+          const route = b.pageKey.slice(origin.length) || "/";
+          for (const a of b.annotations || []) a.route ||= route;
+          b.route = route;
+          b.pageKey = origin;
+        }
+        if (merged) s.put(strip(merged));
+        for (const b of drafts) s.delete(b.id);
+        for (const b of hist) s.put(b);
+      };
     });
-    return true;
   }
   function loadUI(ns) {
-    const base = { corner: "br", collapsed: false, target: "chat", theme: "auto", hidden: false, marksHidden: false, routeOnly: false };
+    const base = { corner: "br", collapsed: false, target: "chat", theme: "auto", hidden: false, marksHidden: false };
     try {
       const json = ns === NS ? legacyGet(localStorage, "ui") : localStorage.getItem(`${ns}:ui`);
-      const { capturePins, ...saved } = JSON.parse(json || "{}");
+      const { capturePins, routeOnly, ...saved } = JSON.parse(json || "{}");
       return { ...base, ...saved };
     } catch {
       return base;
@@ -1886,6 +2137,147 @@ kbd {
     const ns = NS + suffix;
     const dbRun = (store, mode, fn) => run(DB_NAME + suffix, store, mode, fn);
     const pending = (id) => `${ns}:pending:${id}`;
+    const expected = /* @__PURE__ */ new Map();
+    let channel;
+    try {
+      if (typeof BroadcastChannel !== "undefined") channel = new BroadcastChannel(ns);
+    } catch {
+    }
+    const notify = () => channel?.postMessage(null);
+    let revision = 0;
+    function remember(draft, history2) {
+      expected.clear();
+      expected.set(draft.id, JSON.stringify(draft));
+      for (const b of history2) expected.set(b.id, JSON.stringify(b));
+      history2.sort((a, b) => (b.completedAt || b.copiedAt || 0) - (a.completedAt || a.copiedAt || 0));
+      revision++;
+    }
+    async function refresh(clean) {
+      const rows = await dbRun("batches", "readonly", (s) => s.index("pageKey").getAll(pageKey()));
+      const draft = rows.find((b) => b.id === draftId());
+      if (!draft || !clean()) return;
+      if (rows.length === expected.size && rows.every((b) => JSON.stringify(b) === expected.get(b.id))) return;
+      const history2 = rows.filter((b) => b.status !== "draft");
+      remember(draft, history2);
+      return { draft, history: history2 };
+    }
+    async function loadDraft() {
+      const id = draftId(), key = pending(id);
+      await archiving.get(key)?.catch(() => {
+      });
+      let next, history2, raw, changed = false;
+      await dbRun("batches", "readwrite", (s) => {
+        const request = s.index("pageKey").getAll(pageKey());
+        request.onsuccess = () => {
+          const rows = request.result;
+          for (const b of rows) expected.set(b.id, JSON.stringify(b));
+          history2 = rows.filter((b) => b.status !== "draft");
+          let draft = rows.find((b) => b.id === id);
+          raw = readPending(key);
+          let recovery;
+          try {
+            recovery = JSON.parse(raw);
+          } catch {
+          }
+          const candidate = recovery?.batch;
+          if (candidate?.id === id && Array.isArray(candidate.annotations)) {
+            const bases = recovery.bases;
+            if (Array.isArray(bases) && bases.length) {
+              if (bases.includes(expected.get(id) ?? null)) draft = candidate;
+              else if (draft) {
+                try {
+                  draft = mergeSnapshot(bases[0], candidate, draft).draft;
+                } catch {
+                }
+              }
+            } else if (!draft?.nextNumber && (candidate.round || 1) >= (draft?.round || 1)) draft = candidate;
+          }
+          if (!draft) return;
+          draft.round ||= 1 + Math.max(0, ...history2.map((b) => b.round || 0));
+          const prior = history2.find((b) => b.id === roundId(draft));
+          const result = migrateDraft(draft, prior, routeKey());
+          next = result.next;
+          if (result.archived !== prior) {
+            history2 = history2.filter((b) => b !== prior).concat(result.archived);
+            changed = true;
+            s.put(result.archived);
+            expected.set(result.archived.id, JSON.stringify(result.archived));
+          }
+          if (JSON.stringify(next) !== expected.get(id)) {
+            changed = true;
+            s.put(next);
+          }
+          expected.set(id, JSON.stringify(next));
+        };
+      });
+      clearPending(key, raw);
+      if (changed) notify();
+      history2.sort((a, b) => (b.completedAt || b.copiedAt || 0) - (a.completedAt || a.copiedAt || 0));
+      return { draft: next || newDraft(1 + Math.max(0, ...history2.map((b) => b.round || 0))), history: history2 };
+    }
+    const queued = /* @__PURE__ */ new Set();
+    function writeDraft(batch, change, reload = false) {
+      const mine = strip(batch), key = pending(mine.id);
+      const json = JSON.stringify(mine), base = expected.get(mine.id), start = revision;
+      let raw;
+      if (!change) {
+        raw = JSON.stringify({ token: Math.random(), bases: [base ?? null, ...queued], batch: mine });
+        queued.add(json);
+        try {
+          localStorage.setItem(key, raw);
+        } catch {
+        }
+      }
+      let saved = false, merged, changed = false;
+      const previous = change && archiving.get(key);
+      const write = Promise.resolve(previous).then(() => dbRun("batches", "readwrite", (s) => {
+        const current = s.get(mine.id);
+        const source = change?.sourceId && s.get(change.sourceId);
+        const history2 = change && s.get(change.id);
+        (history2 || current).onsuccess = () => {
+          const stored = current.result;
+          const stale = start !== revision || JSON.stringify(stored) !== expected.get(mine.id);
+          if (change && stale) return;
+          if (history2 && JSON.stringify(history2.result) !== expected.get(change.id)) return;
+          if (source && JSON.stringify(source.result) !== expected.get(change.sourceId)) return;
+          try {
+            if (stale || reload) {
+              merged = stale ? mergeSnapshot(base, mine, stored) : { draft: mine, renumbered: [] };
+              const rows = s.index("pageKey").getAll(pageKey());
+              rows.onsuccess = () => {
+                merged.history = rows.result.filter((b) => b.status !== "draft");
+              };
+            }
+            if (change?.batch) s.put(change.batch);
+            else if (change?.remove) s.delete(change.id);
+            const draft = merged?.draft || mine;
+            const edited = !same(draft, stored);
+            changed = edited || !!change?.batch || !!change?.remove;
+            if (edited) s.put(draft);
+            saved = true;
+          } catch {
+            try {
+              s.transaction.abort();
+            } catch {
+            }
+          }
+        };
+      })).then(() => {
+        if (!saved) return false;
+        clearPending(key, raw);
+        if (merged) remember(merged.draft, merged.history);
+        else expected.set(mine.id, json);
+        if (change?.batch) expected.set(change.id, JSON.stringify(change.batch));
+        else if (change?.remove) expected.delete(change.id);
+        if (changed) notify();
+        return merged ? { ...merged, mine } : true;
+      }).finally(() => {
+        queued.delete(json);
+        if (archiving.get(key) === write) archiving.delete(key);
+      });
+      archiving.set(key, write);
+      return write;
+    }
     return {
       openKey: `${ns}:open`,
       loadUI: () => loadUI(ns),
@@ -1893,46 +2285,17 @@ kbd {
       migrateRoutes: () => suffix ? Promise.resolve() : routeMigration ||= migrateRoutes().finally(() => {
         routeMigration = void 0;
       }),
-      getBatch: (id) => dbRun("batches", "readonly", (s) => s.get(id)),
-      putBatch: (batch) => dbRun("batches", "readwrite", (s) => s.put(strip(batch))),
-      waitForArchive: (id) => archiving.get(pending(id))?.catch(() => {
-      }),
-      archiveRound(archived, next) {
-        const key = pending(next.id);
-        let previous;
-        try {
-          previous = localStorage.getItem(key);
-        } catch {
-        }
-        const write = dbRun("batches", "readwrite", (s) => {
-          try {
-            s.put(strip(archived));
-            s.put(strip(next));
-          } catch (error) {
-            try {
-              s.transaction.abort();
-            } catch {
-            }
-            throw error;
-          }
-        }).then(() => {
-          try {
-            if (localStorage.getItem(key) === previous) localStorage.removeItem(key);
-          } catch {
-          }
-        }).finally(() => {
-          if (archiving.get(key) === write) archiving.delete(key);
-        });
-        archiving.set(key, write);
-        return write;
+      loadDraft,
+      refresh,
+      watch(fn) {
+        if (channel) channel.onmessage = fn;
+        return () => {
+          channel?.close();
+          channel = null;
+        };
       },
-      deleteBatch: (id) => dbRun("batches", "readwrite", (s) => s.delete(id)),
-      pendingDraft: (id) => pendingDraft(pending(id), id),
-      saveDraft: (batch) => saveDraft(pending(batch.id), batch, dbRun),
-      async listHistory() {
-        const all = await dbRun("batches", "readonly", (s) => s.index("pageKey").getAll(pageKey())) || [];
-        return all.filter((b) => b.status !== "draft").sort((a, b) => (b.completedAt || b.copiedAt || 0) - (a.completedAt || a.copiedAt || 0));
-      },
+      saveDraft: (batch, reload) => writeDraft(batch, null, reload),
+      commitDraft: (batch, change) => writeDraft(batch, change),
       putBlob: (id, blob) => dbRun("blobs", "readwrite", (s) => s.put(blob, id)),
       getBlob: (id) => dbRun("blobs", "readonly", (s) => s.get(id)),
       deleteBlobs: (ids) => dbRun("blobs", "readwrite", (s) => {
@@ -1965,7 +2328,7 @@ kbd {
 
   // src/targets/chat.js
   var MAX_INLINE = 8 * 1024 * 1024;
-  var OFFLINE_HINT = (n, word = "Image", off = false) => `${n === 1 ? word : word + "s"} not included in plain-text paste - ${off ? "use" : "start companion or use"} Export .zip`;
+  var OFFLINE_HINT = (n, word = "Image", off = false) => `${n === 1 ? word : word + "s"} not included in plain-text paste - ${off ? "use" : "start companion or use"} Export`;
   var toDataURI = (blob) => new Promise((resolve2, reject) => {
     const r = new FileReader();
     r.onload = () => resolve2(r.result);
@@ -1974,8 +2337,8 @@ kbd {
   });
   var chat_default = {
     id: "chat",
-    label: "Copy for chat",
-    description: "Markdown + inline images; saves files if companion runs",
+    label: "Copy",
+    description: "Copy Markdown and inline images to the clipboard",
     icon: "copy",
     finishes: true,
     async run(ctx) {
@@ -2008,7 +2371,7 @@ kbd {
       await ctx.clipboard.write({ "text/plain": text.then((s) => new Blob([s], { type: "text/plain" })), "text/html": html });
       const r = await saved;
       const n = ctx.batch.annotations.length;
-      const message = `Copied ${n} annotation${n === 1 ? "" : "s"} for chat`;
+      const message = `Copied ${n} note${n === 1 ? "" : "s"}`;
       const inl = inlined ? ` \xB7 ${inlined} image${inlined === 1 ? "" : "s"} inline in rich text` : "";
       if (r.dir) return { message, detail: `Files saved to ${r.dir}${inl}`, saved: r.dir };
       if (!nAtt) return { message, detail: r.error ? `Companion save failed: ${r.error.message}` : "Text only (no images attached)" };
@@ -2035,7 +2398,9 @@ kbd {
         throw e;
       }
       const r = await saved;
-      return { message: `Saved ${r.files.length} file${r.files.length === 1 ? "" : "s"} and copied paths`, detail: r.dir };
+      const n = ctx.batch.annotations.length;
+      const message = r.files.length ? `Saved ${r.files.length} file${r.files.length === 1 ? "" : "s"} and copied paths` : `Copied ${n} note${n === 1 ? "" : "s"}`;
+      return { message, detail: r.dir };
     }
   };
 
@@ -2138,8 +2503,8 @@ kbd {
   // src/targets/zip.js
   var zip_default = {
     id: "zip",
-    label: "Export .zip",
-    description: "notes.md + batch.json + attachments/",
+    label: "Export",
+    description: "Download notes and attachments as a ZIP file",
     icon: "download",
     finishes: true,
     async run(ctx) {
@@ -2306,10 +2671,11 @@ kbd {
   }
   function candidates(anchor, w, h2) {
     const out = [];
+    const gap = anchor.gap ?? GAP;
     const add = (q, cx, cy, sx, sy, cost) => {
       for (let k = 0; k <= PUSHES; k++) {
-        const ox = cx + sx * (GAP + k * PUSH);
-        const oy = cy + sy * (GAP + k * PUSH);
+        const ox = cx + sx * (gap + k * PUSH);
+        const oy = cy + sy * (gap + k * PUSH);
         out.push({ q, k, cost: cost + k * PUSH_COST, c: box(sx > 0 ? ox : ox - w, sy > 0 ? oy : oy - h2, w, h2), ax: cx, ay: cy });
       }
     };
@@ -2503,6 +2869,14 @@ kbd {
   }
 
   // src/app.js
+  var modEnter = isMac ? "\u2318\u21A9" : "Ctrl+Enter";
+  var chatResolve = {
+    id: "chat-resolve",
+    label: "Copy & Resolve",
+    description: "Copy, then move unchanged notes to History",
+    icon: "check"
+  };
+  var inMenu = (t) => t.id !== "paths" && t.id !== "files";
   var MARGIN = 16;
   var EDGE2 = 8;
   var DOT_INSET = 4;
@@ -2515,8 +2889,9 @@ kbd {
   var TEXT_EXT = /^(md|markdown|txt|json|css|html?|csv)$/;
   var TYPE_BY_EXT = { md: "text/markdown", markdown: "text/markdown", txt: "text/plain", csv: "text/csv", json: "application/json", css: "text/css", html: "text/html", htm: "text/html", pdf: "application/pdf" };
   var extOf = (name) => (/\.([a-z0-9]+)$/i.exec(name || "") || [])[1]?.toLowerCase() || "";
-  var MODES = { point: "Point", element: "Element", text: "Edit text" };
+  var MODES = { point: "Point", text: "Edit text" };
   var KIND_LABEL = { point: "Point", area: "Area", element: "Element", text: "Text edit" };
+  var needsElementDescription = (a) => a.kind === "element" && (!a.targets[0]?.tag || !a.targets[0]?.classes);
   var ON_ELEMENT = (a) => a.kind === "element" || a.kind === "text";
   function pageMeta() {
     const dark = detectPageTheme().theme === "dark";
@@ -2530,8 +2905,6 @@ kbd {
       capturedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
   }
-  var newDraft = (round = 1) => ({ id: draftId(), pageKey: pageKey(), status: "draft", round, created: Date.now(), annotations: [] });
-  var isOpen = (a) => !a.resolved;
   var isNewSinceCopy = (b, a) => !!b.copiedAt && !a.copiedAt;
   var allAtts = (batch) => batch.annotations.flatMap((a) => a.attachments || []);
   var blobIds = (batch) => [...allAtts(batch), ...batch.screenshot ? [batch.screenshot] : []].map((a) => a.id);
@@ -2544,7 +2917,7 @@ kbd {
   var UNDO_CAP = 50;
   var cloneAnn = (a) => JSON.parse(JSON.stringify(a, (k, v) => k.startsWith("_") || k === "draft" ? void 0 : v));
   var attIds = (a) => (a?.attachments || []).map((x) => x.id);
-  var ROUND_META = ["copiedAt", "copies", "fixDismissed"];
+  var ROUND_META = ["created", "copiedAt", "copies", "fixDismissed"];
   var Hitmark = class {
     constructor({ companion, projectKey, targets, guest } = {}) {
       this.companionUrl = companion;
@@ -2552,12 +2925,12 @@ kbd {
       this.store = createStore(projectKey, guest?.scope);
       this.targets = createTargets(targets);
       this.ui = this.store.loadUI();
-      if (!this.targets.get(this.ui.target) || !companion && this.targets.get(this.ui.target).requires) this.ui.target = "chat";
+      const target = this.defaultTarget();
+      if (!target || !inMenu(target) || !companion && target.requires) this.ui.target = "chat";
       this.batch = newDraft();
       this.route = routeKey();
       this.history = [];
       this.mode = null;
-      this.selection = [];
       this.hoverEl = null;
       this.active = null;
       this.panel = null;
@@ -2579,25 +2952,18 @@ kbd {
     }
     async load() {
       try {
-        await this.store.migrateRoutes().catch((e) => console.warn("[hitmark] could not merge per-route rounds", e));
-        await this.store.waitForArchive(draftId());
-        const saved = await this.store.getBatch(draftId());
-        const history2 = await this.store.listHistory();
+        await this.store.migrateRoutes().catch((e) => console.warn("[hitmark] could not merge notes across routes", e));
+        const { draft, history: history2 } = await this.store.loadDraft();
         if (this.destroyed) return;
         this.history = history2;
-        if (saved) this.batch = saved;
-        if (!saved || !this.batch.round) this.batch.round = 1 + history2.reduce((m, b) => Math.max(m, b.round || 0), 0);
+        this.batch = draft;
       } catch (e) {
         console.warn("[hitmark] IndexedDB unavailable; notes will not persist.", e);
       }
       if (this.destroyed) return;
       this.loaded = true;
       this.host.inert = false;
-      const recovered = this.store.pendingDraft(this.batch.id);
-      if (recovered && (recovered.round || 1) >= (this.batch.round || 1)) {
-        this.batch = recovered;
-        this.flush();
-      }
+      this.retryRefresh();
       this.persist(false);
       this.applyEdits();
       this.schedule();
@@ -2647,7 +3013,6 @@ kbd {
       if (this.editing) this.commitEdit();
       this.closeActive(true, true);
       this.togglePanel(null);
-      if (this.confirmEl.hasAttribute("data-open")) this.closeConfirm();
       if (this.review) this.endReview?.();
       this.hideTip();
       for (const a of this.batch.annotations) {
@@ -2655,7 +3020,6 @@ kbd {
         delete a._els;
         delete a._anchor;
       }
-      this.selection = [];
       this.hoverEl = null;
       this.route = routeKey();
       this.settling = true;
@@ -2689,6 +3053,7 @@ kbd {
     // other sites a full load, after which the note opens.
     goToNote(ann) {
       if (this.isHere(ann)) return this.focusAnn(ann);
+      if (!sameOriginPath(ann.route, location.origin)) return;
       const url = location.origin + ann.route;
       this.togglePanel(null);
       if (this.historyUsed) {
@@ -2703,7 +3068,7 @@ kbd {
         return;
       }
       try {
-        sessionStorage.setItem(this.store.openKey, ann.id);
+        if (ann.id) sessionStorage.setItem(this.store.openKey, ann.id);
       } catch {
       }
       this.flush();
@@ -2711,7 +3076,7 @@ kbd {
     }
     dotTip() {
       if (!this.ui.collapsed) return "Collapse \xB7 drag to move";
-      const open = this.batch.annotations.filter(isOpen);
+      const open = this.batch.annotations;
       const here = open.filter((a) => this.isHere(a)).length;
       return here === open.length ? "Open hitmark \xB7 drag to move" : `${here} here \xB7 ${open.length - here} on other routes \xB7 drag to move`;
     }
@@ -2722,7 +3087,6 @@ kbd {
       const shadow = this.shadow = host.attachShadow({ mode: "open" });
       shadow.append(h("style", null, css));
       this.catcher = h("div", { class: "catcher", "aria-hidden": "true" });
-      this.hl = h("div", { class: "hl" }, h("div", { class: "m" }, h("div", { class: "b" }, h("div", { class: "p" }, h("div", { class: "c" })))));
       this.drawing = h("div", { class: "drawing" });
       this.marks = h("div", { class: "marks" });
       this.outlines = h("div");
@@ -2730,15 +3094,26 @@ kbd {
       this.ehl = h("div", { class: "ehl" });
       this.ering = h("div", { class: "ering" });
       this.chip = h("div", { class: "chip" }, h("span", { class: "sel" }), h("span", { class: "dim" }));
-      this.pins = h("div", { class: "pins", role: "list", "aria-label": "Annotation pins" });
+      this.edges = ["above", "below"].map((dir) => {
+        const button = h("button", { type: "button", class: "edge", "data-dir": dir, hidden: "" });
+        button.addEventListener("click", () => this.scrollToPin(button));
+        return button;
+      });
+      this.pins = h("div", { class: "pins", role: "group", "aria-label": "Annotation pins" });
       this.fileInput = h("input", { type: "file", multiple: true, hidden: true, tabindex: "-1", accept: this.guest ? "image/png,image/jpeg" : null });
       this.popNum = h("span", { class: "num" });
       this.popTitle = h("b");
       this.popSub = h("span");
-      this.popNote = h("textarea", { class: "note", rows: "3", placeholder: this.guest ? "What should change? You can attach a PNG or JPEG." : "What should change? Paste or drop images, videos or files here.", maxlength: this.guest ? 8e3 : null, spellcheck: "true", "aria-label": "Note" });
-      this.popDrop = h("div", { class: "drop" }, this.popNote);
+      this.popNote = h("textarea", { class: "note", rows: "2", placeholder: this.guest ? "What should change? You can attach a PNG or JPEG." : "What should change? Paste or drop images, videos or files here.", maxlength: this.guest ? 8e3 : null, spellcheck: "true", "aria-label": "Note" });
       this.popThumbs = h("div", { class: "thumbs", "aria-label": "Attachments" });
-      this.actAttach = h("button", { class: "act", type: "button", title: this.guest ? "Attach PNG or JPEG (up to 5 MiB)" : "Attach images, videos or files (max 50 MB each)" }, icon("clip"), "Attach");
+      this.actAttach = h("button", { class: "act attach", type: "button", title: this.guest ? "Attach PNG or JPEG (up to 5 MiB)" : "Attach images, videos or files (max 50 MB each)" }, icon("clip"), h("span", { class: "sr" }, "Attach"));
+      this.popDrop = h(
+        "div",
+        { class: "drop composer" },
+        this.popNote,
+        this.popThumbs,
+        h("div", { class: "composer-bar" }, this.actAttach)
+      );
       this.popDelete = h("button", { class: "btn danger", type: "button", title: `Delete note (undo: ${undoKeys})` }, icon("trash"), "Delete");
       this.popRevert = h("button", { class: "btn", type: "button", title: `Put the original text back and drop this edit (undo: ${undoKeys})` }, icon("undo"), "Revert");
       this.popDiff = h("div", { class: "pdiff", "aria-label": "Text change" });
@@ -2746,7 +3121,7 @@ kbd {
       this.revNot = h("button", { class: "btn", type: "button", title: "Keep this note open; clear the flag" }, "Not fixed");
       this.popReview = h("div", { class: "rev", role: "group", "aria-label": "Review fixed notes" }, h("i", { class: "rev-dot", "aria-hidden": "true" }), this.revLabel, h("span", { class: "grow" }), this.revNot);
       this.popResolve = h("button", { class: "btn", type: "button", title: `Mark as done (R on a focused pin; undo: ${undoKeys})` }, icon("check"), "Resolve");
-      this.popSave = h("button", { class: "btn primary", type: "button" }, "Save", h("kbd", null, `${modKey}\u21B5`));
+      this.popSave = h("button", { class: "btn primary", type: "button" }, "Save", h("kbd", null, modEnter));
       this.pop = h(
         "div",
         { class: "surface float pop", role: "dialog", "aria-label": "Note" },
@@ -2755,22 +3130,20 @@ kbd {
           { class: "pop-head" },
           this.popNum,
           h("div", { class: "target" }, this.popTitle, this.popSub),
-          h("button", { class: "ib sm", type: "button", "aria-label": "Close", "data-close": "" }, icon("close"))
+          h("button", { class: "ib", type: "button", "aria-label": "Close", "data-close": "" }, icon("close"))
         ),
         this.popReview,
         this.popDiff,
         this.popDrop,
-        this.popThumbs,
-        h("div", { class: "actions" }, this.actAttach),
-        h("div", { class: "pop-foot" }, this.popDelete, this.popRevert, this.popResolve, h("span", { class: "grow" }), this.popSave)
+        h("div", { class: "pop-foot" }, this.popDelete, this.popRevert, this.popResolve, this.popSave)
       );
       this.lCount = h("span");
       this.tabBatch = h("button", { type: "button", role: "tab", "aria-selected": "true" }, "Batch");
       this.tabHist = h("button", { type: "button", role: "tab", "aria-selected": "false" }, icon("history"), "History");
       this.lBody = h("div", { class: "panel-body" });
-      this.lFootInfo = h("span", { class: "grow", style: { fontSize: "12px", color: "var(--fg3)", paddingLeft: "4px" } });
-      this.lClear = h("button", { class: "ib danger", type: "button", "aria-label": "Clear round", title: `Clear round (undo: ${undoKeys})` }, icon("trash"));
-      this.lComplete = h("button", { class: "btn primary", type: "button", title: "Archive this round to History and start the next one" }, icon("check"), "Complete round");
+      this.lClear = h("button", { class: "ib danger", type: "button", "aria-label": "Clear open notes", title: `Clear open notes (undo: ${undoKeys})` }, icon("trash"));
+      this.lResolve = this.guest ? null : h("button", { class: "btn resolve-all", type: "button" }, icon("check"), "Resolve all");
+      this.lFoot = h("div", { class: "panel-foot" }, this.lClear, this.lResolve);
       this.list = h(
         "div",
         { class: "surface float panel", role: "dialog", "aria-label": "Annotations" },
@@ -2782,7 +3155,7 @@ kbd {
         ),
         h("div", { style: { padding: "0 8px" } }, h("div", { class: "tabs", role: "tablist" }, this.tabBatch, this.tabHist)),
         this.lBody,
-        h("div", { class: "panel-foot" }, this.lClear, this.lFootInfo, this.lComplete)
+        this.lFoot
       );
       this.menuList = h("div", { role: "menu", "aria-label": "Copy targets" });
       this.themeBtns = [
@@ -2791,21 +3164,21 @@ kbd {
         ["dark", "Dark", "Always dark"]
       ].map(([v, label, title2]) => h("button", { type: "button", role: "radio", "aria-checked": "false", "data-theme": v, title: title2 }, label));
       this.themeSwitch = h("div", { class: "theme-row" }, h("span", { class: "theme-l", id: "hm-theme-l" }, "Theme"), h("div", { class: "seg", role: "radiogroup", "aria-labelledby": "hm-theme-l" }, this.themeBtns));
-      this.menu = h("div", { class: "surface float menu" }, h("div", { class: "menu-label" }, "Copy the round with"), this.menuList, this.themeSwitch);
+      this.menu = h("div", { class: "surface float menu" }, h("div", { class: "menu-label" }, "Copy or export"), this.menuList, this.themeSwitch);
       const tb = (name, ic, label, keys2) => h("button", { class: "tb", type: "button", "aria-label": label, "data-tip": label, "data-keys": keys2 || "", "data-action": name }, ic);
       this.listBadge = h("span", { class: "badge" });
       this.dotBadge = h("span", { class: "badge" });
       this.btn = {
         point: tb("point", icon("point"), `Point or drag an area \xB7 ${altKey}-click inside an area drops a pin`, "C"),
-        element: tb("element", icon("element"), "Pick elements", "S"),
         text: tb("text", icon("text"), "Edit text", "T"),
-        list: tb("list", [icon("list"), this.listBadge], "Notes & history", "L"),
+        history: tb("history", [icon("history"), this.listBadge], "Batch and History", "L"),
         eye: tb("eye", [icon("eye"), icon("eyeOff")], "Hide annotations", "H")
       };
-      for (const k of ["point", "element", "text", "list", "eye"]) this.btn[k].setAttribute("aria-pressed", "false");
+      this.btn.history.setAttribute("aria-expanded", "false");
+      for (const k of ["point", "text", "history", "eye"]) this.btn[k].setAttribute("aria-pressed", "false");
       this.goIcon = h("span", { class: "swap" }, icon("copy"), icon("check"));
       this.goLabel = h("span", { class: "tname" });
-      this.go = h("button", { class: "go", type: "button", "data-tip": "Copy", "data-keys": `${modKey} \u21E7 C` }, this.goIcon, this.goLabel);
+      this.go = h("button", { class: "go", type: "button", "data-tip": "Copy", "data-keys": modEnter }, this.goIcon, this.goLabel);
       this.more = h("button", { class: "more", type: "button", "aria-label": "Choose copy target", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("chevron"));
       this.send = h("div", { class: "send", "data-guest": this.guest ? "" : null }, this.go, this.guest ? null : this.more);
       this.moreBadge = h("span", { class: "badge" });
@@ -2817,11 +3190,10 @@ kbd {
         "div",
         { class: "tbar-tools" },
         this.btn.point,
-        this.btn.element,
         this.btn.text,
         h("span", { class: "sep", role: "separator" }),
-        this.btn.list,
         this.btn.eye,
+        this.btn.history,
         this.send,
         this.btn.overflow
       );
@@ -2832,13 +3204,11 @@ kbd {
       this.tip = h("div", { class: "tip", role: "tooltip" });
       this.toast = h("div", { class: "surface float toast", role: "status", "aria-live": "polite" });
       this.fixp = h("div", { class: "surface float fixp", role: "region", "aria-label": "Notes that look fixed" });
-      this.confirmEl = h("div", { class: "surface float confirm", role: "alertdialog", "aria-modal": "false" });
       this.live = h("div", { class: "sr", "aria-live": "polite" });
       this.root = h(
         "div",
         { class: "root" },
         this.catcher,
-        this.hl,
         this.ehl,
         this.emarks,
         this.ering,
@@ -2847,6 +3217,7 @@ kbd {
         this.drawing,
         this.chip,
         this.pins,
+        ...this.edges,
         this.pop,
         this.list,
         this.menu,
@@ -2854,7 +3225,6 @@ kbd {
         this.toolbar,
         this.fixp,
         this.toast,
-        this.confirmEl,
         this.tip,
         this.live,
         this.fileInput
@@ -2930,6 +3300,10 @@ kbd {
         t.addEventListener(ev, fn, opt);
         (this.offs ||= []).push(() => t.removeEventListener(ev, fn, opt));
       };
+      on(document, "visibilitychange", () => {
+        if (document.visibilityState === "visible") this.refreshNotes();
+      });
+      this.offs.push(this.store.watch(() => this.refreshNotes()));
       on(window, "keydown", (e) => this.onKey(e), true);
       on(window, "scroll", () => {
         if (this.tipHandle) this.hideTip();
@@ -2963,12 +3337,12 @@ kbd {
         const b = e.target.closest("[data-action]");
         if (!b) return;
         const a = b.dataset.action;
-        if (a === "point" || a === "element" || a === "text") this.toggleMode(a);
-        else if (a === "list") this.togglePanel("list");
+        if (a === "point" || a === "text") this.toggleMode(a);
+        else if (a === "history") this.toggleNotes();
         else if (a === "eye") this.setMarksHidden(!this.ui.marksHidden);
         else if (a === "overflow") this.togglePanel("overflow");
       });
-      this.go.addEventListener("click", () => this.primaryAction());
+      this.go.addEventListener("click", (e) => this.primaryAction(e.detail === 0 ? "keyboard" : "pointer"));
       this.more.addEventListener("click", () => this.togglePanel("menu"));
       this.dot.addEventListener("click", (e) => {
         const dragged = this.dragMoved && e.detail !== 0;
@@ -2977,7 +3351,7 @@ kbd {
       });
       this.toolbar.addEventListener("keydown", (e) => {
         if (e.target === this.dot && e.shiftKey || e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-        const items = [...this.toolbar.querySelectorAll("button")].filter((b) => b.offsetParent !== null && !b.closest("[inert]"));
+        const items = [...this.toolbar.querySelectorAll("button:enabled")].filter((b) => b.offsetParent !== null && !b.closest("[inert]"));
         const i = items.indexOf(this.shadow.activeElement);
         if (i < 0) return;
         e.preventDefault();
@@ -3018,11 +3392,12 @@ kbd {
       this.catcher.addEventListener("wheel", (e) => this.onCatcherWheel(e), { passive: false });
       this.pop.querySelector("[data-close]").addEventListener("click", () => this.closeActive(true));
       this.popSave.addEventListener("click", () => this.closeActive(true));
-      this.popDelete.addEventListener("click", () => this.active && this.deleteAnn(this.active.ann));
+      this.popDelete.addEventListener("click", () => this.active && this.confirmDelete(this.popDelete, this.active.ann));
       this.popResolve.addEventListener("click", () => this.active && this.resolveAnn(this.active.ann));
       this.popRevert.addEventListener("click", () => this.active && this.revertEdit(this.active.ann));
       this.revNot.addEventListener("click", () => this.active && this.notFixed(this.active.ann));
       this.popNote.addEventListener("keydown", (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
           this.closeActive(true);
@@ -3059,18 +3434,29 @@ kbd {
         e.preventDefault();
         this.addFiles(this.active.ann, files, "drop");
       });
-      this.actAttach.addEventListener("click", () => this.fileInput.click());
+      this.popDrop.addEventListener("click", (e) => {
+        if (e.target.matches(".composer, .composer-bar, .thumbs")) this.popNote.focus({ preventScroll: true });
+      });
+      let restoreNoteFocus = false;
+      this.actAttach.addEventListener("pointerdown", (e) => e.preventDefault());
+      this.actAttach.addEventListener("click", () => {
+        restoreNoteFocus = this.shadow.activeElement === this.popNote;
+        this.fileInput.click();
+      });
       this.fileInput.addEventListener("change", () => {
-        if (this.active && this.fileInput.files.length) this.addFiles(this.active.ann, [...this.fileInput.files], "file");
+        if (this.active && this.fileInput.files.length) {
+          this.addFiles(this.active.ann, [...this.fileInput.files], "file");
+          if (restoreNoteFocus) this.popNote.focus({ preventScroll: true });
+        }
         this.fileInput.value = "";
       });
       this.list.querySelector("[data-close]").addEventListener("click", () => this.togglePanel(null));
       this.tabBatch.addEventListener("click", () => this.setTab("batch"));
       this.tabHist.addEventListener("click", () => this.setTab("history"));
-      this.lClear.addEventListener("click", () => this.clearBatch());
-      this.lComplete.addEventListener("click", () => this.completeRound());
+      this.lClear.addEventListener("click", () => this.confirmDelete(this.lClear));
+      this.lResolve?.addEventListener("click", () => this.resolveAll({ fromBatch: true }));
       this.lBody.addEventListener("keydown", (e) => {
-        const items = [...this.lBody.querySelectorAll(".item")];
+        const items = [...this.lBody.querySelectorAll(".history-note, .item")].filter((el) => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
         const i = items.indexOf(this.shadow.activeElement);
         if (i < 0) return;
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -3079,9 +3465,7 @@ kbd {
         } else if (this.tab === "batch" && (e.key === "Backspace" && (e.metaKey || e.ctrlKey) || e.key === "Delete")) {
           e.preventDefault();
           const ann = this.batch.annotations.find((a) => a.id === items[i].dataset.id);
-          if (ann) this.deleteAnn(ann);
-          const next = this.lBody.querySelectorAll(".item")[Math.min(i, this.batch.annotations.length - 1)];
-          if (next) next.focus();
+          if (ann) this.confirmDelete(items[i], ann, i);
         }
       });
       this.omenu.addEventListener("keydown", (e) => {
@@ -3119,11 +3503,14 @@ kbd {
         }
         if (e.key === "Tab" && e.shiftKey && this.themeSwitch.contains(this.shadow.activeElement)) {
           e.preventDefault();
-          return this.menuList.querySelector('[aria-checked="true"]:not([disabled]), .mi:not([disabled])')?.focus({ preventScroll: true });
+          return this.focusChoice();
         }
         const items = [...this.menuList.querySelectorAll(".mi:not([disabled]), .capoff button")];
         const i = items.indexOf(this.shadow.activeElement);
-        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        if (e.key === "Home" || e.key === "End") {
+          e.preventDefault();
+          items[e.key === "Home" ? 0 : items.length - 1]?.focus();
+        } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
           e.preventDefault();
           items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
         } else if (e.key === "Tab") this.togglePanel(null);
@@ -3273,6 +3660,9 @@ kbd {
       this.setXY(this.toolbar, x, y);
       const o = this.visOffset();
       this.tb = { x: x + o.x, y: y + o.y, w: o.w, h: o.h, corner: c };
+      const overlaps = x < innerWidth / 2 + 48 && x + w > innerWidth / 2 - 48;
+      this.edges[0].style.top = `${overlaps && c[0] === "t" ? y + th + 8 : sa.t + 8}px`;
+      this.edges[1].style.bottom = `${overlaps && c[0] === "b" ? innerHeight - y + 8 : sa.b + 8}px`;
       if (this.panel === "list") this.placeNear(this.list);
       if (this.panel === "menu") this.placeNear(this.menu, this.send);
       if (this.panel === "overflow") this.placeNear(this.omenu, this.btn.overflow);
@@ -3311,18 +3701,14 @@ kbd {
       this.tipHandle = null;
       this.tip.removeAttribute("data-open");
     }
-    // ================================================================ Modes & picking
+    // ================================================================ Modes
     toggleMode(mode) {
       this.togglePanel(null);
-      if (mode === "element" && this.mode === "element" && this.selection.length) {
-        return this.openPop(this.draft("element", { elements: this.selection.slice() }));
-      }
       this.setMode(this.mode === mode ? null : mode);
     }
     setMode(mode) {
       this.cancelMove();
       if (this.editing && mode !== "text") this.commitEdit();
-      if (this.mode !== mode) this.selection = [];
       this.mode = mode;
       this.root.toggleAttribute("data-mode", !!mode);
       this.setHoverArea(null);
@@ -3331,7 +3717,6 @@ kbd {
       if (mode) this.catcher.setAttribute("data-mode", mode);
       this.hoverEl = null;
       if (mode === "point") this.announce("Point mode. Click to drop a pin, drag to mark an area. Esc to stop.");
-      if (mode === "element") this.announce("Element mode. Click an element, Shift-click to select several, Esc to stop.");
       if (mode === "text") this.announce("Edit text mode. Click text to edit it in place, or use arrow keys and Enter. Enter saves, Esc cancels.");
       this.schedule();
     }
@@ -3361,7 +3746,7 @@ kbd {
         }
         return;
       }
-      this.setHoverArea(this.bypassArea(e) ? null : this.areaAt(x, y));
+      this.setHoverArea(e.altKey ? null : this.areaAt(x, y));
       const el = this.elementAt(x, y);
       this.pointer = { x, y };
       if (el !== this.hoverEl || this.mode === "point") {
@@ -3388,7 +3773,7 @@ kbd {
     onCatcherUp(e) {
       const d0 = this.downAt;
       this.downAt = null;
-      if (d0 && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) < 4 && !this.bypassArea(e)) {
+      if (d0 && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) < 4 && !e.altKey) {
         const hit = this.areaAt(d0.x, d0.y);
         if (hit) {
           this.drag = null;
@@ -3414,10 +3799,6 @@ kbd {
         } else this.openPop(this.draft("point", { x: d.x, y: d.y }));
         return;
       }
-      if (this.mode === "element" && d0) {
-        const el = this.elementAt(e.clientX, e.clientY);
-        if (el) this.pickElement(el, e.shiftKey || e.altKey || e.metaKey);
-      }
     }
     // The smallest saved, visible area containing the viewport point (nested areas: the inner one).
     areaAt(x, y) {
@@ -3425,15 +3806,12 @@ kbd {
       let best = null;
       let size = Infinity;
       for (const a of this.batch.annotations) {
-        if (a.kind !== "area" || a.resolved || a.detached || a._leaving || !this.isHere(a)) continue;
+        if (a.kind !== "area" || a.detached || !this.isHere(a)) continue;
         const g = this.geom(a);
         if (!g || x < g.x - 1 || x > g.x + g.w + 1 || y < g.y - 1 || y > g.y + g.h + 1) continue;
         if (g.w * g.h < size) best = a, size = g.w * g.h;
       }
       return best;
-    }
-    bypassArea(e) {
-      return e.altKey || this.mode === "element" && (e.shiftKey || e.metaKey);
     }
     setHoverArea(a) {
       const id = a ? a.id : null;
@@ -3470,19 +3848,6 @@ kbd {
         }
         el = el.parentElement;
       }
-    }
-    pickElement(el, additive) {
-      if (additive) {
-        const i = this.selection.indexOf(el);
-        i >= 0 ? this.selection.splice(i, 1) : this.selection.push(el);
-        this.announce(`${this.selection.length} selected. Click without Shift, or press Enter, to write the note.`);
-        this.schedule();
-        return;
-      }
-      const elements = this.selection.includes(el) ? this.selection.slice() : [...this.selection, el];
-      this.selection = [];
-      const existing = elements.length === 1 && this.batch.annotations.find((a) => a.kind === "element" && isOpen(a) && this.isHere(a) && a.targets.length === 1 && this.elementsOf(a)[0] === el);
-      this.openPop(existing || this.draft("element", { elements }));
     }
     // Build a draft annotation. Coordinates are viewport (clientX/Y) on input.
     draft(kind, o) {
@@ -3524,6 +3889,15 @@ kbd {
         if (this.guest) ann.reviewSelectors = o.elements.map(this.guest.selector);
       }
     }
+    tapGrip({ ann, x, y }, e) {
+      if (!this.mode) return this.active?.ann === ann ? this.closeActive(true) : this.openPop(ann);
+      this.downAt = { x, y };
+      this.setHoverArea(null);
+      if (this.active) this.closeActive(true, true);
+      if (this.mode === "point") this.drag = { x, y, area: false };
+      if (this.mode === "text") this.drag = { x, y, text: true };
+      this.onCatcherUp({ clientX: x, clientY: y, altKey: e.altKey, shiftKey: e.shiftKey, metaKey: e.metaKey });
+    }
     trackPin(e) {
       const d = this.pinDown;
       if (!d || d.pointerId !== e.pointerId) return;
@@ -3534,7 +3908,10 @@ kbd {
       const moved = Math.hypot(dx, dy) >= 4;
       if (!this.moving) {
         if (!moved) {
-          if (up) this.pinDown = null;
+          if (up) {
+            this.pinDown = null;
+            if (d.handle !== d.pin) this.tapGrip(d, e);
+          }
           return;
         }
         if (!this.movable(d.ann) || !d.pin.isConnected) return this.cancelMove();
@@ -3565,22 +3942,32 @@ kbd {
       this.schedule();
     }
     animatePin(pin, box2) {
+      if (this.pinMotion?.pin === pin) return this.pinMotion.resume(box2);
       this.pinMotion?.stop();
+      const PIN_SPRING = {
+        track: { k: 700, c: 37, lift: 1.08 },
+        release: { k: 520, c: 27, lift: 1, squashPerSec: -3, maxPxPerSec: 300 },
+        leanDeg: 6,
+        restPx: 0.3,
+        restPxPerSec: 10,
+        restScale: 2e-3,
+        settleMs: 900
+      };
       const dot = h("span", { class: "drag-dot", "aria-hidden": "true" });
       const line = h("span", { class: "drag-line", "aria-hidden": "true" });
       this.root.append(line, dot);
       const rigid = prefersReducedMotion();
       let x = box2.x, y = box2.y, vx = 0, vy = 0;
       let ax = box2.ax, ay = box2.ay, lift = 1, vl = 0;
-      let raf, previous, released = false, elapsed = 0;
+      let raf, previous, releasedAt = null, resumed = false;
       const origin = () => pin.style.transformOrigin = `${box2.cx}px ${box2.cy}px`;
       const draw = () => {
         const dx = x + box2.cx - ax;
         const dy = y + box2.cy - ay;
-        const lean = -clamp(vx * 0.014, -20, 20);
+        const lean = -clamp(vx * 0.014, -PIN_SPRING.leanDeg, PIN_SPRING.leanDeg);
         pin.style.transform = `translate(${x - box2.x}px, ${y - box2.y}px) rotate(${lean}deg) scale(${lift})`;
         line.style.transform = `translate(${ax}px, ${ay}px) rotate(${Math.atan2(dy, dx)}rad) scaleX(${Math.hypot(dx, dy)})`;
-        dot.style.transform = `translate(${ax}px, ${ay}px) scale(${rigid ? 1 : released ? 1 + (lift - 1) * 5 : 1.5})`;
+        dot.style.transform = `translate(${ax}px, ${ay}px) scale(${rigid ? 1 : releasedAt !== null ? 1 + (lift - 1) * 5 : 1.5})`;
       };
       const stop = () => {
         cancelAnimationFrame(raf);
@@ -3595,23 +3982,30 @@ kbd {
         if (!rigid && raf == null) raf = requestAnimationFrame(tick);
       };
       const tick = (now) => {
+        if (resumed) {
+          previous = now;
+          resumed = false;
+        }
         const ms = previous == null ? 1e3 / 60 : clamp(now - previous, 0, 50);
         previous = now;
-        if (released && (elapsed += ms) >= 550) return stop();
+        const released = releasedAt !== null;
+        if (released && now - releasedAt >= PIN_SPRING.settleMs) return stop();
+        const { k, c, lift: targetLift } = released ? PIN_SPRING.release : PIN_SPRING.track;
         const tx = ax + box2.x - box2.ax;
         const ty = ay + box2.y - box2.ay;
         const steps = Math.ceil(ms / (1e3 / 120));
         for (let i = 0; i < steps; i++) {
           const dt = ms / steps / 1e3;
-          vx += (600 * (tx - x) - 24 * vx) * dt;
-          vy += (600 * (ty - y) - 24 * vy) * dt;
-          vl += (600 * ((released ? 1 : 1.08) - lift) - 24 * vl) * dt;
+          vx += (k * (tx - x) - c * vx) * dt;
+          vy += (k * (ty - y) - c * vy) * dt;
+          vl += (k * (targetLift - lift) - c * vl) * dt;
           x += vx * dt;
           y += vy * dt;
           lift += vl * dt;
         }
+        if (released && Math.hypot(tx - x, ty - y) < PIN_SPRING.restPx && Math.hypot(vx, vy) < PIN_SPRING.restPxPerSec && Math.abs(lift - 1) < PIN_SPRING.restScale) return stop();
         draw();
-        if (!released && Math.hypot(tx - x, ty - y, vx, vy, vl, 1.08 - lift) < 0.01) {
+        if (!released && Math.hypot(tx - x, ty - y, vx, vy, vl, targetLift - lift) < 0.01) {
           raf = previous = null;
           return;
         }
@@ -3620,6 +4014,13 @@ kbd {
       this.pinMotion = {
         pin,
         stop,
+        resume(rest) {
+          releasedAt = null;
+          resumed = true;
+          pin.removeAttribute("data-settling");
+          this.place(rest);
+          wake();
+        },
         move(px, py) {
           ax = px;
           ay = py;
@@ -3632,8 +4033,14 @@ kbd {
         },
         release() {
           if (rigid) return stop();
-          released = true;
-          vl = -3;
+          const speed = Math.hypot(vx, vy);
+          if (speed > PIN_SPRING.release.maxPxPerSec) {
+            const scale = PIN_SPRING.release.maxPxPerSec / speed;
+            vx *= scale;
+            vy *= scale;
+          }
+          releasedAt = performance.now();
+          vl = PIN_SPRING.release.squashPerSec;
           pin.setAttribute("data-settling", "");
           wake();
         },
@@ -3660,14 +4067,14 @@ kbd {
       this.moving.pin.removeAttribute("data-dragging");
       this.root.removeAttribute("data-dragging");
       this.moving = null;
+      this.retryRefresh();
       this.schedule();
     }
     movable(ann) {
-      return ann && !ann.draft && ann.kind !== "text" && !ann.resolved && !ann._leaving && !this.archiving && this.isHere(ann);
+      return ann && !ann.draft && ann.kind !== "text" && !this.archiving && this.isHere(ann);
     }
     moveAnn(ann, x, y) {
-      const i = this.batch.annotations.indexOf(ann);
-      if (i < 0 || !this.movable(ann)) return;
+      if (!this.batch.annotations.includes(ann) || !this.movable(ann)) return;
       const rect = ann.kind === "area" && { left: x, top: y, w: ann.area.w, h: ann.area.h };
       if (rect && (x >= innerWidth || y >= innerHeight || x + rect.w <= 0 || y + rect.h <= 0)) return;
       const el = !rect && this.elementAt(x, y);
@@ -3691,7 +4098,7 @@ kbd {
         ]);
       };
       if (placement(next) === placement(ann)) return;
-      const entry = this.record(`Move note ${i + 1}`, [this.stateOf(ann)]);
+      const entry = this.record(`Move note ${ann.number}`, [this.stateOf(ann)]);
       for (const key of Object.keys(ann)) if (!(key in next)) delete ann[key];
       Object.assign(ann, next);
       delete ann.detached;
@@ -3812,7 +4219,16 @@ kbd {
     }
     // ================================================================ Keyboard
     onKey(e) {
+      if (e.isComposing || e.keyCode === 229) return;
       if (!this.loaded || this.archiving || this.guest?.isIdle() || this.guest?.isDialogOpen()) return;
+      if (this.cancelDelete) {
+        e.stopPropagation();
+        if (e.key === "Escape") {
+          e.preventDefault();
+          this.escape();
+        }
+        return;
+      }
       if (e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === "KeyD") {
         e.preventDefault();
         e.stopPropagation();
@@ -3821,7 +4237,14 @@ kbd {
       }
       if (this.ui.hidden) return;
       const path = e.composedPath();
-      if (path.includes(this.toolbar) && (e.key.startsWith("Arrow") || e.key === "Enter")) return;
+      if (e.key === " " || e.key === "Enter") {
+        if (e.repeat && path.includes(this.toast)) return e.preventDefault();
+        if (path.includes(this.host) && (path[0] === this.lResolve || path[0]?.matches?.('[data-fx="resolve"]'))) {
+          if (e.repeat || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) e.preventDefault();
+          if (!e.metaKey && !e.ctrlKey) return;
+        }
+      }
+      if (path.includes(this.toolbar) && (e.key.startsWith("Arrow") || e.key === "Enter" && !e.metaKey && !e.ctrlKey)) return;
       if (this.editing) return this.onEditKey(e);
       if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === "KeyD") {
         e.preventDefault();
@@ -3845,41 +4268,40 @@ kbd {
         else this.redo();
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === "KeyC") {
-        stop();
-        this.primaryAction();
-        return;
+      const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      const blocked = this.active || this.panel === "menu";
+      if (blocked && mod && e.key === "Enter" && path.includes(this.host)) return void stop();
+      if (!blocked && mod && !e.shiftKey && !e.altKey && !e.repeat && !path.includes(this.pop)) {
+        if (e.key === "Enter") return void (stop(), this.primaryAction());
+        if (isMac && e.code === "KeyE" && !this.guest) return void (stop(), this.runTarget(this.targets.get("zip")));
       }
       if (e.key === "Escape") {
         if (this.escape()) stop();
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (path.includes(this.menu)) return;
       if (this.mode === "text" && e.key === "Enter" && this.editSelection()) return void stop();
-      if ((this.mode === "element" || this.mode === "text") && this.navigatePick(e)) return;
-      if (path.includes(this.menu) || path.includes(this.pop)) return;
+      if (this.mode === "text" && this.navigatePick(e)) return;
+      if (path.includes(this.pop)) return;
       if (e.key === ".") return void (stop(), e.repeat || this.setPeek(true));
       const k = e.code;
-      if (k === "KeyC" && e.shiftKey) stop(), this.primaryAction();
+      if (blocked && (k === "KeyE" || k === "KeyC" && e.shiftKey)) return;
+      if (k === "KeyC" && e.shiftKey && !e.repeat) stop(), this.primaryAction();
       else if (e.shiftKey) return;
       else if (k === "KeyC" || k === "KeyP") stop(), this.toggleMode("point");
-      else if (k === "KeyS" || k === "KeyV") stop(), this.toggleMode("element");
       else if (k === "KeyT") stop(), this.toggleMode("text");
-      else if (k === "KeyL") stop(), this.togglePanel("list");
+      else if (k === "KeyL") stop(), this.togglePanel("list", "batch");
       else if (k === "KeyH") stop(), this.setMarksHidden(!this.ui.marksHidden);
-      else if (k === "KeyE" && !this.guest) stop(), this.runTarget(this.targets.get("zip"));
+      else if (k === "KeyE" && !e.repeat && !this.guest) stop(), this.runTarget(this.targets.get("zip"));
     }
     navigatePick(e) {
       const k = e.key;
       if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter"].includes(k)) return false;
       let el = this.hoverEl;
       if (k === "Enter") {
-        if (this.mode === "text") {
-          if (!el) return false;
-          this.startEditEl(el);
-        } else if (el) this.pickElement(el, e.shiftKey);
-        else if (this.selection.length) this.openPop(this.draft("element", { elements: this.selection.slice() }));
-        else return false;
+        if (!el) return false;
+        this.startEditEl(el);
       } else if (!el) el = document.querySelector("main") || document.body.firstElementChild;
       else if (k === "ArrowUp") el = el.parentElement && el.parentElement !== document.documentElement ? el.parentElement : el;
       else if (k === "ArrowDown") el = el.firstElementChild || el;
@@ -3896,10 +4318,9 @@ kbd {
       return true;
     }
     escape() {
-      if (this.confirmEl.hasAttribute("data-open")) return this.closeConfirm(), true;
+      if (this.cancelDelete) return this.cancelDelete(), true;
       if (this.panel) return this.togglePanel(null), true;
       if (this.active) return this.closeActive(false), true;
-      if (this.selection.length) return this.selection = [], this.schedule(), true;
       if (this.mode) return this.setMode(null), true;
       return false;
     }
@@ -4010,12 +4431,21 @@ kbd {
       old.addEventListener("animationend", () => old.remove(), { once: true });
     }
     // ================================================================ Batch & annotations
+    creationDraft() {
+      const b = this.batch;
+      return !b.annotations.length && this.history.some((h2) => h2.id === roundId(b)) ? newDraft(b.round + 1) : b;
+    }
+    addNote(ann) {
+      this.batch = this.creationDraft();
+      ann.number = this.batch.nextNumber++;
+      this.batch.annotations.push(ann);
+    }
     changed(ann) {
       if (ann.draft && (ann.note.trim() || ann.attachments.length)) {
         delete ann.draft;
         ann.fp = this.fingerprint(ann);
-        this.batch.annotations.push(ann);
-        this.record(`Add note ${this.batch.annotations.length}`, [{ id: ann.id, index: this.batch.annotations.length - 1, state: null }]);
+        this.addNote(ann);
+        this.record(`Add note ${ann.number}`, [{ id: ann.id, index: this.batch.annotations.length - 1, state: null }]);
       }
       this.persist();
       this.schedule();
@@ -4025,34 +4455,172 @@ kbd {
         this.clearAfter(this.saveT);
         this.saveT = this.after(() => this.flush(), 150);
       }
-      const n = this.batch.annotations.filter(isOpen).length;
+      const n = this.batch.annotations.length;
       this.setCount(this.listBadge, n);
       this.setCount(this.dotBadge, n);
       this.setCount(this.moreBadge, n);
       this.toolbar.toggleAttribute("data-has-open", n > 0);
       this.flagFixed();
       this.updateFixPrompt();
-      const state = `Round ${this.batch.round || 1}${this.batch.copiedAt ? " \xB7 copied" : ""}`;
-      this.btn.list.dataset.tip = `Notes & history \xB7 ${state}`;
+      this.updateBatchActions(n);
       this.dot.dataset.tip = this.dotTip();
-      this.toolbar.dataset.round = state;
-      if (this.panel === "list") this.renderList();
+      if (this.panel === "list") {
+        const hadHistoryRows = this.list.hasAttribute("data-history");
+        this.renderList();
+        if (this.tab === "batch" || hadHistoryRows !== this.list.hasAttribute("data-history")) this.placeNear(this.list);
+      }
+    }
+    retryRefresh() {
+      if (this.refreshPending) queueMicrotask(() => this.refreshNotes());
+    }
+    async refreshNotes() {
+      const clean = () => {
+        if (this.loaded && !this.destroyed && !this.saving && !this.saveFailed && !this.saveT && !this.archiving && !this.active && !this.editing && !this.moving && !this.busy) return true;
+        this.refreshPending = true;
+        return false;
+      };
+      if (!clean()) return;
+      this.refreshPending = false;
+      try {
+        const latest = await this.store.refresh(clean);
+        if (latest) this.adoptNotes(latest);
+      } catch (e) {
+        console.warn("[hitmark] refresh failed", e);
+      }
+    }
+    adoptNotes({ draft, history: history2, mine, renumbered = [] }) {
+      if (mine && this.saveT) {
+        const newer = mergeDrafts(mine, this.snapshot(), draft);
+        draft = newer.draft;
+        renumbered = [...renumbered, ...newer.renumbered];
+      }
+      const live = new Map(this.batch.annotations.map((a) => [a.id, a]));
+      const changed = new Set(live.keys());
+      draft.annotations = draft.annotations.map((a) => {
+        const old = live.get(a.id);
+        if (!old) {
+          changed.add(a.id);
+          return a;
+        }
+        if (JSON.stringify({ ...cloneAnn(old), number: a.number }) !== JSON.stringify(a)) return a;
+        changed.delete(a.id);
+        old.number = a.number;
+        return old;
+      });
+      for (const id of changed) if (live.has(id)) this.unapplyEdit(live.get(id));
+      for (const entry of [...this.undoStack, ...this.redoStack]) {
+        const historyId = entry.change?.id;
+        const snapshotChanged = historyId && JSON.stringify(this.history.find((b) => b.id === historyId)) !== JSON.stringify(history2.find((b) => b.id === historyId));
+        if (snapshotChanged || entry.boundary || entry.meta || entry.items.some((it) => changed.has(it.id))) entry.stale = true;
+        for (const item of entry.items) {
+          const move = renumbered.find((r) => r.id === item.id);
+          if (move && item.state) item.state.number = move.to;
+        }
+      }
+      this.batch = draft;
+      this.history = history2;
+      if (this.active) {
+        const { ann } = this.active;
+        if (changed.has(ann.id)) {
+          this.pop.removeAttribute("data-open");
+          this.active = null;
+        } else {
+          if (this.active.before) {
+            this.active.before.index = draft.annotations.indexOf(ann);
+            this.active.before.state.number = ann.number;
+          }
+          this.popNum.textContent = String(ann.number ?? this.creationDraft().nextNumber);
+          this.popDelete.setAttribute("aria-label", "Delete note " + this.popNum.textContent);
+        }
+      }
+      this.applyEdits();
+      this.persist(false);
+      this.cancelDelete?.();
+      this.layout();
+      if (renumbered.length) this.showToast({
+        msg: "Notes changed in another tab \u2014 merged",
+        detail: renumbered.map((r) => `Your note #${r.from} is now #${r.to}`).join(". ")
+      });
     }
     flush() {
       this.clearAfter(this.saveT);
       this.saveT = 0;
       if (!this.loaded || this.destroyed || this.archiving) return this.lastSave;
-      this.lastSave = this.store.saveDraft(this.batch).catch((e) => console.warn("[hitmark] save failed", e));
-      return this.lastSave;
+      const save = this.store.saveDraft(this.batch).then((result) => {
+        this.saveFailed = false;
+        if (result?.draft && !this.destroyed && this.saving === save) this.adoptNotes(result);
+      }).catch((e) => {
+        this.saveFailed = true;
+        console.warn("[hitmark] save failed", e);
+        if (!this.destroyed) this.showToast({ msg: "Could not save notes \u2014 your changes are still open", error: true });
+      }).finally(() => {
+        if (this.saving === save) this.saving = null;
+        this.retryRefresh();
+      });
+      this.saving = this.lastSave = save;
+      return save;
+    }
+    confirmDelete(trigger, ann, rowIndex) {
+      if (this.cancelDelete || this.archiving || ann?.draft) return;
+      const surface = trigger.closest(".panel, .pop");
+      const count = this.batch.annotations.length;
+      const files = ann ? attIds(ann).length : allAtts(this.batch).length;
+      const withFiles = files ? " and " + plural(files, "file") : "";
+      const title2 = ann ? `Delete note ${ann.number}?` : `Delete ${plural(count, "open note")}${withFiles}?`;
+      const detail = ann ? `This removes the note${withFiles} from this batch.` : "This removes all open notes from this batch.";
+      const cancel = h("button", { type: "button", class: "btn ghost", autofocus: true }, "Cancel");
+      const remove = h("button", { type: "button", class: "btn danger" }, ann ? "Delete note" : "Delete " + plural(count, "note"));
+      const dialog = h(
+        "dialog",
+        {
+          class: "surface delete-confirm",
+          role: "alertdialog",
+          "aria-modal": "true",
+          "aria-labelledby": "hm-delete-title",
+          "aria-describedby": "hm-delete-detail"
+        },
+        h("b", { id: "hm-delete-title" }, title2),
+        h("p", { id: "hm-delete-detail" }, detail + " You can undo right away."),
+        h("div", { class: "actions" }, cancel, remove)
+      );
+      const dismiss = () => {
+        this.cancelDelete = null;
+        dialog.close();
+        dialog.remove();
+        if (rowIndex == null) trigger.focus({ preventScroll: true });
+        else {
+          const row = [...this.lBody.querySelectorAll(".item")].find((el) => el.dataset.id === ann.id);
+          (row || this.tabBatch).focus();
+        }
+      };
+      this.cancelDelete = dismiss;
+      cancel.addEventListener("click", dismiss);
+      dialog.addEventListener("cancel", dismiss);
+      dialog.addEventListener("click", (e) => {
+        if (e.target !== dialog) return;
+        const r = dialog.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dismiss();
+      });
+      remove.addEventListener("click", () => {
+        dismiss();
+        if (!ann) return this.clearBatch();
+        this.deleteAnn(ann);
+        if (rowIndex == null) return this.focusNotes();
+        const rows = this.lBody.querySelectorAll(".item");
+        (rows[Math.min(rowIndex, rows.length - 1)] || this.tabBatch).focus();
+      });
+      dialog.style.width = surface.offsetWidth - 16 + "px";
+      dialog.style.setProperty("--anchor-height", surface.offsetHeight + "px");
+      surface.append(dialog);
+      dialog.showModal();
     }
     deleteAnn(ann) {
       if (this.active?.ann === ann) this.closeActive(false, true);
       const wasDraft = ann.draft;
       const ids = attIds(ann);
       if (wasDraft) return void this.store.deleteBlobs(ids);
-      const i = this.batch.annotations.indexOf(ann);
-      if (i < 0) return;
-      const entry = this.record(`Delete note ${i + 1}`, [this.stateOf(ann)]);
+      if (!this.batch.annotations.includes(ann)) return;
+      const entry = this.record(`Delete note ${ann.number}`, [this.stateOf(ann)]);
       this.batch.annotations = this.batch.annotations.filter((a) => a !== ann);
       this.persist();
       this.flush();
@@ -4065,13 +4633,13 @@ kbd {
       const b = this.batch;
       if (!b.annotations.length) return this.showToast({ msg: "Nothing to clear" });
       this.closeActive(true, true);
-      const entry = this.record("Clear round", b.annotations.map((a) => this.stateOf(a)), { meta: true });
+      const entry = this.record("Clear open notes", b.annotations.map((a) => this.stateOf(a)), { meta: true });
       const ids = blobIds(b);
       const n = b.annotations.length;
       this.togglePanel(null);
       if (this.editing) this.cancelEdit();
       for (const a of b.annotations) this.unapplyEdit(a);
-      this.batch = newDraft(b.round || 1);
+      this.batch = { ...newDraft(b.round), nextNumber: b.nextNumber };
       this.persist();
       this.flush();
       this.schedule();
@@ -4092,23 +4660,27 @@ kbd {
       return Object.fromEntries(ROUND_META.map((k) => [k, this.batch[k] === void 0 ? null : JSON.parse(JSON.stringify(this.batch[k]))]));
     }
     record(label, items, { meta } = {}) {
-      const entry = { label, items, meta: meta ? this.roundMeta() : null };
+      const entry = { label, items, round: this.batch.round, meta: meta ? this.roundMeta() : null };
       this.undoStack.push(entry);
       if (this.undoStack.length > UNDO_CAP) this.undoStack.shift();
       this.redoStack = [];
       this.gcBlobs();
       return entry;
     }
-    resetHistory() {
-      this.undoStack = [];
-      this.redoStack = [];
-      this.gcBlobs();
-    }
-    // Swap the entry's states in; returns the states they replaced (the inverse entry).
-    applyStates(entry) {
+    // Construct the inverse without changing live notes or the page before IDB commits.
+    async applyStates(entry) {
+      if (entry.stale) {
+        this.showToast({ msg: "Notes changed in another tab \u2014 this action can no longer be undone" });
+        return;
+      }
+      if (entry.round !== this.batch.round || entry.boundary && entry.boundary.round < entry.round && (this.batch.annotations.length || this.batch.nextNumber !== 1 || this.batch.copiedAt)) {
+        this.showToast({ msg: "Can\u2019t undo \u2014 notes changed since", detail: "Your newer work was kept. Restore from History instead." });
+        return;
+      }
       const anns = this.batch.annotations;
       const inverse = {
         label: entry.label,
+        round: entry.boundary?.round ?? entry.round,
         items: entry.items.map((it) => {
           const cur = anns.find((a) => a.id === it.id);
           return cur ? { id: it.id, index: anns.indexOf(cur), state: cloneAnn(cur) } : { id: it.id, index: it.index, state: null };
@@ -4116,19 +4688,26 @@ kbd {
         meta: entry.meta ? this.roundMeta() : null
       };
       const ids = new Set(entry.items.map((it) => it.id));
-      for (const a of anns) if (ids.has(a.id)) this.unapplyEdit(a);
       const next = anns.filter((a) => !ids.has(a.id));
       for (const it of entry.items.filter((x) => x.state).sort((a, b) => a.index - b.index)) {
         const a = JSON.parse(JSON.stringify(it.state));
         next.splice(clamp(it.index, 0, next.length), 0, a);
         a.fp ||= this.fingerprint(a);
       }
-      this.batch.annotations = next;
-      if (entry.meta) for (const k of ROUND_META) entry.meta[k] == null ? delete this.batch[k] : this.batch[k] = entry.meta[k];
+      const draft = { ...entry.boundary || this.batch, annotations: next };
+      if (entry.boundary) inverse.boundary = this.draftFields();
+      if (entry.meta) for (const k of ROUND_META) entry.meta[k] == null ? delete draft[k] : draft[k] = entry.meta[k];
+      const change = entry.change || { id: roundId(this.batch) };
+      if (entry.change) inverse.change = this.inverseChange(change);
+      if (!await this.commit(draft, change, "Could not update notes")) return;
+      for (const a of anns) if (ids.has(a.id)) {
+        this.unapplyEdit(a);
+        if (change.batch) this.fadeNote(a.id);
+      }
+      this.batch = draft;
       this.applyEdits();
-      this.persist();
-      this.flush();
-      this.schedule();
+      this.persist(false);
+      this.layout();
       return inverse;
     }
     // Leave a text edit, and the popover when its note is about to be swapped. Closing may itself
@@ -4139,24 +4718,27 @@ kbd {
       if (entry && this.active && entry.items.some((it) => it.id === this.active.ann.id)) this.closeActive(true, true);
     }
     undo() {
-      this.settleForHistory(this.undoStack[this.undoStack.length - 1]);
-      const entry = this.undoStack.pop();
-      if (!entry) return this.showToast({ msg: "Nothing to undo" });
-      this.redoStack.push(this.applyStates(entry));
-      this.showToast({ msg: `Undid: ${entry.label}`, detail: `${redoKeys} to redo` });
-      this.announce(`Undid: ${entry.label}`);
+      return this.swapHistory(this.undoStack, this.redoStack, "Undid", redoKeys);
     }
     redo() {
-      this.settleForHistory(this.redoStack[this.redoStack.length - 1]);
-      const entry = this.redoStack.pop();
-      if (!entry) return this.showToast({ msg: "Nothing to redo" });
-      this.undoStack.push(this.applyStates(entry));
-      this.showToast({ msg: `Redid: ${entry.label}`, detail: `${undoKeys} to undo` });
-      this.announce(`Redid: ${entry.label}`);
+      return this.swapHistory(this.redoStack, this.undoStack, "Redid", undoKeys);
+    }
+    async swapHistory(from, to, verb, shortcut) {
+      if (this.archiving) return;
+      this.settleForHistory(from.at(-1));
+      const entry = from.at(-1);
+      if (!entry) return this.showToast({ msg: "Nothing to " + (verb === "Undid" ? "undo" : "redo") });
+      const inverse = await this.applyStates(entry);
+      if (!inverse) return;
+      from.pop();
+      to.push(inverse);
+      this.showToast({ msg: `${verb}: ${entry.label}`, detail: `${shortcut} to ${verb === "Undid" ? "redo" : "undo"}` });
+      this.announce(`${verb}: ${entry.label}`);
     }
     // A toast's Undo button undoes its own action, and only while it is still the latest one.
     undoEntry(entry) {
-      if (this.undoStack[this.undoStack.length - 1] === entry) this.undo();
+      if (this.undoStack.at(-1) === entry) return this.undo();
+      this.showToast({ msg: "Can\u2019t undo \u2014 notes changed since", detail: "Your newer work was kept. Restore from History instead." });
     }
     // Blobs leave IndexedDB only when nothing can bring their note back: not the round, not History,
     // not an undo/redo entry (on pagehide the history is gone, so only the round and History count).
@@ -4172,7 +4754,7 @@ kbd {
       for (const id of free) this.orphans.delete(id);
       if (free.length) this.store.deleteBlobs(free);
     }
-    // ================================================================ Rounds: fingerprints, resolve, complete
+    // ================================================================ Fingerprints and resolution
     // The element an annotation is anchored to (point target, area container, picked element).
     targetEl(ann) {
       if (ON_ELEMENT(ann)) return this.elementsOf(ann)[0] || null;
@@ -4194,16 +4776,28 @@ kbd {
         return el ? visibleText(el, 80) : "\u2205";
       }).join(" | ");
     }
+    // Selector-only snapshots need their first live description and fingerprint together.
+    restoreElementTarget(a, el) {
+      delete a._els;
+      a.targets[0] = describe(el, { style: true });
+      a.fp = this.fingerprint(a);
+    }
     // Never clears anything: flags `changed` (sticky until the note is opened or resolved) and
     // `detached` (target gone; the note moves to the list's Detached section until it comes back).
     checkTargets() {
       if (!this.batch || this.settling || this.archiving) return;
       let dirty = false;
       for (const a of this.batch.annotations) {
-        if (a.resolved || !a.fp || a.fp.missing || !this.isHere(a)) continue;
+        if (!a.fp || !this.isHere(a)) continue;
+        if (a.fp.missing && !a.anchor && !needsElementDescription(a)) continue;
         if (a.kind === "text" && this.editing) continue;
         const el = resolve(a.fp.sel);
         const detached = !el;
+        if (el && a.fp.missing) {
+          if (a.anchor) a.fp = this.fingerprint(a);
+          else this.restoreElementTarget(a, el);
+          dirty = true;
+        }
         if (!!a.detached !== detached) {
           a.detached = detached || void 0;
           dirty = true;
@@ -4226,105 +4820,151 @@ kbd {
         this.schedule();
       }
     }
-    resolveAnn(ann, { silent, entry } = {}) {
-      if (this.archiving || !ann || ann.draft || ann.resolved) return;
-      const i0 = this.batch.annotations.indexOf(ann);
-      if (entry) entry.items.push(this.stateOf(ann));
-      else entry = this.record(`Resolve note ${i0 + 1}`, [this.stateOf(ann)]);
-      ann._leaving = true;
-      if (this.active?.ann === ann) this.closeActive(true, true);
-      const i = this.batch.annotations.indexOf(ann);
-      const pin = this.pins.querySelector(`.pin[data-id="${ann.id}"]`);
-      const hadFocus = pin && this.shadow.activeElement === pin;
-      ann.resolved = Date.now();
-      delete ann.changed;
-      this.persist();
-      this.flush();
-      this.schedule();
-      const done = () => {
-        delete ann._leaving;
-        if (!ann.resolved || !this.batch.annotations.includes(ann)) return;
-        this.schedule();
-        if (this.review?.current === ann.id) this.reviewNext();
-        if (hadFocus) this.frame(() => (this.pins.querySelector(".pin:not([data-hidden])") || this.btn.list).focus({ preventScroll: true }));
-      };
-      if (prefersReducedMotion()) done();
-      else this.after(done, 190);
-      this.announce(`Note ${i + 1} resolved`);
-      if (!silent) this.showToast({ msg: `Resolved note ${i + 1}`, undo: () => this.undoEntry(entry) });
+    draftFields() {
+      const { annotations, ...fields } = this.snapshot();
+      return fields;
     }
-    unresolveAnn(ann) {
-      if (ann.resolved) this.record(`Reopen note ${this.batch.annotations.indexOf(ann) + 1}`, [this.stateOf(ann)]);
-      delete ann.resolved;
-      delete ann._leaving;
-      ann.fp = this.fingerprint(ann);
-      this.persist();
-      this.flush();
-      this.schedule();
+    inverseChange(change) {
+      if (!change.batch && !change.remove) return change;
+      const batch = this.history.find((b) => b.id === change.id);
+      return { id: change.id, batch, remove: !batch };
     }
-    completeRound() {
-      if (this.archiving) return;
-      const b = this.batch;
-      if (!b.annotations.length) return this.showToast({ msg: "Nothing in this round yet" });
-      const open = b.annotations.filter(isOpen);
-      if (!open.length) return this.finishRound(false);
-      this.confirm({
-        title: `Complete Round ${b.round || 1}?`,
-        body: `${plural(open.length, "note")} ${open.length === 1 ? "is" : "are"} not resolved.`,
-        options: [
-          { label: "Carry unresolved into next round", primary: true, fn: () => this.finishRound(true) },
-          { label: "Archive all", fn: () => this.finishRound(false) },
-          { label: "Cancel", ghost: true }
-        ]
-      });
+    updateBatchActions(n = this.batch.annotations.length) {
+      this.lClear.disabled = !n || !!this.archiving;
+      if (!this.lResolve) return;
+      this.lResolve.disabled = this.lClear.disabled;
+      this.lResolve.setAttribute("aria-label", "Resolve all " + plural(n, "note"));
     }
-    // Archive the round to History (re-copyable) and start the next one, with a short exit fade.
-    async finishRound(carry) {
-      if (this.archiving) return;
+    async commit(draft, change, failure) {
+      this.cancelDelete?.();
+      if (this.saveT) this.flush();
+      this.archiving = true;
+      const focused = this.shadow.activeElement;
+      this.updateBatchActions();
+      this.host.inert = true;
+      try {
+        const saved = await this.store.commitDraft(draft, change);
+        if (this.destroyed) return false;
+        if (!saved) {
+          this.showToast({ msg: "Notes changed in another tab \u2014 refreshing notes", error: true });
+          const latest = await this.store.saveDraft(this.batch, true);
+          if (!this.destroyed) this.adoptNotes(latest);
+          return false;
+        }
+        if (change.batch || change.remove) {
+          this.history = this.history.filter((b) => b.id !== change.id);
+          if (change.batch) this.history.unshift(change.batch);
+          this.history.sort((a, b) => (b.completedAt || b.copiedAt || 0) - (a.completedAt || a.copiedAt || 0));
+        }
+        return true;
+      } catch {
+        if (!this.destroyed) this.showToast({ msg: failure, error: true });
+        return false;
+      } finally {
+        this.archiving = false;
+        this.retryRefresh();
+        this.updateBatchActions();
+        this.host.inert = false;
+        focused?.focus({ preventScroll: true });
+      }
+    }
+    copySignature(note) {
+      return copySignature(note);
+    }
+    async resolveAnn(ann, opts = {}) {
+      if (!ann || ann.draft || this.archiving || !this.batch.annotations.includes(ann)) return 0;
+      return this.archiveNotes([ann], { ...opts, single: true });
+    }
+    async resolveAll({ fromBatch = false } = {}) {
+      if (this.archiving || !this.loaded || this.destroyed) return 0;
       this.endReview();
       this.closeActive(true, true);
-      this.togglePanel(null);
+      if (!this.batch.annotations.length) {
+        this.showToast({ msg: "No open notes" });
+        return 0;
+      }
+      if (fromBatch) this.tabBatch.focus({ preventScroll: true });
+      else this.togglePanel(null);
       this.setMode(null);
-      this.flush();
-      const b = this.snapshot();
-      const n = b.round || 1;
+      return this.archiveNotes(this.batch.annotations);
+    }
+    async resolveCopied(signatures) {
+      if (!signatures.size || this.archiving || this.destroyed) return 0;
+      const notes = this.batch.annotations.filter((a) => signatures.get(a.id) === copySignature(a));
+      return notes.length ? this.archiveNotes(notes, { copied: true }) : 0;
+    }
+    async archiveNotes(notes, { single, fixed, copied, input } = {}) {
+      if (this.archiving || !notes.length || this.destroyed) return 0;
+      const focus = this.shadow.activeElement;
+      const row = focus?.closest(".irow");
+      const moveFocus = row || focus?.closest(".pin") || this.pop.contains(focus);
+      if (notes.includes(this.active?.ann)) {
+        this.reviewing = true;
+        this.closeActive(true, true);
+        this.reviewing = false;
+      }
+      const b = this.batch;
+      const selected = new Set(notes);
+      notes = b.annotations.filter((a) => selected.has(a));
+      if (!notes.length) return 0;
+      const states = notes.map((a) => this.stateOf(a));
       const at = Date.now();
-      const open = b.annotations.filter(isOpen);
-      const archived = { ...b, id: `r_${at}_${uid()}`, status: "round", round: n, completedAt: at, copiedAt: b.copiedAt || null, copies: b.copies || [], carried: carry ? open.length : 0 };
-      const next = newDraft(n + 1);
-      if (carry)
-        next.annotations = open.map((a) => {
-          const c = { ...a };
-          for (const k of ["copiedAt", "changed", "detached", "resolved", "fixed"]) delete c[k];
-          c.fp = this.fingerprint(c);
-          return c;
-        });
-      this.archiving = true;
-      this.host.inert = true;
-      this.root.setAttribute("data-leaving", "");
-      const [saved] = await Promise.all([
-        this.store.archiveRound(archived, next).then(() => true, () => false),
-        this.wait(prefersReducedMotion() ? 0 : 200)
-      ]);
-      if (this.destroyed) return;
-      this.archiving = false;
-      this.host.inert = false;
-      this.root.removeAttribute("data-leaving");
-      if (!saved) return this.showToast({ msg: `Could not archive Round ${n}`, detail: "Your draft is unchanged. Try again.", error: true });
-      this.history.unshift(archived);
-      this.fixSeen = this.fixHandled = false;
-      const live = new Map(this.batch.annotations.map((a) => [a.id, a]));
-      const carried = new Set(next.annotations.map((a) => a.id));
-      for (const a of this.batch.annotations) if (!carried.has(a.id)) this.unapplyEdit(a);
-      for (const a of next.annotations) {
-        const o = live.get(a.id);
-        if (o?._applied) a._applied = true, a._node = o._node;
+      const archived = appendResolved(
+        this.snapshot(),
+        this.history.find((h2) => h2.id === roundId(b)),
+        states.map(({ state }) => ({ ...state, route: state.route || this.route, resolved: at }))
+      );
+      const remaining = b.annotations.filter((a) => !selected.has(a));
+      const rolled = !remaining.length;
+      const next = rolled ? newDraft(b.round + 1) : { ...b, annotations: remaining };
+      const change = { id: archived.id, batch: archived };
+      const inverse = this.inverseChange(change);
+      const boundary = rolled && this.draftFields();
+      if (!await this.commit(next, change, "Could not resolve note \u2014 it is still open")) return 0;
+      const n = notes[0].number;
+      const label = single ? "note " + n : plural(notes.length, fixed ? "fixed note" : "note");
+      const entry = this.record("Resolve " + label, states);
+      Object.assign(entry, { change: inverse, boundary, round: next.round });
+      for (const a of notes) {
+        this.unapplyEdit(a);
+        this.fadeNote(a.id);
       }
       this.batch = next;
-      this.resetHistory();
       this.persist(false);
-      this.schedule();
-      this.showToast({ msg: `Round ${n} archived \xB7 Round ${n + 1} started`, detail: carry && open.length ? `${plural(open.length, "unresolved note")} carried over` : "Find it under History", ok: true });
+      this.layout();
+      const kept = remaining.length;
+      const msg = (copied ? "Copied and resolved " : "Resolved ") + label;
+      const detail = copied && kept ? `${plural(kept, "note")} changed while copying and ${kept === 1 ? "was" : "were"} kept open` : "Moved to History";
+      this.showToast({ msg, detail, actions: [{ label: "Undo", fn: () => this.undoEntry(entry) }] });
+      this.announce((single ? `Note ${n} resolved` : msg) + (rolled ? ". All notes resolved" : ""));
+      if (input === "keyboard") this.toast.querySelector(".btn").focus({ preventScroll: true });
+      else if (moveFocus || input) {
+        const candidates2 = [...row ? this.lBody.querySelectorAll(".item") : this.pins.querySelectorAll(".pin:not([data-hidden])")];
+        const neighbour = remaining.filter((a) => a.number > n).sort((a, b2) => a.number - b2.number).map((a) => candidates2.find((el) => el.dataset.id === a.id)).find(Boolean);
+        if (neighbour) neighbour.focus({ preventScroll: true });
+        else this.focusNotes();
+      }
+      if (notes.some((a) => this.review?.current === a.id)) this.reviewNext();
+      return notes.length;
+    }
+    // Only decorative copies animate. Layout removes the interactive originals immediately.
+    fadeNote(id) {
+      if (this.hoverPin?.id === id) this.hoverPin = null;
+      if (this.hoverArea === id) this.setHoverArea(null);
+      if (prefersReducedMotion()) return;
+      for (const layer of [this.pins, this.marks]) {
+        const el = [...layer.children].find((node) => node.dataset.id === id);
+        if (!el || el.hasAttribute("data-hidden")) continue;
+        const ghost = el.cloneNode(true);
+        ghost.inert = true;
+        ghost.dataset.exitId = id;
+        ghost.removeAttribute("data-id");
+        ghost.removeAttribute("data-mark");
+        ghost.className = layer === this.pins ? "exit-pin" : "exit-area";
+        ghost.style.pointerEvents = "none";
+        this.root.append(ghost);
+        ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards" }).onfinish = () => ghost.remove();
+      }
     }
     // ================================================================ Clear fixed items
     // Copied notes whose target changed after a reload / HMR / DOM edit are flagged once:
@@ -4332,36 +4972,25 @@ kbd {
     // The flag outlives opening the popover; it clears on Resolve (kept for Undo), Not fixed, or a new copy.
     flagFixed() {
       for (const a of this.batch.annotations) {
-        if (a.resolved || !a.copiedAt || !a.changed || a.fixed) continue;
+        if (!a.copiedAt || !a.changed || a.fixed) continue;
         a.fixed = { level: a.kind === "text" && a.edit?.landed ? "fixed" : "changed", at: a.changed };
       }
     }
     fixState() {
       const b = this.batch;
-      const pending = b.annotations.filter((a) => a.fixed && !a.resolved && this.isHere(a));
+      const pending = b.annotations.filter((a) => a.fixed && this.isHere(a));
       if (pending.length) {
         const fixed = pending.filter((a) => a.fixed.level === "fixed");
         return { kind: "fixed", pending, fixed, changed: pending.length - fixed.length, sig: "f:" + pending.map((a) => `${a.id}.${a.fixed.level}`).sort().join(",") };
       }
-      const resolved = b.annotations.filter((a) => a.resolved);
-      const open = b.annotations.length - resolved.length;
-      if (resolved.length && (!open || this.fixHandled)) return { kind: "complete", resolved: resolved.length, open, sig: "c:" + resolved.map((a) => a.id).sort().join(",") };
       return null;
     }
     updateFixPrompt() {
       if (!this.fixp) return;
-      let st = this.fixState();
-      const blocked = !!this.panel || this.confirmEl.hasAttribute("data-open");
-      if (st?.kind === "fixed") this.fixSeen = true;
-      else if (this.fixSeen) {
-        this.fixSeen = false;
-        this.fixHandled = true;
-        st = this.fixState();
-        if (!st) this.fixHandled = false;
-      }
-      const show = st && this.batch.fixDismissed !== st.sig && !blocked;
+      const st = this.fixState();
+      const show = st && this.batch.fixDismissed !== st.sig && !this.panel;
       if (!show) {
-        if (this.fixp.contains(this.shadow.activeElement)) this.btn.list.focus({ preventScroll: true });
+        if (this.fixp.contains(this.shadow.activeElement)) this.focusNotes();
         this.fixp.removeAttribute("data-open");
         if (!st || this.batch.fixDismissed === st.sig) this.fixSig = null;
         return;
@@ -4373,26 +5002,17 @@ kbd {
       const focusedAction = this.fixp.contains(this.shadow.activeElement) ? this.shadow.activeElement.dataset.fx : null;
       const btn = (fx, label, { primary, aria, title: title3 } = {}) => {
         const b = h("button", { class: `btn${primary ? " primary" : ""}`, type: "button", "data-fx": fx, "aria-label": aria || null, title: title3 || null }, label);
-        b.addEventListener("click", () => this.onFixAction(fx));
+        b.addEventListener("click", (e) => this.onFixAction(fx, e.detail === 0 ? "keyboard" : "pointer"));
         return b;
       };
       const close = h("button", { class: "ib sm", type: "button", "aria-label": "Dismiss", title: "Dismiss until something else changes", "data-fx": "dismiss" }, icon("close"));
       close.addEventListener("click", () => this.onFixAction("dismiss"));
-      let title2;
-      let sub;
-      const actions = [];
-      if (st.kind === "fixed") {
-        const n = st.pending.length;
-        const f = st.fixed.length;
-        title2 = f ? `${n} ${n === 1 ? "note looks" : "notes look"} fixed` : `${n} ${n === 1 ? "note" : "notes"} changed`;
-        sub = [f && `${f} fixed`, st.changed && `${st.changed} changed`].filter(Boolean).join(" \xB7 ") + (f ? "" : ", check it");
-        actions.push(btn("review", "Review"));
-        if (f) actions.push(btn("resolve", "Resolve all", { primary: true, aria: `Resolve all ${plural(f, "fixed note")}${st.changed ? `; ${st.changed} changed stays for review` : ""}` }));
-      } else {
-        title2 = st.open ? `${st.resolved} resolved \xB7 ${st.open} open` : `All ${plural(st.resolved, "note")} resolved`;
-        sub = `Round ${this.batch.round || 1}${st.open ? " \xB7 open notes can carry over" : ""}`;
-        actions.push(btn("complete", "Complete round", { primary: true }));
-      }
+      const n = st.pending.length;
+      const f = st.fixed.length;
+      const title2 = f ? `${n} ${n === 1 ? "note looks" : "notes look"} fixed` : `${n} ${n === 1 ? "note" : "notes"} changed`;
+      const sub = [f && `${f} fixed`, st.changed && `${st.changed} changed`].filter(Boolean).join(" \xB7 ") + (f ? "" : ", check it");
+      const actions = [btn("review", "Review")];
+      if (f) actions.push(btn("resolve", "Resolve all", { primary: true, aria: `Resolve all ${plural(f, "fixed note")}${st.changed ? `; ${st.changed} changed stays for review` : ""}` }));
       this.fixp.dataset.kind = st.kind;
       this.fixp.replaceChildren(
         h("span", { class: "fx-ic", "aria-hidden": "true" }, icon("check")),
@@ -4422,7 +5042,7 @@ kbd {
       this.setXY(this.fixp, clamp(px, 8, innerWidth - pw - 8), clamp(py, 8, innerHeight - ph - 8));
       this.fixp.style.setProperty("--dy", below ? "-6px" : "6px");
     }
-    onFixAction(fx) {
+    onFixAction(fx, input) {
       const st = this.fixState();
       if (fx === "dismiss") {
         this.endReview();
@@ -4431,26 +5051,21 @@ kbd {
         this.flush();
         return;
       }
-      if (fx === "complete") return this.completeRound();
       if (!st || st.kind !== "fixed") return;
       if (fx === "review") return this.startReview(st.pending);
       if (fx === "resolve") {
-        const list = st.fixed.slice();
-        const entry = this.record(`Resolve ${plural(list.length, "fixed note")}`, []);
-        for (const a of list) this.resolveAnn(a, { silent: true, entry });
-        this.showToast({ msg: `Resolved ${plural(list.length, "fixed note")}`, undo: () => this.undoEntry(entry) });
+        return this.archiveNotes(st.fixed, { fixed: true, input });
       }
     }
     // Review: step through the flagged notes by number; each opens at its pin with Resolve / Not fixed.
     startReview(pending) {
-      const order = new Map(this.batch.annotations.map((a, i) => [a.id, i]));
-      this.review = { ids: pending.map((a) => a.id).sort((x, y) => order.get(x) - order.get(y)), current: null };
+      this.review = { ids: pending.slice().sort((a, b) => a.number - b.number).map((a) => a.id), current: null };
       this.reviewNext();
     }
     reviewNext() {
       const rv = this.review;
       if (!rv) return;
-      const live = (a) => a && a.fixed && !a.resolved && !a._leaving && !a.detached && a.id !== rv.current;
+      const live = (a) => a && a.fixed && !a.detached && a.id !== rv.current;
       const anns = rv.ids.map((id) => this.batch.annotations.find((a) => a.id === id));
       const at = rv.ids.indexOf(rv.current);
       const next = anns.find((a, i) => i > at && live(a)) || anns.find(live);
@@ -4464,7 +5079,7 @@ kbd {
       if (offscreen && el) el.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" });
       else if (offscreen) scrollTo({ top: (next.point || next.area).y - innerHeight / 3, behavior: smooth ? "smooth" : "auto" });
       const openIt = () => {
-        if (this.review?.current !== next.id || next.resolved || next._leaving) return;
+        if (this.review?.current !== next.id || !this.batch.annotations.includes(next)) return;
         this.reviewing = true;
         this.openPop(next);
         this.reviewing = false;
@@ -4480,7 +5095,7 @@ kbd {
     }
     renderReview(ann) {
       const rv = this.review;
-      const on = !!rv && rv.current === ann.id && !!ann.fixed && !ann.resolved;
+      const on = !!rv && rv.current === ann.id && !!ann.fixed;
       this.popReview.style.display = on ? "" : "none";
       this.popResolve.classList.toggle("primary", on);
       if (on) this.popReview.append(this.popResolve);
@@ -4505,42 +5120,8 @@ kbd {
       this.persist();
       this.flush();
       this.schedule();
-      this.announce(`Note ${this.batch.annotations.indexOf(ann) + 1} kept open`);
+      this.announce(`Note ${ann.number} kept open`);
       if (reviewing) this.reviewNext();
-    }
-    confirm({ title: title2, body, options }) {
-      this.hideToast();
-      this.togglePanel(null);
-      const prev = this.shadow.activeElement || document.activeElement;
-      const btns = options.map((o) => {
-        const b = h("button", { class: `btn${o.primary ? " primary" : ""}${o.ghost ? " ghost" : ""}`, type: "button" }, o.label);
-        b.addEventListener("click", () => {
-          this.closeConfirm();
-          o.fn?.();
-        });
-        return b;
-      });
-      this.confirmEl.replaceChildren(h("b", { id: "hm-confirm-t" }, title2), body ? h("p", null, body) : null, h("div", { class: "opts" }, btns));
-      this.confirmEl.setAttribute("aria-labelledby", "hm-confirm-t");
-      this.confirmEl.setAttribute("data-open", "");
-      this.updateFixPrompt();
-      const cw = this.confirmEl.offsetWidth;
-      const ch = this.confirmEl.offsetHeight;
-      const { x, y, w, h: tbh, corner } = this.tb;
-      const cx = corner[1] === "r" ? x + w - cw : x;
-      const cy = corner[0] === "b" ? y - ch - 8 : y + tbh + 8;
-      this.setXY(this.confirmEl, clamp(cx, 8, innerWidth - cw - 8), clamp(cy, 8, innerHeight - ch - 8));
-      this.confirmEl.style.setProperty("--origin", corner[0] === "b" ? "bottom right" : "top right");
-      this.confirmPrev = prev;
-      (btns.find((b) => b.classList.contains("primary")) || btns[0]).focus({ preventScroll: true });
-    }
-    closeConfirm() {
-      this.confirmEl.removeAttribute("data-open");
-      this.updateFixPrompt();
-      if (this.confirmEl.contains(this.shadow.activeElement)) {
-        this.shadow.activeElement.blur();
-        if (this.confirmPrev && this.confirmPrev.isConnected && this.confirmPrev.focus) this.confirmPrev.focus({ preventScroll: true });
-      }
     }
     // ================================================================ Attachments
     async addFiles(ann, files, source) {
@@ -4875,6 +5456,7 @@ kbd {
     // Put the page back together (one original text node) and return the edited raw text.
     endEditDom(ed, keep) {
       this.editing = null;
+      this.retryRefresh();
       this.root.removeAttribute("data-editing");
       this.syncCatcher();
       if (ed.field) {
@@ -4914,8 +5496,8 @@ kbd {
       const field = !!ed.field;
       const before = field ? ed.core : ed.lead + ed.core + ed.trail;
       const coreAfter = field ? raw : raw.slice(ed.lead.length, raw.length - ed.trail.length);
-      const same = field ? raw === before : norm(coreAfter) === norm(ed.core) && coreAfter.trim() === ed.core.trim();
-      if (same) {
+      const same2 = field ? raw === before : norm(coreAfter) === norm(ed.core) && coreAfter.trim() === ed.core.trim();
+      if (same2) {
         this.announce("No change");
         this.schedule();
         return;
@@ -4964,10 +5546,9 @@ kbd {
           ann.reviewSelectors = [this.guest.selector(ed.el)];
         }
         if (this.ui.marksHidden) this.setMarksHidden(false);
-        this.batch.annotations.push(ann);
+        this.addNote(ann);
       }
-      const num = this.batch.annotations.indexOf(ann) + 1;
-      this.record(prior ? `Edit text ${num}` : `Add text edit ${num}`, [prior || { id: ann.id, index: num - 1, state: null }]);
+      this.record(prior ? `Edit text ${ann.number}` : `Add text edit ${ann.number}`, [prior || { id: ann.id, index: this.batch.annotations.indexOf(ann), state: null }]);
       if (!field) ann.edit.occurrences = this.occurrencesOf(ann, ed.node);
       ann._applied = true;
       ann._node = field ? ed.field : ed.node;
@@ -4976,8 +5557,7 @@ kbd {
       this.persist();
       this.flush();
       this.schedule();
-      const n = this.batch.annotations.indexOf(ann) + 1;
-      this.announce(`Text edit saved as note ${n}`);
+      this.announce(`Text edit saved as note ${ann.number}`);
     }
     // Where an edit lives in source: the element's markup before the edit and its parent.
     sourceOf(el) {
@@ -4996,7 +5576,7 @@ kbd {
     // The unresolved text annotation already recorded for this text node / field, if any.
     textAnnFor(el, node, attr) {
       return this.batch.annotations.find((a) => {
-        if (a.kind !== "text" || a.resolved || !this.isHere(a)) return false;
+        if (a.kind !== "text" || !this.isHere(a)) return false;
         if (attr) return a.edit.attr === attr && this.elementsOf(a)[0] === el;
         if (a.edit.attr) return false;
         const loc = this.locateEdit(a);
@@ -5036,7 +5616,7 @@ kbd {
     // Returns true when a flag changed. A live edit whose node was replaced or reset (framework
     // re-render, HMR) is flagged, never re-applied over the framework and never dropped.
     syncEdit(a) {
-      if (a.kind !== "text" || a.resolved || this.editing || this.guest?.isIdle()) return false;
+      if (a.kind !== "text" || this.editing || this.guest?.isIdle()) return false;
       const e = a.edit;
       if (a._applied) {
         const n = a._node;
@@ -5074,7 +5654,7 @@ kbd {
     }
     revertEdit(ann, { msg, before } = {}) {
       if (this.active?.ann === ann) this.closeActive(false, true);
-      const n = this.batch.annotations.indexOf(ann) + 1;
+      const n = ann.number;
       const entry = this.record(`Revert text edit ${n}`, [before || this.stateOf(ann)]);
       this.unapplyEdit(ann);
       this.batch.annotations = this.batch.annotations.filter((a) => a !== ann);
@@ -5123,7 +5703,7 @@ kbd {
     drawEdits() {
       const boxes = [];
       for (const a of this.batch.annotations) {
-        if (a.kind !== "text" || a.resolved || a.detached || !a._applied || this.ui.collapsed || this.settling || !this.isHere(a)) continue;
+        if (a.kind !== "text" || a.detached || !a._applied || this.ui.collapsed || this.settling || !this.isHere(a)) continue;
         for (const r of this.editRects(a)) {
           if (r.bottom < 0 || r.top > innerHeight) continue;
           boxes.push([r, this.active?.ann === a]);
@@ -5139,13 +5719,19 @@ kbd {
       } else this.ering.removeAttribute("data-on");
     }
     // ================================================================ Popover
+    syncPopStatus(ann) {
+      this.popRevert.style.display = ann.kind === "text" ? "" : "none";
+      this.popResolve.style.display = ann.draft ? "none" : "";
+      this.pop.setAttribute("aria-label", "Note");
+      this.renderReview(ann);
+    }
     openPop(ann) {
       this.cancelMove();
       if (this.active && this.active.ann !== ann) this.closeActive(true, true);
       this.togglePanel(null);
       this.active = { ann, before: ann.draft || !this.batch.annotations.includes(ann) ? null : this.stateOf(ann) };
-      const idx = this.batch.annotations.indexOf(ann);
-      this.popNum.textContent = String(idx >= 0 ? idx + 1 : this.batch.annotations.length + 1);
+      this.popNum.textContent = String(ann.number ?? this.creationDraft().nextNumber);
+      this.popDelete.setAttribute("aria-label", "Delete note " + this.popNum.textContent);
       const t = ann.targets[0];
       let titleText = KIND_LABEL[ann.kind];
       let sub = "";
@@ -5160,7 +5746,7 @@ kbd {
         titleText = `${ed.attr === "placeholder" ? "Placeholder edit" : "Text edit"} on ${t.tag} \u201C${norm(ed.segment.before).slice(0, 28) || "\u2205"}\u201D`;
         sub = t.selector;
       } else {
-        titleText = `${t.component?.name ? t.component.name + " \xB7 " : ""}${shortLabel(this.elementsOf(ann)[0] || { localName: t.tag, id: "", classList: t.classes })}`;
+        titleText = `${t.component?.name ? t.component.name + " \xB7 " : ""}${shortLabel(this.elementsOf(ann)[0] || { localName: t.tag || KIND_LABEL.element, id: "", classList: t.classes || [] })}`;
         sub = t.selector + (ann.targets.length > 1 ? `  +${ann.targets.length - 1}` : "");
       }
       this.popTitle.textContent = titleText;
@@ -5170,10 +5756,8 @@ kbd {
       const isText = ann.kind === "text";
       this.popDelete.style.visibility = ann.draft ? "hidden" : "visible";
       this.popDelete.style.display = isText ? "none" : "";
-      this.popRevert.style.display = isText && !ann.resolved ? "" : "none";
-      this.popResolve.style.display = ann.draft || ann.resolved ? "none" : "";
       this.renderDiff(ann);
-      this.renderReview(ann);
+      this.syncPopStatus(ann);
       this.popNote.placeholder = isText ? "Optional note: why this wording? Paste or drop images or files here." : "What should change? Paste or drop images, videos or files here.";
       if (ann.changed) {
         delete ann.changed;
@@ -5221,62 +5805,72 @@ kbd {
     autosize() {
       const ta = this.popNote;
       ta.style.height = "auto";
-      ta.style.height = `${Math.min(180, Math.max(64, ta.scrollHeight))}px`;
+      ta.style.height = `${Math.min(180, Math.max(48, ta.scrollHeight))}px`;
     }
     // save=true keeps edits; drafts with nothing in them vanish either way.
     closeActive(save, silent) {
       const a = this.active;
       if (!a) return;
+      this.cancelDelete?.();
       const ann = a.ann;
       if (save) ann.note = this.popNote.value;
-      if (this.review && !this.reviewing && this.review.current === ann.id && !ann._leaving) this.review = null;
+      if (this.review && !this.reviewing && this.review.current === ann.id) this.review = null;
       this.pop.removeAttribute("data-open");
       if (this.pop.contains(this.shadow.activeElement)) this.shadow.activeElement.blur();
       this.active = null;
       const empty = !ann.note.trim() && !ann.attachments.length && ann.kind !== "text";
       const b = a.before;
       const edited = b && this.batch.annotations.includes(ann) && (b.state.note !== ann.note || JSON.stringify(attIds(b.state)) !== JSON.stringify(attIds(ann)));
-      if (edited) this.record(`${!ann.draft && empty && save ? "Delete" : "Edit"} note ${b.index + 1}`, [b]);
+      if (edited) this.record(`${!ann.draft && empty && save ? "Delete" : "Edit"} note ${ann.number}`, [b]);
       if (ann.draft && !empty && save) this.changed(ann);
       else if (!ann.draft && empty && save) this.batch.annotations = this.batch.annotations.filter((x) => x !== ann);
-      this.selection = [];
       this.persist();
       this.flush();
       this.schedule();
       if (!silent && this.mode) this.announce("Saved. Keep pointing, or Esc to stop.");
     }
     // ================================================================ Panels: list + menu
-    togglePanel(name) {
+    toggleNotes() {
+      if (this.panel === "list") return this.togglePanel(null);
+      this.togglePanel("list", this.batch.annotations.length ? "batch" : "history");
+    }
+    togglePanel(name, tab = "batch") {
+      this.cancelDelete?.();
+      if (name === "list" && this.panel === "list" && this.tab !== tab) {
+        this.setTab(tab);
+        return (tab === "history" ? this.tabHist : this.tabBatch).focus({ preventScroll: true });
+      }
       if (this.guest && name === "menu") return;
       const next = name && this.panel === name ? null : name;
       if (this.panel === next) return;
       const focus = this.shadow.activeElement;
       const back = (el) => (this.compact ? this.btn.overflow : el).focus({ preventScroll: true });
       if (focus && this.panel === "menu" && this.menu.contains(focus)) back(this.more);
-      if (focus && this.panel === "list" && this.list.contains(focus)) back(this.btn.list);
+      if (focus && this.panel === "list" && this.list.contains(focus)) back(this.btn.history);
       if (focus && this.panel === "overflow" && this.omenu.contains(focus)) this.btn.overflow.focus({ preventScroll: true });
+      this.previewHistory();
+      this.historySelection = null;
       this.list.removeAttribute("data-open");
       this.menu.removeAttribute("data-open");
       this.omenu.removeAttribute("data-open");
-      this.btn.list.setAttribute("aria-pressed", "false");
+      this.btn.history.setAttribute("aria-pressed", String(next === "list"));
+      this.btn.history.setAttribute("aria-expanded", String(next === "list"));
       this.more.setAttribute("aria-expanded", "false");
       this.btn.overflow.setAttribute("aria-expanded", "false");
       this.panel = next;
       if (next === "list") {
         this.closeActive(true, true);
         this.setMode(null);
-        this.btn.list.setAttribute("aria-pressed", "true");
-        this.renderList();
         this.list.setAttribute("data-open", "");
-        this.placeNear(this.list);
-        (this.lBody.querySelector(".item, .btn") || this.tabBatch).focus({ preventScroll: true });
+        this.setTab(tab);
+        if (this.toast.hasAttribute("data-open")) this.placeToast();
+        (this.lBody.querySelector(".history-note, .item, .btn") || (tab === "history" ? this.tabHist : this.tabBatch)).focus({ preventScroll: true });
       } else if (next === "menu") {
         this.renderMenu();
         this.more.setAttribute("aria-expanded", "true");
         this.menu.setAttribute("data-open", "");
         this.placeNear(this.menu, this.send);
-        this.menuList.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
-        this.checkCompanion().then(() => !this.destroyed && this.panel === "menu" && this.renderMenu(true));
+        this.focusChoice();
       } else if (next === "overflow") {
         this.renderOverflow();
         this.btn.overflow.setAttribute("aria-expanded", "true");
@@ -5287,6 +5881,8 @@ kbd {
       this.updateFixPrompt();
     }
     setTab(tab) {
+      this.previewHistory();
+      this.historySelection = null;
       this.tab = tab;
       this.tabBatch.setAttribute("aria-selected", String(tab === "batch"));
       this.tabHist.setAttribute("aria-selected", String(tab === "history"));
@@ -5295,15 +5891,13 @@ kbd {
     }
     renderList() {
       const b = this.batch;
-      const open = b.annotations.filter((a) => !a.resolved);
+      const open = b.annotations;
       const n = open.length;
       const nAtt = allAtts(b).length;
       const nNew = open.filter((a) => isNewSinceCopy(b, a)).length;
-      this.lCount.textContent = `Round ${b.round || 1}${b.copiedAt ? " \xB7 copied" : ""} \xB7 ${plural(n, "note")}${nNew ? ` \xB7 ${nNew} new since copy` : ""} \xB7 ${plural(nAtt, "file")}`;
-      this.lFootInfo.textContent = "";
-      for (const el of [this.lClear, this.lComplete]) el.style.display = this.tab === "batch" ? "" : "none";
-      this.lClear.disabled = !b.annotations.length;
-      this.lComplete.disabled = !b.annotations.length;
+      this.lCount.textContent = `${plural(n, "note")}${nNew ? ` \xB7 ${nNew} new since copy` : ""} \xB7 ${plural(nAtt, "file")}`;
+      this.lFoot.style.display = this.tab === "batch" ? "" : "none";
+      this.list.toggleAttribute("data-history", this.tab === "history" && !!this.history.length);
       if (this.tab === "history") return this.renderHistory();
       const nodes = [];
       if (!b.annotations.length) {
@@ -5312,32 +5906,29 @@ kbd {
             "div",
             { class: "empty" },
             h("b", null, this.guest ? "Point, describe, share" : "Point, describe, copy"),
-            this.guest ? "Notes stay here until you choose to share them." : "Notes collect here. Copying keeps them on the page until you resolve them or complete the round.",
+            this.guest ? "Notes stay here until you choose to share them." : "Open notes appear here. Resolved notes move to History.",
             h(
               "div",
               { class: "steps" },
               h("div", { class: "row" }, h("span", { class: "n" }, "1"), "Point at a spot or drag an area", h("kbd", null, "C")),
               h("div", { class: "row" }, h("span", { class: "n" }, "2"), this.guest ? "Describe it, optionally attach an image" : "Describe it, paste or drop files", h("kbd", null, `${modKey}V`)),
-              h("div", { class: "row" }, h("span", { class: "n" }, "3"), this.guest ? "Preview and share feedback" : "Copy the round for chat", h("kbd", null, `${modKey}\u21E7C`))
+              h("div", { class: "row" }, h("span", { class: "n" }, "3"), this.guest ? "Preview and share feedback" : this.defaultChoice().label, h("kbd", null, modEnter))
             )
           )
         );
       } else {
-        const row = (a, i) => {
+        const row = (a) => {
           const t = a.targets[0];
           const where = a.kind === "point" ? `Point ${a.point.x},${a.point.y}${t ? " \xB7 " + t.selector : ""}` : a.kind === "area" ? `Area ${a.area.w}\xD7${a.area.h} \xB7 ${plural(a.targets.length, "element")}` : a.kind === "text" ? `Text edit \xB7 ${t.selector}` : (t.component?.name ? t.component.name + " \xB7 " : "") + t.selector;
           const edited = a.kind === "text" ? `\u201C${norm(a.edit.segment.before)}\u201D \u2192 \u201C${norm(a.edit.segment.after)}\u201D` : null;
           const tags = [];
-          if (a.resolved) tags.push(h("span", { class: "tag" }, "Resolved"));
-          else {
-            if (a.changed) tags.push(h("span", { class: "tag", "data-tone": "changed" }, a.edit?.landed ? "Likely fixed, check it" : "Changed, check it"));
-            if (isNewSinceCopy(b, a)) tags.push(h("span", { class: "tag" }, "New since copy"));
-            else if (a.copiedAt) tags.push(h("span", { class: "tag" }, "Copied"));
-          }
+          if (a.changed) tags.push(h("span", { class: "tag", "data-tone": "changed" }, a.edit?.landed ? "Likely fixed, check it" : "Changed, check it"));
+          if (isNewSinceCopy(b, a)) tags.push(h("span", { class: "tag" }, "New since copy"));
+          else if (a.copiedAt) tags.push(h("span", { class: "tag" }, "Copied"));
           const item = h(
             "button",
             { class: "item", type: "button", "data-id": a.id, "data-detached": a.detached ? "" : null },
-            h("span", { class: "num" }, String(i + 1)),
+            h("span", { class: "num" }, String(a.number)),
             h(
               "span",
               { class: "meta" },
@@ -5348,19 +5939,17 @@ kbd {
               a.attachments.length ? h("span", { class: "thumbs sm" }, a.attachments.slice(0, 6).map((att) => this.thumb(att, { small: true }))) : null
             )
           );
-          if (!a.resolved && !a.detached) item.addEventListener("click", () => this.goToNote(a));
+          if (!a.detached) item.addEventListener("click", () => this.goToNote(a));
           else item.addEventListener("click", () => this.openPopDetached(a));
-          const act = a.resolved ? h("button", { class: "ib sm", type: "button", "aria-label": `Undo resolve of note ${i + 1}`, title: "Undo resolve", "data-unresolve": a.id }, icon("undo")) : h("button", { class: "ib sm", type: "button", "aria-label": `Resolve note ${i + 1}`, title: "Resolve", "data-resolve": a.id }, icon("check"));
+          const act = h("button", { class: "ib sm", type: "button", "aria-label": `Resolve note ${a.number}`, title: "Resolve", "data-resolve": a.id }, icon("check"));
           act.addEventListener("click", (e) => {
             e.stopPropagation();
-            a.resolved ? this.unresolveAnn(a) : this.resolveAnn(a);
+            this.resolveAnn(a);
           });
-          return h("div", { class: "irow", "data-resolved": a.resolved ? "" : null }, item, act);
+          return h("div", { class: "irow" }, item, act);
         };
-        const idx = new Map(b.annotations.map((a, i) => [a, i]));
-        const active = b.annotations.filter((a) => !a.resolved && !a.detached);
-        const detached = b.annotations.filter((a) => !a.resolved && a.detached);
-        const resolved = b.annotations.filter((a) => a.resolved);
+        const active = b.annotations.filter((a) => !a.detached);
+        const detached = b.annotations.filter((a) => a.detached);
         const routeOf = (a) => a.route || this.route;
         const groups = /* @__PURE__ */ new Map([[this.route, []]]);
         for (const a of active) (groups.get(routeOf(a)) || groups.set(routeOf(a), []).get(routeOf(a))).push(a);
@@ -5370,70 +5959,365 @@ kbd {
             const here = route === this.route;
             nodes.push(
               h("div", { class: "sec route", "data-route": route, "data-current": here ? "" : null, title: here ? "This page" : `On ${route}: click a note to go there` }, h("span", { class: "rt" }, route), h("span", { class: "rc" }, String(list.length)), here ? h("span", { class: "rh" }, "here") : null),
-              ...list.map((a) => row(a, idx.get(a)))
+              ...list.map(row)
             );
           }
-        } else nodes.push(...active.map((a) => row(a, idx.get(a))));
-        if (detached.length) nodes.push(h("div", { class: "sec", "data-sec": "detached" }, `Detached \xB7 target not found (${detached.length})`), ...detached.map((a) => row(a, idx.get(a))));
-        if (resolved.length) nodes.push(h("div", { class: "sec", "data-sec": "resolved" }, `Resolved (${resolved.length})`), ...resolved.map((a) => row(a, idx.get(a))));
+        } else nodes.push(...active.map(row));
+        if (detached.length) nodes.push(h("div", { class: "sec", "data-sec": "detached" }, `Detached \xB7 target not found (${detached.length})`), ...detached.map(row));
       }
       this.lBody.replaceChildren(...nodes);
     }
-    // Detached / resolved notes have no pin: open the popover centred so the note stays editable.
+    // Detached notes have no pin: open the popover centred so the note stays editable.
     openPopDetached(ann) {
       this.togglePanel(null);
       this.openPop(ann);
     }
-    renderHistory() {
-      if (!this.history.length) {
-        this.lBody.replaceChildren(h("div", { class: "empty" }, h("b", null, "No completed rounds yet"), "Complete round archives the round here so you can copy it again later."));
+    historyGeometry(a) {
+      if (!this.isHere(a)) return null;
+      const element = ON_ELEMENT(a);
+      if (!element && !canRestore(a)) return null;
+      if (!element && !a.anchor) return this.geom(a);
+      if (!element && (!Number.isFinite(a.anchor.dx) || !Number.isFinite(a.anchor.dy))) return null;
+      let fallback;
+      for (const target of element ? a.targets : [a.anchor]) {
+        const el = resolve(target?.selector);
+        if (!el || getComputedStyle(el).visibility !== "visible" || el.checkVisibility?.({ opacityProperty: true }) === false) continue;
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        const g = element ? { x: r.left, y: r.top, w: r.width, h: r.height, target } : { x: r.left + target.dx, y: r.top + target.dy, w: a.area?.w || 0, h: a.area?.h || 0 };
+        g.clip = this.historyClip(el, g);
+        if (!g.clip && this.historyInView(g)) return g;
+        if (!fallback || fallback.clip && !g.clip) fallback = g;
+      }
+      return fallback || null;
+    }
+    historyInView({ x, y, w, h: h2 }) {
+      return (w ? x + w > 0 : x >= 0) && x < innerWidth && (h2 ? y + h2 > 0 : y >= 0) && y < innerHeight;
+    }
+    // Measure from the inside out. The spot may be far from the edge of a large anchor,
+    // so reveal the actual point or rectangle, not just its containing element.
+    historyClip(el, { x, y, w, h: h2 }) {
+      const steps = [];
+      const delta = (pos, size, start, span, overflow) => {
+        if (overflow === "visible") return 0;
+        const end = start + span;
+        if (pos >= start && pos + size <= end && pos < end) return 0;
+        if (!["auto", "scroll"].includes(overflow) || size > span) return null;
+        const pad2 = Math.min(10, (span - size) / 2);
+        return pos - clamp(pos, start + pad2, end - size - pad2);
+      };
+      for (let p = el.parentElement; p && p !== document.scrollingElement; p = p.parentElement) {
+        const { overflowX, overflowY } = getComputedStyle(p);
+        if (overflowX === "visible" && overflowY === "visible") continue;
+        const r = p.getBoundingClientRect();
+        const dx = delta(x, w, r.left + p.clientLeft, p.clientWidth, overflowX);
+        const dy = delta(y, h2, r.top + p.clientTop, p.clientHeight, overflowY);
+        if (dx === null || dy === null) return { blocked: true };
+        if (!dx && !dy) continue;
+        const left = clamp(dx, -p.scrollLeft, p.scrollWidth - p.clientWidth - p.scrollLeft);
+        const top = clamp(dy, -p.scrollTop, p.scrollHeight - p.clientHeight - p.scrollTop);
+        steps.push({ el: p, left, top });
+        x -= left;
+        y -= top;
+      }
+      return steps.length ? { steps, x, y } : null;
+    }
+    historyStatus(a, g) {
+      if (!this.isHere(a)) return "On " + a.route;
+      if (!g) return "Target not found";
+      return g.clip ? "Target is outside the visible area" : "";
+    }
+    historyIdentity(v, full = false) {
+      return v.round ? (full ? "Round " : "R") + v.round + " \xB7 #" + v.number : snapshotLabel(v);
+    }
+    previewHistory(v, status, g) {
+      this.historyPreview?.remove();
+      this.historyPreview = null;
+      this.previewAnn = v ? { v, status } : null;
+      if (v) this.positionHistoryPreview(g);
+    }
+    revealHistorySpot({ x, y, w, h: h2, clip }) {
+      if (clip?.blocked) return;
+      const behavior = prefersReducedMotion() ? "instant" : "smooth";
+      if (clip) {
+        for (const { el, left, top } of clip.steps) el.scrollBy({ left, top, behavior });
+        x = clip.x;
+        y = clip.y;
+      }
+      const obstacles = [this.list, this.toolbar].map((el) => el.getBoundingClientRect());
+      if (this.historyInView({ x, y, w, h: h2 }) && !obstacles.some((r) => Math.max(0, x) >= r.left && Math.min(innerWidth, x + w) <= r.right && Math.max(0, y) >= r.top && Math.min(innerHeight, y + h2) <= r.bottom)) return;
+      const doc = document.scrollingElement;
+      const distances = (centre, span, start, end, scroll, extent) => [centre, span / 2, ...obstacles.flatMap((r) => [r[start] / 2, (span + r[end]) / 2])].map((pos) => clamp(centre - pos, -scroll, extent - span - scroll));
+      const xs = distances(x + w / 2, innerWidth, "left", "right", scrollX, doc.scrollWidth);
+      const ys = distances(y + h2 / 2, innerHeight, "top", "bottom", scrollY, doc.scrollHeight);
+      const halfW = Math.max(8, w / 2), halfH = Math.max(8, h2 / 2);
+      let best = 0, move;
+      for (const left of xs) for (const top of ys) {
+        const cx = x + w / 2 - left, cy = y + h2 / 2 - top;
+        const l = Math.max(0, cx - halfW), r = Math.min(innerWidth, cx + halfW);
+        const t = Math.max(0, cy - halfH), b = Math.min(innerHeight, cy + halfH);
+        if (r <= l || b <= t) continue;
+        let visible = (r - l) * (b - t);
+        for (const box2 of obstacles) visible -= Math.max(0, Math.min(r, box2.right) - Math.max(l, box2.left)) * Math.max(0, Math.min(b, box2.bottom) - Math.max(t, box2.top));
+        if (visible > best) {
+          best = visible;
+          move = { left, top, behavior };
+        }
+      }
+      if (move && (move.left || move.top)) scrollBy(move);
+    }
+    positionHistoryPreview(g = this.historyGeometry(this.previewAnn.v.ann)) {
+      const { v, status } = this.previewAnn;
+      const a = v.ann;
+      if (status) {
+        const message = this.historyStatus(a, g);
+        if (status.textContent !== message) status.textContent = message;
+      }
+      if (!g || g.clip) {
+        this.historyPreview?.remove();
+        this.historyPreview = null;
         return;
       }
-      const target = this.targets.get(this.ui.target);
-      this.lBody.replaceChildren(
-        ...this.history.map((hb) => {
-          const copies = hb.copies || [];
-          const last = copies[copies.length - 1];
-          const again = h("button", { class: "btn", type: "button", title: this.guest ? "Preview this round" : `Run \u201C${target.label}\u201D on this batch` }, icon("resend"), this.guest ? "Share feedback" : "Copy");
-          again.addEventListener("click", (e) => {
-            e.stopPropagation();
-            this.primaryAction(hb);
-          });
-          const del = h("button", { class: "ib sm", type: "button", "aria-label": "Delete from history" }, icon("trash"));
-          del.addEventListener("click", async (e) => {
-            e.stopPropagation();
-            del.disabled = true;
-            try {
-              await this.store.deleteBatch(hb.id);
-            } catch (error) {
-              del.disabled = false;
-              if (!this.destroyed) this.showToast({ msg: "Could not delete the round from History", detail: error?.message || "Try again.", error: true });
-              return;
-            }
-            this.history = this.history.filter(({ id }) => id !== hb.id);
-            this.releaseBlobs(blobIds(hb));
-            if (!this.destroyed) this.renderList();
-          });
-          return h(
-            "div",
-            { class: "item", tabindex: "0", "data-id": hb.id },
-            h(
-              "span",
-              { class: "meta" },
-              h("span", { class: "n" }, `${hb.round ? `Round ${hb.round} \xB7 ` : ""}${plural(hb.annotations.length, "note")} \xB7 ${plural(allAtts(hb).length, "file")}`),
-              h("span", { class: "s" }, hb.page?.route || ""),
-              h(
-                "span",
-                { class: "status" },
-                h("i"),
-                hb.completedAt ? `Completed \xB7 ${fmtTime(hb.completedAt)}${copies.length ? ` \xB7 copied ${copies.length}\xD7` : " \xB7 never copied"}${hb.carried ? ` \xB7 ${hb.carried} carried` : ""}` : `Copied ${last ? `\xB7 ${last.label}` : ""} \xB7 ${fmtTime(hb.copiedAt)}${copies.length > 1 ? ` \xB7 ${copies.length}\xD7` : ""}`
-              )
-            ),
-            again,
-            del
-          );
-        })
+      if (!this.historyPreview) {
+        this.historyPreview = h(
+          "div",
+          { class: "history-preview", "aria-hidden": "true", "data-kind": a.kind },
+          h("span", { class: "num" }, this.historyIdentity(v))
+        );
+        this.root.insertBefore(this.historyPreview, this.list);
+      }
+      const label = this.historyPreview.firstChild;
+      const r = a.kind === "point" ? 8 : 0;
+      const x = g.x - r, y = g.y - r;
+      Object.assign(this.historyPreview.style, {
+        left: x + "px",
+        top: y + "px",
+        width: (2 * r || g.w) + "px",
+        height: (2 * r || g.h) + "px"
+      });
+      label.hidden = !this.historyInView(g);
+      if (label.hidden) return;
+      const width = label.offsetWidth, height = label.offsetHeight;
+      const panel = this.list.getBoundingClientRect();
+      const right = g.x + r + width + 6;
+      const left = right > innerWidth || right > panel.left && g.x < panel.left && g.y >= panel.top && g.y <= panel.bottom;
+      const lx = left ? x - width - 2 : x + 2 * r;
+      const ly = y < height + 10 ? y + 2 * r + 5 : y - height - 5;
+      Object.assign(label.style, {
+        left: clamp(lx, 4, innerWidth - width - 4) - x + "px",
+        top: clamp(ly, 4, innerHeight - height - 4) - y + "px"
+      });
+    }
+    historyContent(a, row = false) {
+      const note = a.note.trim();
+      const muted = !note && !a.edit?.segment;
+      return h(
+        row ? "span" : "div",
+        { class: (row ? "n" : "history-content") + (muted ? " muted" : "") },
+        row && note ? note : snapshotText(a)
       );
+    }
+    historyRow(group) {
+      const v = group.versions[0];
+      const a = v.ann;
+      const clear = () => {
+        if (this.previewAnn?.v === v) this.previewHistory();
+      };
+      return h(
+        "button",
+        {
+          class: "history-note",
+          type: "button",
+          "data-history-key": group.key,
+          // A stationary pointer over a newly rendered list (e.g. Back) isn't a new preview request.
+          onpointermove: (e) => {
+            if (e.pointerType !== "touch" && this.previewAnn?.v !== v && matchMedia("(hover: hover) and (pointer: fine)").matches)
+              this.previewHistory(v);
+          },
+          onpointerleave: clear,
+          onblur: clear,
+          onfocus: (e) => {
+            if (e.target.matches(":focus-visible") || matchMedia("(pointer: fine)").matches) this.previewHistory(v);
+          },
+          onclick: () => {
+            this.historySelection = { key: group.key, version: v, scroll: this.lBody.scrollTop };
+            this.renderHistory("open");
+          }
+        },
+        this.historyContent(a, true),
+        h(
+          "span",
+          { class: "when" },
+          h("b", null, this.historyIdentity(v)),
+          v.at ? " \xB7 " + fmtTime(v.at) : "",
+          a.attachments.length ? " \xB7 " + plural(a.attachments.length, "file") : ""
+        ),
+        icon("chevron")
+      );
+    }
+    keepHistoryFocusVisible(control) {
+      const panel = this.lBody.getBoundingClientRect();
+      const r = control.getBoundingClientRect();
+      const scale = panel.height / this.lBody.offsetHeight;
+      const top = (r.top - panel.top) / scale - 4;
+      const bottom = (r.bottom - panel.bottom) / scale + 4;
+      if (top < 0) this.lBody.scrollTop += top;
+      else if (bottom > 0) this.lBody.scrollTop += bottom;
+    }
+    renderHistoryDetail(group, index, v, reveal) {
+      const selection = this.historySelection;
+      const a = v.ann;
+      const focused = this.shadow.activeElement;
+      const action = (label, onclick, attrs) => h("button", { type: "button", class: "btn", onclick, ...attrs }, label);
+      const back = action(icon("chevron"), () => {
+        this.historySelection = null;
+        this.renderHistory();
+        this.lBody.scrollTop = selection.scroll;
+        this.lBody.querySelectorAll(".history-note")[index]?.focus({ preventScroll: true });
+        this.previewHistory();
+      }, { class: "ib", "aria-label": "Back", title: "Back" });
+      const existing = this.batch.annotations.find((n) => n.id === restoreId(v));
+      let geometry = this.historyGeometry(a);
+      if (reveal && !existing && geometry) {
+        this.revealHistorySpot(geometry);
+        geometry = this.historyGeometry(a);
+      }
+      const message = this.historyStatus(a, geometry);
+      const status = h("div", { class: "history-status", role: "status", "aria-live": "polite" }, reveal ? null : message);
+      const go = !this.isHere(a) && sameOriginPath(a.route, location.origin) ? action(h("span", null, "Go to " + a.route), () => this.goToNote({ route: a.route }), { title: a.route }) : null;
+      let primary;
+      if (existing) primary = action("Focus note", () => this.focusHistoryNote(existing), { class: "btn primary" });
+      else if (canRestore(a)) primary = action("Restore as #" + this.restoreNumber(v), () => this.restoreHistory(v), { class: "btn primary" });
+      const labels = group.versions.map(snapshotLabel);
+      const repeated = new Set(labels).size < labels.length;
+      const versions = group.versions.map((version, i) => {
+        const label = labels[i] + (repeated ? " \xB7 v" + (labels.length - i) : "");
+        return action(label, () => {
+          selection.version = version;
+          this.renderHistory("version");
+        }, {
+          "data-version": version.batchId + ":" + version.index,
+          "aria-pressed": String(version === v),
+          title: version.at ? fmtTime(version.at) : null
+        });
+      });
+      const detail = h(
+        "div",
+        { class: "history-detail" },
+        h("div", { class: "history-heading" }, back, h("h3", null, this.historyIdentity(v, true))),
+        this.historyContent(a),
+        a.attachments.length ? h(
+          "ul",
+          { class: "history-files", "aria-label": "Attachments" },
+          a.attachments.map((file) => h("li", null, icon("clip"), file.name || file.id || "Attachment"))
+        ) : null,
+        h(
+          "div",
+          { class: "history-dates" },
+          a.created ? h("div", null, "Created ", fmtTime(a.created)) : null,
+          v.at ? h("div", null, v.resolved ? "Resolved " : "Archived ", fmtTime(v.at)) : null
+        ),
+        status,
+        versions.length > 1 ? h(
+          "div",
+          { class: "history-actions", role: "group", "aria-label": "Versions" },
+          h("b", null, "Versions"),
+          versions
+        ) : null,
+        h(
+          "div",
+          { class: "history-actions" },
+          go,
+          existing ? h("small", null, "Open as #" + existing.number) : null,
+          primary || h("small", null, "This snapshot is incomplete and can\u2019t be restored.")
+        )
+      );
+      let focus;
+      if (reveal === "open") focus = back;
+      else if (reveal === "version") focus = versions[group.versions.indexOf(v)];
+      else if (this.lBody.contains(focused)) {
+        if (focused.matches(".primary")) focus = primary || back;
+        else if (focused.dataset.version && versions.length > 1) focus = versions.find((b) => b.dataset.version === focused.dataset.version) || back;
+        else focus = focused.matches(".btn") && go ? go : back;
+      }
+      this.lBody.replaceChildren(detail);
+      if (reveal === "open") this.lBody.scrollTop = 0;
+      focus?.focus({ preventScroll: true });
+      if (reveal && message) status.textContent = message;
+      if (reveal === "version") this.keepHistoryFocusVisible(focus);
+      if (!existing && this.isHere(a)) this.previewHistory(v, status, geometry);
+    }
+    focusHistoryNote(a) {
+      if (a.detached || !this.isHere(a) && !sameOriginPath(a.route, location.origin)) return this.openPopDetached(a);
+      this.goToNote(a);
+    }
+    restoreNumber(v, b = this.creationDraft()) {
+      const original = this.history.find((h2) => h2.id === roundId(b))?.annotations.find((a) => a.id === restoreId(v));
+      return original?.number ?? b.nextNumber;
+    }
+    async restoreHistory(v) {
+      if (this.archiving || !canRestore(v.ann)) return;
+      const existing = this.batch.annotations.find((a2) => a2.id === restoreId(v));
+      if (existing) return this.showToast({
+        msg: "Open as #" + existing.number,
+        action: { label: "Focus note", fn: () => this.focusHistoryNote(existing) }
+      });
+      const b = this.creationDraft();
+      const a = restoredNote(v, Date.now());
+      if (ON_ELEMENT(a) && a.targets.length > 1) {
+        const i = a.targets.indexOf(this.historyGeometry(a)?.target);
+        if (i > 0) a.targets.unshift(...a.targets.splice(i, 1));
+      }
+      if (a.anchor && !ON_ELEMENT(a) && this.isHere(a) && !this.anchorOf(a)) {
+        a.detached = true;
+        a.fp = { sel: a.anchor.selector, missing: true };
+      } else if (needsElementDescription(a)) {
+        const sel = a.targets[0].selector;
+        const el = this.isHere(a) && resolve(sel);
+        if (el) this.restoreElementTarget(a, el);
+        else {
+          if (this.isHere(a)) a.detached = true;
+          a.fp = { sel, missing: true };
+        }
+      } else a.fp = this.fingerprint(a);
+      a.number = this.restoreNumber(v, b);
+      const annotations = [...b.annotations, a].sort((a2, b2) => a2.number - b2.number);
+      const next = { ...b, annotations, nextNumber: Math.max(b.nextNumber, a.number + 1) };
+      const change = { id: roundId(b), sourceId: v.batchId };
+      if (!await this.commit(next, change, "Could not restore note")) return;
+      this.batch = next;
+      const entry = this.record("Restore note " + a.number, [{ id: a.id, index: annotations.indexOf(a), state: null }]);
+      entry.change = change;
+      if (a.kind === "text" && this.isHere(a)) this.syncEdit(a);
+      this.persist(false);
+      this.layout();
+      this.showToast({ msg: "Restored as #" + a.number, detail: v.earlier ? "Was #" + v.number : "Was " + snapshotLabel(v), undo: () => this.undoEntry(entry) });
+    }
+    renderHistory(reveal) {
+      const focusKey = this.shadow.activeElement?.dataset.historyKey;
+      const hadPreview = !!this.previewAnn;
+      this.previewHistory();
+      if (!this.history.length) {
+        this.historySelection = null;
+        this.lBody.replaceChildren(h("div", { class: "empty" }, h("b", null, "No notes in History yet"), "Resolved notes appear here."));
+        return;
+      }
+      const groups = historyNotes(this.history, this.batch.round);
+      const selected = this.historySelection;
+      const index = selected ? groups.findIndex((g) => g.key === selected.key) : -1;
+      const version = groups[index]?.versions.find((v) => v.batchId === selected.version.batchId && v.index === selected.version.index);
+      if (version) return this.renderHistoryDetail(groups[index], index, version, reveal);
+      this.historySelection = null;
+      this.lBody.replaceChildren(...groups.map((group) => this.historyRow(group)));
+      if (focusKey) {
+        const i = groups.findIndex((g) => g.key === focusKey);
+        const row = this.lBody.children[i];
+        if (!row) return this.tabHist.focus({ preventScroll: true });
+        row.focus({ preventScroll: true });
+        this.keepHistoryFocusVisible(row);
+        if (!hadPreview) this.previewHistory();
+        else if (!this.previewAnn) this.previewHistory(groups[i].versions[0]);
+      }
     }
     focusAnn(ann) {
       this.togglePanel(null);
@@ -5443,7 +6327,9 @@ kbd {
       const smooth = !prefersReducedMotion();
       if (el) el.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" });
       else if (pageY != null && (!g || g.y < 0 || g.y > innerHeight)) scrollTo({ top: pageY - innerHeight / 3, behavior: smooth ? "smooth" : "auto" });
-      this.after(() => this.openPop(ann), smooth ? 300 : 0);
+      this.after(() => {
+        if (this.batch.annotations.includes(ann) && this.isHere(ann)) this.openPop(ann);
+      }, smooth ? 300 : 0);
     }
     async checkCompanion() {
       if (!this.companionUrl) return this.companion = { ok: false, disabled: true, at: Date.now() };
@@ -5465,67 +6351,70 @@ kbd {
       }
       return this.companion = info;
     }
+    defaultTarget() {
+      return this.targets.get(!this.guest && this.ui.target === chatResolve.id ? "chat" : this.ui.target);
+    }
+    defaultChoice() {
+      return this.ui.target === chatResolve.id ? chatResolve : this.defaultTarget() || this.targets.get("chat");
+    }
+    focusChoice() {
+      const selected = this.menuList.querySelector('[aria-checked="true"]:enabled');
+      (selected || this.menuList.querySelector(".mi:enabled"))?.focus({ preventScroll: true });
+    }
     renderMenu(checked) {
       const comp = this.companion;
-      const items = this.targets.list().map((t) => {
+      const targets = this.targets.list().filter(inMenu);
+      if (!checked && targets.some((t) => t.requires)) {
+        this.checkCompanion().then(() => !this.destroyed && this.panel === "menu" && this.renderMenu(true));
+      }
+      const choice = (t) => {
         let note = t.description;
-        let disabled = false;
+        let disabled = !!t.requires;
         if (checked && t.requires) {
-          if (comp?.disabled) note = "Needs the local companion \xB7 not on this page", disabled = true;
-          else if (!comp?.ok) note = "Companion offline \xB7 npm run serve", disabled = true;
-          else if (t.requires === "companion-mac" && comp.platform !== "darwin") note = "macOS companion only", disabled = true;
+          if (comp?.disabled) note = "Needs the local companion \xB7 not on this page";
+          else if (!comp?.ok) note = "Companion offline \xB7 npm run serve";
+          else if (t.requires === "companion-mac" && comp.platform !== "darwin") note = "macOS companion only";
+          else disabled = false;
         }
         const sel = t.id === this.ui.target;
         const b = h(
           "button",
-          { class: "mi", type: "button", role: "menuitemradio", "aria-checked": String(sel), disabled, "data-target": t.id, title: note },
+          { class: "mi", type: "button", role: "menuitemradio", "aria-label": t.label, "aria-checked": String(sel), disabled, "data-target": t.id, title: note },
           icon(t.icon),
           h("span", { class: "tx" }, h("span", { class: "t" }, t.label), h("span", { class: "d" }, note)),
           h("span", { class: "ck" }, sel ? icon("check") : null)
         );
+        if (t === chatResolve) b.dataset.action = "copy-resolve";
         b.addEventListener("click", () => {
-          if (t.finishes) {
-            this.ui.target = t.id;
-            this.store.saveUI(this.ui);
-            this.renderGo();
-          }
+          if (b.disabled) return;
+          this.ui.target = t.id;
+          this.store.saveUI(this.ui);
+          this.renderGo();
           this.togglePanel(null);
-          this.runTarget(t);
         });
         return b;
-      });
-      const only = !!this.ui.routeOnly;
-      const scope = h(
-        "button",
-        { class: "mi", type: "button", role: "menuitemcheckbox", "aria-checked": String(only), "data-scope": "route", title: "Copy only the notes on this route" },
-        icon("file"),
-        h("span", { class: "tx" }, h("span", { class: "t" }, "This route only"), h("span", { class: "d" }, only ? `Copy just ${this.route}` : "Off: Copy covers every route, grouped by route")),
-        h("span", { class: "ck" }, only ? icon("check") : null)
-      );
-      scope.addEventListener("click", () => {
-        this.ui.routeOnly = !this.ui.routeOnly;
-        this.store.saveUI(this.ui);
-        this.renderMenu(checked);
-        this.menuList.querySelector('[data-scope="route"]')?.focus({ preventScroll: true });
-      });
-      items.push(h("div", { class: "menu-sep", role: "separator" }), scope);
-      const focused = this.shadow.activeElement?.dataset?.target;
+      };
+      const items = targets.map(choice);
+      if (!this.guest) items.push(h("div", { class: "menu-sep", role: "separator" }), choice(chatResolve));
+      const focused = this.shadow.activeElement;
+      const fallback = focused === this.menuList.querySelector(".mi:enabled") && this.menuList.querySelector('[aria-checked="true"]:disabled');
       this.menuList.replaceChildren(...items);
-      if (focused) this.menuList.querySelector(`[data-target="${focused}"]`)?.focus({ preventScroll: true });
+      if (fallback) this.focusChoice();
+      else if (focused?.dataset?.target) items.find((b) => b.dataset.target === focused.dataset.target)?.focus({ preventScroll: true });
     }
     // '⋯ More' (compact toolbar): the secondary toolbar actions as menu items, plus the theme row.
     renderOverflow() {
-      const n = Number(this.listBadge.dataset.n || 0);
+      const n = this.batch.annotations.length;
       const hidden = !!this.ui.marksHidden;
       const item = (attrs, ic, t, d, ck) => h("button", { class: "mi", type: "button", role: "menuitem", ...attrs }, icon(ic), h("span", { class: "tx" }, h("span", { class: "t" }, t), h("span", { class: "d" }, d)), h("span", { class: "ck" }, ck ? icon("check") : null));
-      const go = this.targets.get(this.ui.target) || this.targets.get("chat");
+      const go = this.defaultChoice();
       const items = [
-        [item({ "data-more": "list" }, "list", "Notes & history", n ? `${n} open in ${this.toolbar.dataset.round || "this round"} \xB7 L` : `${this.toolbar.dataset.round || "Round 1"} \xB7 L`), () => this.togglePanel("list")],
-        [item({ "data-more": "eye", role: "menuitemcheckbox", "aria-checked": String(hidden) }, hidden ? "eyeOff" : "eye", "Hide annotations", hidden ? "Pins and areas are hidden \xB7 H" : "Pins and areas stay on the page \xB7 H", hidden), () => (this.setMarksHidden(!hidden), this.togglePanel(null))],
-        this.guest ? [item({ "data-more": "share" }, "file", "Share feedback", "Preview before downloading or sending"), () => this.primaryAction()] : [item({ "data-more": "targets" }, "chevron", "Copy with\u2026", `Now: ${go.label} \xB7 targets and Export .zip`), () => this.togglePanel("menu")]
+        [item({ "data-more": "eye", role: "menuitemcheckbox", "aria-checked": String(hidden) }, hidden ? "eyeOff" : "eye", hidden ? "Show annotations" : "Hide annotations", hidden ? "Pins and areas are hidden \xB7 H" : "Pins and areas stay on the page \xB7 H", hidden), () => (this.setMarksHidden(!hidden), this.togglePanel(null))],
+        [item({ "data-more": "history" }, "history", "Batch and History", `${n} open \xB7 Batch (L)`), () => this.toggleNotes()]
       ];
-      for (const [b, fn] of items) b.addEventListener("click", fn);
-      this.omenuList.replaceChildren(...items.slice(0, 2).map((x) => x[0]), h("div", { class: "menu-sep", role: "separator" }), items[2][0]);
+      const target = this.guest ? [item({ "data-more": "share" }, "file", "Share feedback", "Preview before downloading or sending"), () => this.primaryAction()] : [item({ "data-more": "targets" }, "chevron", "Copy or export", `Now: ${go.label} \xB7 ${modEnter}`), () => this.togglePanel("menu")];
+      for (const [b, fn] of [...items, target]) b.addEventListener("click", fn);
+      this.omenuList.replaceChildren(...items.map(([b]) => b), h("div", { class: "menu-sep", role: "separator" }), target[0]);
     }
     renderGo() {
       if (this.guest) {
@@ -5537,9 +6426,9 @@ kbd {
         this.placeToolbar();
         return;
       }
-      const t = this.targets.get(this.ui.target) || this.targets.get("chat");
+      const t = this.defaultChoice();
       this.goLabel.textContent = t.label;
-      this.go.setAttribute("aria-label", `${t.label} (${modKey} Shift C)`);
+      this.go.setAttribute("aria-label", `${t.label} (${modEnter})`);
       this.go.dataset.tip = t.description;
       this.goIcon.firstChild.replaceWith(icon(t.icon));
       this.placeToolbar();
@@ -5652,7 +6541,7 @@ kbd {
       }
     }
     async companionSave(batch, ctx, { pasteboard = false } = {}) {
-      if (!this.companionUrl) throw new Error("This target needs the local companion, which is not available on this page. Use Copy for chat or Export .zip.");
+      if (!this.companionUrl) throw new Error("This target needs the local companion, which is not available on this page. Use Copy or Export.");
       const files = await ctx.files();
       const fd = new FormData();
       fd.append("batch", JSON.stringify(batch, (k, v) => k.startsWith("_") ? void 0 : v));
@@ -5668,97 +6557,99 @@ kbd {
       if (!res.ok || !j.ok) throw new Error(j.error || `Companion error (HTTP ${res.status})`);
       return j;
     }
-    primaryAction(batch = this.batch) {
-      if (!this.guest) return this.runTarget(this.targets.get(this.ui.target), batch);
+    primaryAction(input = "keyboard") {
+      if (!this.guest) {
+        if (this.ui.target === chatResolve.id) {
+          return this.runTarget(this.defaultTarget(), this.batch, { resolve: true, input });
+        }
+        return this.runTarget(this.defaultTarget());
+      }
       if (!this.loaded || this.destroyed) return;
       this.closeActive(true, true);
       this.togglePanel(null);
       this.setMode(null);
-      this.guest.share(batch);
+      this.guest.share(this.batch);
     }
     async runTarget(target, batch = this.batch, opts = {}) {
       if (this.guest || !target || this.busy || !this.loaded || this.destroyed || this.archiving) return;
       if (target.requires && !this.companionUrl) {
-        this.showToast({ msg: `${target.label} is unavailable here`, detail: "It needs the local companion. Use Copy for chat or Export .zip.", error: true });
+        this.showToast({ msg: `${target.label} is unavailable here`, detail: "It needs the local companion. Use Copy or Export.", error: true });
         return;
       }
-      const isDraft = batch === this.batch;
-      if (isDraft && this.active) this.closeActive(true, true);
-      let payload = batch;
-      let chosen = null;
-      if (isDraft) {
-        batch.page = pageMeta();
-        const open = batch.annotations.filter((a) => isOpen(a) && (!this.ui.routeOnly || this.isHere(a)));
-        const fresh = open.filter((a) => isNewSinceCopy(batch, a));
-        let scope = opts.scope || "all";
-        if (target.finishes && !opts.scope && fresh.length && fresh.length < open.length) {
-          this.confirm({
-            title: `Copy Round ${batch.round || 1} again`,
-            body: `${plural(fresh.length, "note")} added since the last copy.`,
-            options: [
-              { label: `Copy only new (${fresh.length})`, primary: true, fn: () => this.runTarget(target, batch, { ...opts, scope: "new" }) },
-              { label: `Copy all (${open.length})`, fn: () => this.runTarget(target, batch, { ...opts, scope: "all" }) },
-              { label: "Cancel", ghost: true }
-            ]
-          });
-          return;
-        }
-        chosen = scope === "new" ? fresh : open;
-        const blank = target.finishes && !opts.allowBlank ? chosen.filter((a) => a.kind !== "text" && !(a.note || "").trim() && !(a.attachments || []).length) : [];
-        if (blank.length) {
-          const n = blank.length;
-          this.showToast({
-            msg: `${plural(n, "note")} ${n === 1 ? "has" : "have"} no description`,
-            detail: n === 1 ? `Note ${batch.annotations.indexOf(blank[0]) + 1}` : `Notes ${blank.map((a) => batch.annotations.indexOf(a) + 1).join(", ")}`,
-            actions: [
-              { label: "Add", fn: () => this.focusAnn(blank[0]) },
-              { label: "Copy anyway", fn: () => this.runTarget(target, batch, { ...opts, scope, allowBlank: true }) }
-            ]
-          });
-          return;
-        }
-        this.backfill(chosen);
-        const number = new Map(batch.annotations.map((a, i) => [a, i + 1]));
-        payload = { ...batch, scope, routeOnly: !!this.ui.routeOnly || void 0, annotations: chosen.map((a) => ({ ...a, route: a.route || this.route, number: number.get(a) })) };
+      if (batch !== this.batch) return;
+      const round = batch.round;
+      if (this.active) this.closeActive(true, true);
+      batch.page = pageMeta();
+      const open = batch.annotations.slice();
+      const blank = target.finishes && !opts.allowBlank ? open.filter((a) => a.kind !== "text" && !(a.note || "").trim() && !(a.attachments || []).length) : [];
+      if (blank.length) {
+        const n = blank.length;
+        this.showToast({
+          msg: `${plural(n, "note")} ${n === 1 ? "has" : "have"} no description`,
+          detail: n === 1 ? `Note ${blank[0].number}` : `Notes ${blank.map((a) => a.number).join(", ")}`,
+          actions: [
+            { label: "Add", fn: () => this.focusAnn(blank[0]) },
+            { label: "Copy anyway", fn: () => this.runTarget(target, batch, { ...opts, allowBlank: true }) }
+          ]
+        });
+        return;
       }
+      this.backfill(open);
+      const payload = { ...batch, scope: "all", annotations: open.map((a) => ({ ...a, route: a.route || this.route })) };
+      if (opts.resolve && !payload.annotations.length) return this.showToast({ msg: "No notes to copy." });
       if (target.finishes && !payload.annotations.length && !opts.force) {
-        this.showToast({ msg: "This round has nothing to copy.", action: { label: "Copy anyway", fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
+        this.showToast({ msg: "No notes to copy.", action: { label: "Copy anyway", fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
         return;
       }
+      const signatures = opts.resolve && new Map(open.map((a) => [a.id, copySignature(a)]));
+      if (signatures) payload.annotations = payload.annotations.map(cloneAnn);
       this.busy = true;
       this.send.setAttribute("data-busy", "");
       let res;
       try {
         res = await target.run(this.makeContext(payload));
+        if (res?.ok === false) throw new Error(res.detail || res.message || "The target reported a failure.");
       } catch (e) {
-        if (!this.destroyed) this.showToast({ msg: `${target.label} failed`, detail: e.message || String(e), error: true });
+        if (!this.destroyed) this.showToast({ msg: `${target.label} failed`, detail: e?.message || String(e), error: true });
         return;
       } finally {
         this.busy = false;
         this.send.removeAttribute("data-busy");
+        this.retryRefresh();
       }
       if (this.destroyed) return;
       const entry = { target: target.id, label: target.label, at: Date.now(), detail: res?.detail || "", scope: payload.scope, n: payload.annotations.length };
       let msg = res?.message || "Done";
       if (target.finishes) {
+        if (!res?.message) msg = `Copied ${plural(entry.n, "note")}`;
+        if (this.batch.round !== round || this.archiving) {
+          this.showToast({ msg, ok: true });
+          return res;
+        }
+        batch = this.batch;
         batch.copies = [...batch.copies || [], entry];
         batch.copiedAt = entry.at;
-        if (isDraft) {
-          for (const a of chosen) {
-            a.copiedAt = entry.at;
-            a.fp = this.fingerprint(a);
-            delete a.changed;
-            delete a.fixed;
-          }
-          delete batch.fixDismissed;
-          msg = `Copied \xB7 Round ${batch.round || 1}`;
-          this.persist();
-          await this.flush();
-          this.schedule();
-        } else {
-          await this.store.putBatch(batch);
-          msg = `Copied \xB7 Round ${batch.round || "?"} (History)`;
+        const sent = signatures ? batch.annotations.filter((a) => signatures.get(a.id) === copySignature(a)) : open;
+        for (const a of sent) {
+          a.copiedAt = entry.at;
+          a.fp = this.fingerprint(a);
+          delete a.changed;
+          delete a.fixed;
         }
+        delete batch.fixDismissed;
+        this.persist();
+        if (signatures) {
+          this.lastResult = { target: target.id, ...res };
+          const count = await this.resolveCopied(signatures);
+          if (!sent.length) {
+            await this.flush();
+            const kept = batch.annotations.length;
+            this.showToast({ msg, detail: `${plural(kept, "note")} changed while copying and ${kept === 1 ? "was" : "were"} kept open` });
+          } else if (count && opts.input === "keyboard") this.toast.querySelector(".btn").focus({ preventScroll: true });
+          return res;
+        }
+        await this.flush();
+        this.schedule();
         if (this.panel === "list") this.renderList();
       }
       if (this.destroyed) return;
@@ -5766,8 +6657,7 @@ kbd {
       this.clearAfter(this.goT);
       this.goT = this.after(() => this.goIcon.removeAttribute("data-done"), 1600);
       this.lastResult = { target: target.id, ...res };
-      const detail = target.finishes ? [res?.message, res?.detail].filter(Boolean).join(" \xB7 ") : res?.detail;
-      this.showToast({ msg, detail, ok: true });
+      this.showToast({ msg, detail: res?.detail, ok: true });
       return res;
     }
     // ================================================================ Layout loop
@@ -5775,6 +6665,7 @@ kbd {
       if (!this.raf) this.raf = this.frame(() => (this.raf = 0, this.layout()));
     }
     layout() {
+      if (this.previewAnn) this.positionHistoryPreview();
       this.drawHighlight();
       this.drawEdits();
       this.drawOutlines();
@@ -5794,13 +6685,11 @@ kbd {
       const el = this.mode && !this.drag && !this.editing ? this.hoverEl : null;
       this.ehl.removeAttribute("data-on");
       if (!el || !el.isConnected || this.active) {
-        this.hl.removeAttribute("data-on");
         this.chip.removeAttribute("data-on");
         return;
       }
       const r = el.getBoundingClientRect();
       if (this.mode === "text") {
-        this.hl.removeAttribute("data-on");
         const t = this.editTarget(el);
         if (!t) return this.chip.removeAttribute("data-on");
         const tr = t.getBoundingClientRect();
@@ -5810,37 +6699,16 @@ kbd {
         return;
       }
       if (this.mode === "point") {
-        this.hl.removeAttribute("data-on");
-        const p2 = this.pointer || { x: r.left, y: r.top };
-        this.setChip(shortLabel(el), `${Math.round(p2.x + scrollX)}, ${Math.round(p2.y + scrollY)}`, p2.x + 14, p2.y + 18, p2.y + 18);
-        this.chip.style.transform = `translate(${clamp(p2.x + 14, 4, innerWidth - this.chip.offsetWidth - 4)}px, ${clamp(p2.y + 18, 4, innerHeight - 28)}px)`;
+        const p = this.pointer || { x: r.left, y: r.top };
+        this.setChip(shortLabel(el), `${Math.round(p.x + scrollX)}, ${Math.round(p.y + scrollY)}`, p.x + 14, p.y + 18, p.y + 18);
+        this.chip.style.transform = `translate(${clamp(p.x + 14, 4, innerWidth - this.chip.offsetWidth - 4)}px, ${clamp(p.y + 18, 4, innerHeight - 28)}px)`;
         return;
       }
-      const cs = getComputedStyle(el);
-      const n = (p2) => Math.max(0, parseFloat(cs.getPropertyValue(p2)) || 0);
-      const m = [n("margin-top"), n("margin-right"), n("margin-bottom"), n("margin-left")];
-      const b = [n("border-top-width"), n("border-right-width"), n("border-bottom-width"), n("border-left-width")];
-      const p = [n("padding-top"), n("padding-right"), n("padding-bottom"), n("padding-left")];
-      const M = this.hl.firstChild;
-      const B = M.firstChild;
-      const P2 = B.firstChild;
-      const C = P2.firstChild;
-      const box2 = (node, w, hgt, widths) => {
-        Object.assign(node.style, { left: "0px", top: "0px", width: `${Math.max(0, w)}px`, height: `${Math.max(0, hgt)}px` });
-        if (widths) node.style.borderWidth = widths.map((x) => x + "px").join(" ");
-      };
-      box2(M, r.width + m[1] + m[3], r.height + m[0] + m[2], m);
-      box2(B, r.width, r.height, b);
-      box2(P2, r.width - b[1] - b[3], r.height - b[0] - b[2], p);
-      box2(C, r.width - b[1] - b[3] - p[1] - p[3], r.height - b[0] - b[2] - p[0] - p[2]);
-      this.hl.style.transform = `translate(${r.left - m[3]}px, ${r.top - m[0]}px)`;
-      this.hl.setAttribute("data-on", "");
-      this.setChip(shortLabel(el), `${Math.round(r.width)} \xD7 ${Math.round(r.height)}`, r.left, r.top - m[0], r.bottom + m[2]);
     }
     drawOutlines() {
       const want = /* @__PURE__ */ new Map();
       for (const a of this.batch.annotations.concat(this.active?.ann.draft ? [this.active.ann] : [])) {
-        if (a.resolved && !a._leaving || a.detached || a.kind !== "area" || this.settling || !this.isHere(a)) continue;
+        if (a.detached || a.kind !== "area" || this.settling || !this.isHere(a)) continue;
         const g = this.geom(a);
         if (g && this.moving?.ann === a) Object.assign(g, { x: this.moving.x, y: this.moving.y });
         if (g) want.set(a.id, [a, g]);
@@ -5854,10 +6722,9 @@ kbd {
           this.marks.append(m);
         }
         place(m, g, this.active?.ann === a);
-        m.toggleAttribute("data-leaving", !!a._leaving);
         m.toggleAttribute("data-hover", !a.draft && (this.hoverArea === id || this.hoverPin?.id === id || this.focusPin === id));
       }
-      const els = [...this.selection];
+      const els = [];
       if (this.active && this.active.ann.kind === "element") els.push(...this.elementsOf(this.active.ann));
       if (this.moving) {
         const { ann, x, y } = this.moving;
@@ -5870,14 +6737,45 @@ kbd {
       uniq.forEach((el, i) => {
         const r = el.getBoundingClientRect();
         const o = this.outlines.children[i];
-        o.toggleAttribute("data-soft", !this.selection.includes(el));
         place(o, { x: r.left, y: r.top, w: r.width, h: r.height });
       });
+    }
+    scrollToPin(button) {
+      if (!button.nearest) return;
+      const { pin, ann } = button.nearest;
+      const g = this.geom(ann);
+      if (!g) return;
+      const behavior = prefersReducedMotion() ? "instant" : "smooth";
+      const el = ON_ELEMENT(ann) && this.elementsOf(ann)[0];
+      if (el) el.scrollIntoView({ block: "center", behavior });
+      else scrollBy({ top: g.y + Math.min(g.h, innerHeight / 2) / 2 - innerHeight / 2, behavior });
+      this.edgeTarget = pin;
+      this.clearAfter(this.edgeTimer);
+      this.edgeTimer = this.after(() => this.edgeTarget = null, 2500);
+      this.schedule();
+    }
+    nearestGrip(x, y) {
+      let best = null;
+      let distance = Infinity;
+      for (const grip of this.pins.getRootNode().elementsFromPoint(x, y)) {
+        if (!grip.matches(".grip")) continue;
+        const box2 = this.pinBoxes.get(grip.dataset.id);
+        if (!box2) continue;
+        const d = Math.hypot(box2.ax - x, box2.ay - y);
+        if (d >= distance) continue;
+        const ann = this.batch.annotations.find((a) => a.id === grip.dataset.id);
+        if (!this.movable(ann) || ann.kind !== "point") continue;
+        best = { pin: grip.previousElementSibling, handle: grip, ann, box: box2 };
+        distance = d;
+      }
+      return best;
     }
     drawPins() {
       const anns = this.batch.annotations.slice();
       if (this.active?.ann.draft) anns.push(this.active.ann);
-      const want = new Map(anns.map((a, i) => [a.id, [a, i]]).filter(([, [a]]) => (!a.resolved || a._leaving) && !a.detached && !this.settling && this.isHere(a)));
+      const counts = [0, 0];
+      const nearest = [null, null];
+      const want = new Map(anns.filter((a) => !a.detached && !this.settling && this.isHere(a)).map((a) => [a.id, a]));
       for (const pin of [...this.pins.children]) {
         if (want.has(pin.dataset.id)) continue;
         if (this.tipHandle === pin) this.hideTip();
@@ -5885,10 +6783,10 @@ kbd {
         pin.remove();
       }
       const todo = [];
-      for (const [id, [ann, i]] of want) {
+      for (const [id, ann] of want) {
         let pin = this.pins.querySelector(`.pin[data-id="${id}"]`);
         if (!pin) {
-          pin = h("button", { class: "pin", type: "button", role: "listitem", "data-id": id, "data-kind": ann.kind }, h("span"), h("span", { class: "pc", "aria-hidden": "true" }, icon("check")), h("i", { class: "cd", "aria-hidden": "true" }));
+          pin = h("button", { class: "pin", type: "button", "data-id": id, "data-kind": ann.kind }, h("span"), h("i", { class: "pin-badge", "aria-hidden": "true" }), h("i", { class: "cd", "aria-hidden": "true" }));
           pin.addEventListener("keydown", (e) => {
             if (e.code !== "KeyR" || this.moving || e.metaKey || e.ctrlKey || e.altKey) return;
             e.preventDefault();
@@ -5900,14 +6798,21 @@ kbd {
             this.hideTip();
             if (e.button !== 0 || this.pinDown) return;
             this.draggedPin = null;
-            const a = this.batch.annotations.find((x) => x.id === id);
-            if (!this.movable(a) || this.ui.collapsed || this.ui.marksHidden || this.peek || this.ui.hidden) return;
-            const box2 = this.pinBoxes.get(id);
-            if (!box2) return;
-            const handle2 = e.currentTarget;
-            if (handle2 !== pin) handle2.setPointerCapture(e.pointerId);
-            const origin = a.kind === "area" ? this.geom(a) : { x: box2.ax, y: box2.ay };
-            this.pinDown = { pin, handle: handle2, ann: a, box: box2, pointerId: e.pointerId, x: e.clientX, y: e.clientY, origin };
+            if (this.ui.collapsed || this.ui.marksHidden || this.peek || this.ui.hidden) return;
+            let target2;
+            if (e.currentTarget !== pin) {
+              target2 = this.nearestGrip(e.clientX, e.clientY);
+              if (!target2) return;
+              target2.handle.setPointerCapture(e.pointerId);
+            } else {
+              const ann3 = this.batch.annotations.find((a) => a.id === id);
+              const box3 = this.pinBoxes.get(id);
+              if (!this.movable(ann3) || !box3) return;
+              target2 = { pin, handle: pin, ann: ann3, box: box3 };
+            }
+            const { ann: ann2, box: box2 } = target2;
+            const origin = ann2.kind === "area" ? this.geom(ann2) : { x: box2.ax, y: box2.ay };
+            this.pinDown = { ...target2, pointerId: e.pointerId, x: e.clientX, y: e.clientY, origin };
           };
           const click = (e) => {
             if (this.moving || this.draggedPin === pin && e.detail) return;
@@ -5920,7 +6825,10 @@ kbd {
           const handle = ann.kind === "point" ? h("span", { class: "grip", "data-id": id, "aria-hidden": "true" }) : pin;
           if (handle !== pin) {
             handle.addEventListener("pointerdown", down);
-            handle.addEventListener("click", click);
+            handle.addEventListener("click", (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            });
             this.pins.append(handle);
           }
           handle.addEventListener("pointerenter", (e) => {
@@ -5935,29 +6843,53 @@ kbd {
           pin.addEventListener("blur", () => (this.focusPin = null, this.schedule()));
           pin.addEventListener("pointerleave", () => (this.hoverPin = null, this.schedule()));
         }
-        pin.firstChild.textContent = String(i + 1);
-        const copied = !!ann.copiedAt && !isNewSinceCopy(this.batch, ann);
+        const copied = !!ann.copiedAt;
+        const state = copied ? "Copied" : "";
+        const number = ann.number ?? this.creationDraft().nextNumber;
+        pin.firstChild.textContent = String(number);
         pin.toggleAttribute("data-movable", !!this.movable(ann));
         pin.toggleAttribute("data-copied", copied);
         pin.toggleAttribute("data-changed", !!ann.changed);
         pin.toggleAttribute("data-new", isNewSinceCopy(this.batch, ann));
-        pin.toggleAttribute("data-leaving", !!ann._leaving);
-        pin.title = ann.changed ? "Changed, check it" : copied ? "Copied" : "";
-        pin.setAttribute("aria-label", `Note ${i + 1}${copied ? " (copied)" : ""}${ann.changed ? " (changed, check it)" : ""}${ann.note ? ": " + ann.note.slice(0, 60) : ""}. Press R to resolve.`);
+        pin.title = ann.changed ? "Changed, check it" : state;
+        pin.setAttribute("aria-label", `Note ${number}${state ? " (" + state.toLowerCase() + ")" : ""}${ann.changed ? " (changed, check it)" : ""}${ann.note ? ": " + ann.note.slice(0, 60) : ""}. Press R to resolve.`);
         pin.toggleAttribute("data-active", this.active?.ann === ann);
         const g = this.geom(ann);
+        if (g && !ann.draft && (g.y + g.h < 0 || g.y >= innerHeight)) {
+          const dir = g.y < 0 ? 0 : 1;
+          const distance = dir ? g.y - innerHeight : -g.y - g.h;
+          counts[dir]++;
+          if (!nearest[dir] || distance < nearest[dir].distance) nearest[dir] = { pin, ann, distance };
+        }
         const visible = this.moving?.pin === pin || g && g.y + g.h > -24 && g.y < innerHeight + 24 && g.x + g.w > -24 && g.x < innerWidth + 24;
         pin.toggleAttribute("data-hidden", !visible || !!this.ui.collapsed);
         if (!visible && this.pinMotion?.pin === pin) this.pinMotion.stop();
         if (visible && g && !this.ui.collapsed) todo.push([pin, ann, g]);
       }
+      this.edges.forEach((button, dir) => {
+        const n = counts[dir];
+        button.nearest = nearest[dir];
+        if (button.count === n) return;
+        button.count = n;
+        button.hidden = !n;
+        button.textContent = `${dir ? "\u2193" : "\u2191"} ${n}`;
+        button.setAttribute("aria-label", `${plural(n, "note")} ${button.dataset.dir}, scroll to the nearest`);
+      });
       this.placePins(todo);
+      const target = this.edgeTarget;
+      if (target && !this.ui.hidden && !this.ui.marksHidden && !this.peek && todo.some(([pin, , g]) => pin === target && g.y < innerHeight && g.y + g.h >= 0)) {
+        this.edgeTarget = null;
+        target.focus({ preventScroll: true });
+        target.setAttribute("data-highlight", "");
+        this.after(() => target.removeAttribute("data-highlight"), 1200);
+      }
     }
     // Bodies go next to their anchor (tip dot / box corner), never over the text or controls it marks,
     // and never on another pin. Writes only --x/--y (translate) and the tip offset: no transitions.
     placePins(todo) {
       const vw = innerWidth;
       const vh = innerHeight;
+      const gap = matchMedia("(pointer: coarse)").matches ? 18 : 14;
       const sizes = todo.map(([pin]) => [pin.offsetWidth || 18, pin.offsetHeight || 18]);
       const placed = [];
       this.pinBoxes = /* @__PURE__ */ new Map();
@@ -5965,10 +6897,10 @@ kbd {
       const live = /* @__PURE__ */ new Set();
       todo.forEach(([pin, ann, g], i) => {
         const [w, hh] = sizes[i];
-        const anchor = ann.kind === "point" ? { kind: "point", x: g.x, y: g.y } : { kind: "box", box: { l: g.x, t: g.y, r: g.x + g.w, b: g.y + g.h } };
+        const anchor = ann.kind === "point" ? { kind: "point", x: g.x, y: g.y, gap } : { kind: "box", box: { l: g.x, t: g.y, r: g.x + g.w, b: g.y + g.h } };
         const { near, samples } = neighbourhood(anchor, w, hh);
         const complete = near.l >= 0 && near.t >= 0 && near.r <= vw && near.b <= vh;
-        const key = [Math.round(g.x + scrollX), Math.round(g.y + scrollY), Math.round(g.w), Math.round(g.h), w, vw, vh, this.domVersion || 0, complete ? "" : `${scrollX},${scrollY}`].join(",");
+        const key = [Math.round(g.x + scrollX), Math.round(g.y + scrollY), Math.round(g.w), Math.round(g.h), w, vw, vh, anchor.gap, this.domVersion || 0, complete ? "" : `${scrollX},${scrollY}`].join(",");
         live.add(ann.id);
         let hit = cache.get(ann.id);
         if (!hit || hit.key !== key) {
@@ -5988,7 +6920,11 @@ kbd {
         const box2 = { ...body, x, y, ax, ay, cx, cy };
         this.pinBoxes.set(ann.id, box2);
         if (this.moving?.pin === pin) return;
-        if (ann.kind === "point") pin.nextElementSibling.style.translate = `${ax}px ${ay}px`;
+        if (ann.kind === "point") {
+          const grip = pin.nextElementSibling;
+          grip.dataset.q = q;
+          grip.style.translate = `${ax}px ${ay}px`;
+        }
         if (this.pinMotion?.pin === pin) this.pinMotion.place(box2);
         pin.dataset.q = q;
         pin.style.setProperty("--x", `${x}px`);
@@ -5998,7 +6934,7 @@ kbd {
         pin.style.setProperty("--tx", `${tx}px`);
         pin.style.setProperty("--ty", `${ty}px`);
         const len = Math.hypot(tx - cx, ty - cy);
-        const lead = ann.kind === "point" && len > GAP * 1.5 + 2;
+        const lead = ann.kind === "point" && len > (anchor.gap ?? GAP) * 1.5 + 2;
         pin.toggleAttribute("data-lead", lead);
         if (lead) {
           pin.style.setProperty("--lx", `${cx}px`);
@@ -6010,6 +6946,9 @@ kbd {
       for (const id of cache.keys()) if (!live.has(id)) cache.delete(id);
     }
     // ================================================================ Toast
+    focusNotes() {
+      (this.ui.collapsed ? this.dot : this.compact ? this.btn.overflow : this.btn.history).focus({ preventScroll: true });
+    }
     showToast({ msg, detail, ok, error, undo, undoLabel, action, actions, onExpire }) {
       this.clearAfter(this.toastT);
       this.hideTip();
@@ -6023,19 +6962,29 @@ kbd {
         const b = h("button", { class: "btn", type: "button", title: keys2 ? `${label} (${keys2})` : null }, ic ? icon(ic) : null, label, keys2 ? h("kbd", null, keys2) : null);
         b.addEventListener("click", () => {
           this.pendingExpire = null;
-          fn();
           this.hideToast();
+          fn();
         });
         kids.push(b);
       };
       if (undo) addBtn(undoLabel || "Undo", "undo", undo, undoKeys);
       if (action) addBtn(action.label, null, action.fn);
       for (const a of actions || []) addBtn(a.label, null, a.fn);
+      if (this.toast.contains(this.shadow.activeElement)) this.focusNotes();
       this.toast.replaceChildren(...kids);
       this.toast.toggleAttribute("data-tone", false);
       if (error) this.toast.setAttribute("data-tone", "error");
       this.toast.setAttribute("data-open", "");
       this.toast.setAttribute("role", error ? "alert" : "status");
+      this.placeToast();
+      const duration = undo || action || actions || error ? 6e3 : 2600;
+      const expire = () => {
+        if ((undo || action || actions) && this.toast.matches(":hover, :focus-within")) this.toastT = this.after(expire, duration);
+        else this.hideToast();
+      };
+      this.toastT = this.after(expire, duration);
+    }
+    placeToast() {
       const tw = this.toast.offsetWidth;
       const th = this.toast.offsetHeight;
       const { x, y, w, h: tbh, corner } = this.tb;
@@ -6049,10 +6998,10 @@ kbd {
       }
       this.setXY(this.toast, clamp(tx, 8, innerWidth - tw - 8), y2);
       this.toast.style.setProperty("--origin", corner[0] === "b" ? "bottom center" : "top center");
-      this.toastT = this.after(() => this.hideToast(), undo || action || actions ? 6e3 : error ? 6e3 : 2600);
     }
     hideToast() {
       this.clearAfter(this.toastT);
+      if (this.toast.contains(this.shadow.activeElement)) this.focusNotes();
       this.toast.removeAttribute("data-open");
       if (this.pendingExpire) {
         const f = this.pendingExpire;
@@ -6086,20 +7035,9 @@ kbd {
       this.frames.add(id);
       return id;
     }
-    wait(ms) {
-      const { signal: signal2 } = this.lifetime;
-      if (signal2.aborted) return Promise.resolve(false);
-      return new Promise((resolve2) => {
-        const abort = () => resolve2(false);
-        this.after(() => {
-          signal2.removeEventListener("abort", abort);
-          resolve2(true);
-        }, ms);
-        signal2.addEventListener("abort", abort, { once: true });
-      });
-    }
     destroy() {
       if (this.destroyed) return;
+      this.previewHistory();
       this.cancelMove();
       if (this.active) this.closeActive(true, true);
       else if (this.saveT) this.flush();
@@ -6168,7 +7106,7 @@ kbd {
   }
 
   // src/index.js
-  var VERSION = "0.4.0";
+  var VERSION = "0.5.0-rc.1";
   var mountKey = /* @__PURE__ */ Symbol.for("hitmark.mount");
   function mountHitmark({ companion, projectKey, targets } = {}) {
     if (typeof window === "undefined" || !window.document.body) throw new Error("Hitmark needs a browser document with a body.");
@@ -6199,10 +7137,13 @@ kbd {
       history: () => instance.history,
       getMarkdown: () => toMarkdown({ ...instance.batch, page: instance.batch.page || pageMetaSafe() }),
       getJSON: () => toJSON(instance.batch),
-      copy: (targetId, opts) => instance.runTarget(instance.targets.get(targetId || instance.ui.target), void 0, opts),
+      copy: (targetId, opts) => instance.runTarget(targetId ? instance.targets.get(targetId) : instance.defaultTarget(), void 0, opts),
       round: () => ({ round: instance.batch.round, copied: !!instance.batch.copiedAt, copies: (instance.batch.copies || []).length }),
-      resolve: live((n) => instance.resolveAnn(instance.batch.annotations[n - 1])),
-      completeRound: live(() => instance.completeRound()),
+      resolve: live((n) => instance.resolveAnn(instance.batch.annotations.find((a) => a.number === n))),
+      resolveAll: live(() => instance.resolveAll()),
+      resolveCopied: live((signatures) => instance.resolveCopied(signatures)),
+      copySignature: (note) => instance.copySignature(note),
+      completeRound: live(() => instance.resolveAll()),
       checkTargets: live(() => instance.checkTargets()),
       targets: instance.targets.list,
       registerTarget: (t) => {
@@ -6211,7 +7152,7 @@ kbd {
         instance.renderGo();
         return () => {
           if (!off() || instance.destroyed) return;
-          if (!instance.targets.get(instance.ui.target)) instance.ui.target = "chat";
+          if (!instance.defaultTarget()) instance.ui.target = "chat";
           instance.renderGo();
         };
       },

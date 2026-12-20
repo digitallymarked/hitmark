@@ -10,39 +10,7 @@
 // content behind the surface, which these pages don't have; screenshots use full Chromium for that.
 import { test, expect } from '@playwright/test';
 import { ui, ready } from './helpers.mjs';
-
-const page0 = (bg) =>
-  `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:${bg}}</style></head><body><script src="/hitmark.js" defer></script></body></html>`;
-
-const lum = ([r, g, b]) => {
-  const lin = (c) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-};
-const ratio = (a, b) => {
-  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
-  return (x + 0.05) / (y + 0.05);
-};
-const rgb = (s) => s.match(/[\d.]+/g).slice(0, 3).map(Number);
-
-// Median colour of a small viewport rect from a real screenshot (decoded in the page).
-async function sample(page, { x, y, w = 6, h = 4 }) {
-  const png = await page.screenshot({ clip: { x, y, width: w, height: h } });
-  return page.evaluate(async (b64) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${b64}`;
-    await img.decode();
-    const c = document.createElement('canvas');
-    c.width = img.width;
-    c.height = img.height;
-    const g = c.getContext('2d');
-    g.drawImage(img, 0, 0);
-    const d = g.getImageData(0, 0, c.width, c.height).data;
-    const px = [];
-    for (let i = 0; i < d.length; i += 4) px.push([d[i], d[i + 1], d[i + 2]]);
-    px.sort((a, b) => a[0] + a[1] + a[2] - (b[0] + b[1] + b[2]));
-    return px[px.length >> 1];
-  }, png.toString('base64'));
-}
+import { page0, ratio, rgb, sample } from './contrast.mjs';
 
 const results = [];
 for (const [name, bg] of [['white', '#ffffff'], ['black', '#000000'], ['grey', '#808080']]) {
@@ -103,3 +71,36 @@ test('the tone-filter fallback is in the stylesheet: near-opaque surfaces when b
   // This Chromium supports the tone filter, so the fallback is inactive and the glass alphas apply.
   expect(await page.evaluate(() => CSS.supports('backdrop-filter', 'brightness(0.4)'))).toBe(true);
 });
+
+for (const bg of ['#fff', '#111']) {
+  test(`pin fills and copied ring contrast against white and the ${bg} page`, async ({ page }) => {
+    await page.route('**/contrast/', (r) => r.fulfill({ contentType: 'text/html', body: page0(bg) }));
+    await page.goto('/contrast/');
+    await ready(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => {
+      const i = window.__hitmark.instance;
+      i.batch.round = 2;
+      for (const [j, state] of [{}, { copiedAt: 1 }, { changed: 1 }, { restoredFrom: { round: 1 } }].entries()) {
+        i.batch.annotations.push({ ...i.draft('point', { x: 100 + j * 100, y: 200 }), draft: false, number: j + 1, ...state });
+      }
+      i.schedule();
+    });
+    const pins = ui(page, '.pin');
+    await expect(pins).toHaveCount(4);
+    const colors = await pins.evaluateAll((els) => els.map((el) => {
+      const s = getComputedStyle(el);
+      return { fg: s.color, fill: s.backgroundColor, shadow: s.boxShadow };
+    }));
+    const white = [255, 255, 255];
+    const pageColor = rgb(await page.locator('body').evaluate((el) => getComputedStyle(el).backgroundColor));
+    for (const [j, { fg, fill, shadow }] of colors.entries()) {
+      const ink = rgb(j === 1 ? fg : fill);
+      if (j === 1) expect(shadow).toContain(`${fg} 0px 0px 0px 2px inset`);
+      expect(shadow).toContain('rgb(255, 255, 255) 0px 0px 0px 2px');
+      expect(ratio(rgb(fg), rgb(fill))).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(ink, white)).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(ink, pageColor)).toBeGreaterThanOrEqual(3);
+    }
+  });
+}

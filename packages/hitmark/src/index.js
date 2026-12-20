@@ -2,7 +2,7 @@ import { Hitmark } from './app.js';
 import { toMarkdown, toJSON } from './format.js';
 import { robustSelector } from './inspect.js';
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0-rc.1';
 const mountKey = Symbol.for('hitmark.mount');
 
 /** Mount the overlay in a browser. Repeated calls return the active handle. */
@@ -35,10 +35,13 @@ export function mountHitmark({ companion, projectKey, targets } = {}) {
     history: () => instance.history,
     getMarkdown: () => toMarkdown({ ...instance.batch, page: instance.batch.page || pageMetaSafe() }),
     getJSON: () => toJSON(instance.batch),
-    copy: (targetId, opts) => instance.runTarget(instance.targets.get(targetId || instance.ui.target), undefined, opts),
+    copy: (targetId, opts) => instance.runTarget(targetId ? instance.targets.get(targetId) : instance.defaultTarget(), undefined, opts),
     round: () => ({ round: instance.batch.round, copied: !!instance.batch.copiedAt, copies: (instance.batch.copies || []).length }),
-    resolve: live((n) => instance.resolveAnn(instance.batch.annotations[n - 1])),
-    completeRound: live(() => instance.completeRound()),
+    resolve: live((n) => instance.resolveAnn(instance.batch.annotations.find(a => a.number === n))),
+    resolveAll: live(() => instance.resolveAll()),
+    resolveCopied: live(signatures => instance.resolveCopied(signatures)),
+    copySignature: note => instance.copySignature(note),
+    completeRound: live(() => instance.resolveAll()),
     checkTargets: live(() => instance.checkTargets()),
     targets: instance.targets.list,
     registerTarget: (t) => {
@@ -47,7 +50,7 @@ export function mountHitmark({ companion, projectKey, targets } = {}) {
       instance.renderGo();
       return () => {
         if (!off() || instance.destroyed) return;
-        if (!instance.targets.get(instance.ui.target)) instance.ui.target = 'chat';
+        if (!instance.defaultTarget()) instance.ui.target = 'chat';
         instance.renderGo();
       };
     },

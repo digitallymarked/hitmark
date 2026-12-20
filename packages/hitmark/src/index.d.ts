@@ -95,6 +95,7 @@ export interface Batch {
   readonly pageKey: string;
   readonly status: 'draft' | 'round';
   readonly round: number;
+  readonly nextNumber?: number;
   readonly created: number;
   readonly page?: PageMetadata;
   readonly scope?: 'new' | 'all';
@@ -105,12 +106,15 @@ export interface Batch {
 }
 
 export interface CopyOptions {
+  /** @deprecated Copies include all open notes. Both legacy values remain accepted. */
   scope?: 'new' | 'all';
   allowBlank?: boolean;
   force?: boolean;
 }
 
 export interface CopyResult {
+  /** False means delivery failed. Hitmark does not mark notes copied or resolve them. The error uses detail or, if absent, message. */
+  ok?: boolean;
   message: string;
   detail?: string;
   saved?: string;
@@ -178,6 +182,7 @@ export interface CopyTarget {
   icon?: string;
   finishes?: boolean;
   requires?: 'companion' | 'companion-mac' | null;
+  /** Await delivery. Throw, reject or return ok: false on failure. Returning void signals success. */
   run(context: CopyTargetContext): CopyResult | void | Promise<CopyResult | void>;
 }
 
@@ -200,8 +205,12 @@ export interface HitmarkHandle {
   getJSON(): string;
   copy(targetId?: string, options?: CopyOptions): Promise<CopyResult | void>;
   round(): { round: number; copied: boolean; copies: number };
-  resolve(noteNumber: number): void;
-  completeRound(): void | Promise<void>;
+  resolve(noteNumber: number): Promise<number>;
+  resolveAll(): Promise<number>;
+  resolveCopied(signatures: ReadonlyMap<string, string>): Promise<number>;
+  copySignature(note: Annotation): string;
+  /** @deprecated Use resolveAll(). */
+  completeRound(): Promise<number>;
   checkTargets(): void;
   targets(): readonly Readonly<Required<CopyTarget>>[];
   registerTarget(target: CopyTarget): () => void;

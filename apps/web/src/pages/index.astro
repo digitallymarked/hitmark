@@ -4,15 +4,15 @@ import Code from '../components/Code.astro';
 import Shot from '../components/Shot.astro';
 import Mock from '../components/Mock.astro';
 
-const title = 'hitmark: point at your UI, hand the round to your agent';
-const description = 'Hit your mark. Point at your running UI, annotate it, and hand the round to your coding agent. A drop-in overlay with zero runtime dependencies.';
+const title = 'hitmark: point at your UI, hand the notes to your agent';
+const description = 'Hit your mark. Point at your running UI, annotate it, and hand the notes to your coding agent. A drop-in overlay with zero runtime dependencies.';
 
 const build = `cd path/to/hitmark    # your checkout of the repository
 npm ci
-npm run pack:sdk       # builds packages/hitmark, packs artifacts/hitmark-0.4.0.tgz`;
+npm run pack:sdk       # builds packages/hitmark, packs artifacts/hitmark-0.5.0-rc.1.tgz`;
 
 const install = `# from your app's root
-npm install -D path/to/hitmark/artifacts/hitmark-0.4.0.tgz
+npm install -D path/to/hitmark/artifacts/hitmark-0.5.0-rc.1.tgz
 
 # or, while hacking on hitmark itself, link the folder
 npm install -D --no-install-links path/to/hitmark/packages/hitmark`;
@@ -89,7 +89,6 @@ Apply each annotation below in the source code. Locate elements by selector, cla
 - Page: \`http://127.0.0.1:4998/demo/\`
 - Route: \`/demo/\`
 - Viewport: 1920×963 @1x, light scheme, scrolled to y=0
-- Round: 1
 - Annotations: 6 · Attachments: 3
 
 ## 1. Text edit on h1 "Billing"
@@ -113,9 +112,9 @@ In the source of the element above, replace the exact before string \`Billing\` 
 <Base title={title} description={description} path="/">
   <section class="hero" aria-labelledby="hero-title">
     <div class="wrap hero-stack">
-      <p class="status">Pre-release · v0.4.0</p>
+      <p class="status">Pre-release · v0.5.0-rc.1</p>
       <h1 id="hero-title" class="h-display">Hit your mark.</h1>
-      <p class="lede"><strong>Point at your running UI, annotate it, and hand the round to your coding agent.</strong> A drop-in overlay for any page. Zero runtime dependencies.</p>
+      <p class="lede"><strong>Point at your running UI, annotate it, and hand the notes to your coding agent.</strong> A drop-in overlay for any page. Zero runtime dependencies.</p>
       <p class="live-hint">hitmark is running on this page. Press <kbd>C</kbd> and click anything, or use the toolbar in the corner.</p>
       <div class="hero-actions">
         <a class="btn btn-primary" href="#dev-flow">Plug it into your dev flow</a>
@@ -138,7 +137,7 @@ In the source of the element above, replace the exact before string \`Billing\` 
         <div class="play-panel">
           <ol class="steps">
             <li><div><h3 class="h-item">Point or drag</h3><p>Press <kbd>C</kbd>. Click to drop a numbered pin, drag to draw an area.</p></div></li>
-            <li><div><h3 class="h-item">Pick an element</h3><p>Press <kbd>S</kbd>, hover for the selector, click to pick. <kbd>T</kbd> edits text in place.</p></div></li>
+            <li><div><h3 class="h-item">Edit text</h3><p>Press <kbd>T</kbd>, click a word and type the new wording. Press Enter to save.</p></div></li>
             <li><div><h3 class="h-item">Say what you want</h3><p>Type the note. Paste or drop images, videos, PDFs as references.</p></div></li>
             <li><div><h3 class="h-item">Ship a change</h3><p>Pretend your agent edited the code. Pins on changed elements get flagged. Press it again to undo.</p></div></li>
           </ol>
@@ -169,9 +168,9 @@ In the source of the element above, replace the exact before string \`Billing\` 
       <div class="tour">
         <article class="feature" aria-labelledby="f-mark">
           <div class="feature-copy">
-            <h3 id="f-mark" class="h-item">Pins, areas and elements</h3>
-            <p>Drop a pin on an exact pixel, drag a rectangle over a region, or pick elements with a box-model highlight. Arrow keys walk the DOM. Pins sit beside their target, never on its text.</p>
-            <ul class="chips" aria-label="Shortcuts"><li><kbd>C</kbd> point / area</li><li><kbd>S</kbd> element</li><li><kbd>T</kbd> edit text</li></ul>
+            <h3 id="f-mark" class="h-item">Pins and areas</h3>
+            <p>Drop a pin on an exact pixel or drag a rectangle over a region. Pins sit beside their target, never on its text.</p>
+            <ul class="chips" aria-label="Shortcuts"><li><kbd>C</kbd> point / area</li><li><kbd>T</kbd> edit text</li></ul>
           </div>
           <Shot name="pins" alt="A billing page with three red numbered pins and a dashed red area around the stats row." width={1600} height={973} />
         </article>
@@ -194,24 +193,18 @@ In the source of the element above, replace the exact before string \`Billing\` 
 
         <article class="feature" aria-labelledby="f-copy">
           <div class="feature-copy">
-            <h3 id="f-copy" class="h-item">Copy the round for your agent</h3>
-            <p>One copy carries every note: unique selectors, text, computed style, boxes, insertion points and diffs. Pins keep their numbers, so "note 3" means the same thing in chat and on the page.</p>
-            <ul class="chips" aria-label="Copy targets"><li>Copy for chat</li><li>Copy with file paths</li><li>Copy files</li><li>Export .zip</li></ul>
+            <h3 id="f-copy" class="h-item">Copy notes for your agent</h3>
+            <p>Each note includes unique selectors, text, computed style, boxes, insertion points and diffs. Pins keep their numbers, so "note 3" means the same thing in chat and on the page.</p>
+            <ul class="chips" aria-label="Copy targets"><li>Copy</li><li>Export</li><li>Copy &amp; Resolve</li></ul>
           </div>
-          <Code code={sample} label="Excerpt of a real Copy for chat" lang="md" wrap />
+          <Code code={sample} label="Excerpt from copied notes" lang="md" wrap />
         </article>
 
         <article class="feature" aria-labelledby="f-stay">
           <div class="feature-copy">
             <h3 id="f-stay" class="h-item">Pins stay until the fix lands</h3>
-            <p>Copying never clears the page. After your agent edits the code, a reload or hot update flags every pin whose target changed. Review them one by one, resolve the fixed ones, carry the rest into the next round.</p>
-            <p class="small">The recording is a real 45-second round: three text edits and an area, an agent fixes two, review, resolve, complete.</p>
+            <p>Copy and Export leave pins in place. After your agent edits the code, a reload or hot update flags every pin whose target changed. Resolve fixed notes individually or open Batch and choose Resolve all to move all open notes to History.</p>
           </div>
-          <figure class="shot">
-            <video controls muted playsinline preload="none" width="1440" height="900" poster="/media/loop-poster.webp" aria-label="Recording: a full hitmark round from annotation to Complete round">
-              <source src="/media/loop.mp4" type="video/mp4" />
-            </video>
-          </figure>
         </article>
 
         <article class="feature" aria-labelledby="f-review">
@@ -260,7 +253,7 @@ In the source of the element above, replace the exact before string \`Billing\` 
       <div class="section-head">
         <p class="eyebrow">Dev flow</p>
         <h2 id="flow-title" class="h-section">Plug hitmark into your dev flow.</h2>
-        <p class="lede">Mount it in development, annotate the running app, paste the round into your agent, resolve the pins.</p>
+        <p class="lede">Mount it in development, annotate the running app, paste the notes into your agent, resolve the pins.</p>
       </div>
 
       <div class="flow">
@@ -320,14 +313,14 @@ In the source of the element above, replace the exact before string \`Billing\` 
           <header>
             <p class="eyebrow">Step 3</p>
             <h3 id="s3" class="h-item">Run the loop</h3>
-            <p>The default target, Copy for chat, needs nothing else. Start the companion if your agent should read attachments from disk.</p>
+            <p>The default target, Copy, needs nothing else. Start the companion if your agent should read attachments from disk.</p>
           </header>
           <div class="flow-body">
             <ol class="loop">
-              <li><h4 class="h-item">Annotate</h4><p>Open your dev server. Pin, drag, pick or edit text, and write what you want.</p></li>
-              <li><h4 class="h-item">Copy</h4><p>Press <kbd>⇧C</kbd>. Pick <em>Copy with file paths</em> when the companion runs.</p></li>
+              <li><h4 class="h-item">Annotate</h4><p>Open your dev server. Pin, drag or edit text, and write what you want.</p></li>
+              <li><h4 class="h-item">Copy</h4><p>Choose a default in the menu. Click the main button or press <kbd>⌘↩</kbd> / <kbd>Ctrl+Enter</kbd> or <kbd>⇧C</kbd> to run it on all open notes. Export a .zip with <kbd>E</kbd> (<kbd>⌘E</kbd> on Mac).</p></li>
               <li><h4 class="h-item">Paste</h4><p>Into Claude Code, Codex, Cursor or any chat. Ask it to apply each numbered note.</p></li>
-              <li><h4 class="h-item">Resolve</h4><p>Reload. Flagged pins show what changed. Resolve, or carry the rest into the next round.</p></li>
+              <li><h4 class="h-item">Resolve</h4><p>Reload. Flagged pins show what changed. Resolve fixed notes and leave the rest open.</p></li>
             </ol>
             <Code code={serve} label="Optional: the local companion" lang="bash" />
           </div>
@@ -363,7 +356,7 @@ In the source of the element above, replace the exact before string \`Billing\` 
 <script>
   import { hitmark } from '../scripts/hitmark';
 
-  // Show what your agent gets: the live round, straight from the SDK handle.
+  // Show what your agent gets: the open notes, straight from the SDK handle.
   const previewBtn = document.querySelector<HTMLButtonElement>('[data-preview]');
   const output = document.getElementById('md-output');
   const code = document.querySelector<HTMLElement>('[data-preview-code]');
@@ -385,7 +378,7 @@ In the source of the element above, replace the exact before string \`Billing\` 
     previewBtn.setAttribute('aria-expanded', 'true');
     previewBtn.textContent = 'Hide the Markdown';
     status.textContent = notes
-      ? `${notes} open note${notes === 1 ? '' : 's'} in this round.`
+      ? `${notes} open note${notes === 1 ? '' : 's'}.`
       : 'No notes yet. Press C and click the fake product, then look again.';
   });
 
