@@ -40,7 +40,16 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('a stale Copy preserves edits and resolutions made in another tab', async ({ page, context }) => {
+for (const legacy of [false, true]) test('a stale Copy preserves edits and resolutions made in another tab' +
+  (legacy ? ' when backfilling older notes' : ''), async ({ page, context }) => {
+  if (legacy) await page.evaluate(() => {
+    const app = window.__hitmark.instance;
+    for (const a of app.batch.annotations) {
+      delete a.v;
+      a.targets = [];
+    }
+    return app.flush();
+  });
   // Simulate a missed refresh. Both tabs still share the same IndexedDB draft.
   await page.addInitScript(() => { window.BroadcastChannel = undefined; });
   await page.reload();
@@ -62,6 +71,34 @@ test('a stale Copy preserves edits and resolutions made in another tab', async (
   await ready(other);
   expect(await notes(other)).toEqual([[1, 'Edited in the second tab', false]]);
   expect(await other.evaluate(() => window.__hitmark.history()[0].annotations.map(a => a.number))).toEqual([2]);
+});
+
+test('a target disappearing during Copy cannot overwrite an edit saved in another tab', async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.goto('/demo/');
+  await ready(other);
+  await page.evaluate(() => {
+    navigator.clipboard.write = () => new Promise(resolve => { window.finishCopy = resolve; });
+  });
+  await go(page).click();
+  await page.waitForFunction(() => window.finishCopy);
+  await ui(other, '.pin').first().click();
+  await ui(other, '.pop textarea').fill('Saved while copying');
+  await ui(other, '.pop textarea').press('ControlOrMeta+Enter');
+  await page.waitForFunction(() => window.__hitmark.instance.refreshPending);
+  await page.evaluate(() => {
+    const api = window.__hitmark;
+    document.querySelector(api.batch().annotations[0].anchor.selector).remove();
+    api.checkTargets();
+    window.finishCopy();
+  });
+  await toastMessage(page, 'Copied 2 notes');
+  await other.reload();
+  await ready(other);
+  expect(await other.evaluate(() => {
+    const note = window.__hitmark.batch().annotations[0];
+    return [note.note, !!note.copiedAt];
+  })).toEqual(['Saved while copying', false]);
 });
 
 test('selection only changes the default and survives reload', async ({ page }) => {

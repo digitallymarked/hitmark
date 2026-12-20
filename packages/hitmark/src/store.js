@@ -163,6 +163,20 @@ export const copySignature = (a) => JSON.stringify(a, (k, v) =>
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+// Copy backfills older notes and target checks can run during the write.
+// Ignore those DOM observations in conflicts, keeping moves and edits.
+function mergeSignature(a) {
+  if (!a) return;
+  const { v, legacy, detached, nearest, insertion, overlaps, common, contained, targets, ...note } = a;
+  // Points and areas keep their own anchor and coordinates.
+  if (a.kind === 'element' || a.kind === 'text') note.targets = targets?.map(t => t.selector);
+  if (a.edit) {
+    const { html, parent, occurrences, landed, ...edit } = a.edit;
+    note.edit = edit;
+  }
+  return copySignature(note);
+}
+
 // Only local differences override the stored notes. Absence is a change too.
 export function mergeDrafts(base, mine, theirs) {
   const draft = { ...theirs };
@@ -184,7 +198,7 @@ export function mergeDrafts(base, mine, theirs) {
     if (same(a, before.get(id))) continue;
     // A stale copy changes only bookkeeping. Never let it replace a newer
     // version of the note or bring back a note another tab resolved.
-    if (!same(stored.get(id), before.get(id)) && copySignature(a) === copySignature(before.get(id))) continue;
+    if (!same(stored.get(id), before.get(id)) && mergeSignature(a) === mergeSignature(before.get(id))) continue;
     if (!a) {
       merged.delete(id);
       continue;
