@@ -1,98 +1,29 @@
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-dark.svg">
-    <img src="assets/brand/lockup-light.svg" alt="hitmark" height="40">
-  </picture>
-</h1>
+# hitmark
 
-Point at UI, describe it, attach images, then copy the round for an LLM. Pins stay on the page until you resolve them.
+Point at your running UI, annotate it, and hand the round to your coding agent.
 
-hitmark is a drop-in overlay for any localhost page or static HTML file. You drop numbered pins on exact points, drag rectangles over areas, or pick elements. In the regular overlay, notes can carry pasted, dropped or picked files: images, videos, PDFs, Markdown, anything up to 50 MB. **Copy** puts the round on your clipboard in the shape the target needs. Copying never clears the screen: pins stay put, get flagged when the code under them changes, and leave when you resolve them or complete the round. There is no automatic sending.
+hitmark is a drop-in browser overlay for localhost pages, preview builds and static HTML files. Drop numbered pins, drag areas, pick elements or edit text in place, attach reference files, then copy the whole round as Markdown for an LLM. Pins stay on the page after you copy, get flagged when the code under them changes, and leave when you resolve them.
 
-- A typed ESM package for app integration and a self-contained `dist/hitmark.js` for script tags and bookmarklets. Zero runtime dependencies.
-- All UI lives in an open Shadow DOM with a `!important` `:host` reset. Host CSS can't get in and our CSS can't get out. The tests check both directions.
-- The look borrows DialKit's dense row panels and follows a Geist-like palette: hairlines, blur, 12–13px type and tabular numbers. The tool chrome is neutral grayscale (near-black primary in light, near-white in dark, gray focus rings with a 2px offset); red (`--hm-annotation*` tokens in `src/css.js`) is reserved for annotations: pins, area rectangles, page highlights. The chrome takes the **inverse of the page's theme** (dark on light pages, light on dark pages; see [Theme](#theme)). Springs run 150–300ms and are dropped under `prefers-reduced-motion`.
-- The optional companion (`npm run serve`) is a zero-dependency Node server on port **4999**. It serves the script for the bookmarklet and handles the two targets that need the filesystem or the macOS pasteboard.
+**Website: [hitmark.dev](https://hitmark.dev)**
 
-## Install / run
+[Quick start](#quick-start) · [Frameworks](#frameworks) · [Using hitmark](#using-hitmark) · [Copy targets](#copy-targets) · [Companion](#companion) · [API](#api) · [Guest review](#guest-review) · [Limitations](#known-limitations)
 
-This package lives in the hitmark monorepo at `packages/hitmark` (npm workspaces; the website is `apps/web`). Run the commands below from the repository root, which forwards them to this package, or from `packages/hitmark` itself.
+- Typed ESM package plus a self-contained classic script (`dist/hitmark.js`). Zero runtime dependencies.
+- All UI lives in an open Shadow DOM with a `!important` `:host` reset, so host CSS can't reach it and its CSS can't leak out.
+- Never contacts a server unless you opt in to the local [companion](#companion). No screen capture, no automatic sending.
 
-```bash
-cd ~/Projects/hitmark
-npm install            # the SDK's dev deps are only esbuild + @playwright/test; the site's deps stay in apps/web
-npm run build          # -> packages/hitmark/dist/hitmark.js, dist/hitmark.min.js
-npm run serve          # companion on http://127.0.0.1:4999 (script, demo, /api)
-open http://127.0.0.1:4999/demo/
+## Quick start
+
+Install it as a dev dependency:
+
+```sh
+npm install -D hitmark
 ```
 
-The CLI is `hitmark` (`bin/hitmark.mjs`): `hitmark serve` starts the companion. Run `npm run serve` from this clone, or `npm exec -- hitmark serve` from an app where you installed the package locally. It is not published: the npm name is reserved with an empty `0.0.1` placeholder, so don't `npm install hitmark` from the registry.
-
-Companion options: `node bin/hitmark.mjs serve --port 4999 --host 127.0.0.1`. Its home is `~/.hitmark/` (override with `HITMARK_HOME`; the old `DIAL_NOTES_HOME` is still read as a fallback), and it creates `~/.hitmark/config.json` on first run:
-
-```json
-{ "port": 4999, "host": "127.0.0.1", "inboxDir": "~/.hitmark/inbox", "allowOrigins": [], "allowFileOrigin": true, "maxUploadMB": 500 }
-```
-
-## Try guest review locally
-
-```bash
-npm ci
-npm run review
-```
-
-1. Open the **Reviewer** link (`http://127.0.0.1:4998/`) in one browser window and the **Owner** link (`http://127.0.0.1:4996/`) in another. No account, companion, or pasted token is needed for this demo.
-2. In Reviewer, choose **Add feedback**. Press **C** to click a point or drag an area, **S** to pick an element, or **T** to suggest visible copy. Save a note, then choose **Share feedback**. Inspect the preview; your name and any attached PNG/JPEG references are optional.
-3. Choose **Download feedback** to save a portable `.hitmark` JSON file. In Owner, choose **Open feedback file** and pick it. Or choose **Send feedback** in Reviewer, then **Check inbox** in Owner to load the same packet via the temporary receiver. Importing both paths does not duplicate it.
-4. Choose **View on page** to inspect a mark, **Copy for agent** to copy just that note and its context, or **Resolve** / **Reopen** to change its state locally. Imported text suggestions are never applied to the app.
-
-Stop the demo with **Ctrl+C**. The temporary receiver is loopback-only, and expiry stops uploads; accepted files stay in the private session directory printed by the CLI until you remove them. See [Guest review](docs/guest-review.md) for receiver, retention, and revocation details.
-
-### Add guest review to a preview build
-
-Use the opt-in `hitmark/review` subpath on the appropriate client page, after `document.body` exists. Use the same `projectKey`, `reviewId`, and `buildId` on both pages. Mount guest instead of the regular annotation overlay on the guest page. Call `destroy()` when tearing down the mount.
+Mount it once in your browser entry, after `document.body` exists. This Vite example loads hitmark only in development, so normal production builds don't include it:
 
 ```js
-const scope = { projectKey: 'acme', reviewId: 'billing', buildId: 'preview-42' };
-
-// Guest client entry: file-only unless an explicit receiver is configured.
-const { mountGuestReview } = await import('hitmark/review');
-const guest = mountGuestReview(scope);
-await guest.ready;
-```
-
-```js
-// Owner client entry: file import works with no receiver.
-const { mountReviewInbox } = await import('hitmark/review');
-const owner = mountReviewInbox(scope);
-await owner.ready;
-```
-
-For temporary delivery, pass `receiver: { url, token }` to the guest and an owner-controlled `loadPackets: async () => rawPackets` callback to the inbox. The callback runs only on **Check inbox**. Keep the bearer out of URLs, logs, and committed code; don't expose the owner packet source to guests. Only explicitly opted-in PNG/JPEG files travel, each at most 5 MiB, with up to 100 notes and 20 MiB per packet. Do not include sensitive information in feedback or references you choose to share. Review does not capture screenshots.
-
-Drafts and inbox resolution use browser-local storage; moving browsers/origins does not move that state. Preview and replay use pathnames; query and fragment state do not travel, and hash-router and encoded paths aren't supported. Coordinate marks require the recorded viewport size; element and text marks require a unique selector on the same route/build. Different builds are kept apart without replay. Guest text suggestions do not edit form fields or export link text containing URLs.
-
-## Install in another app
-
-**Tarball (recommended):** from the Hitmark clone, build and pack. Then install the archive from your app:
-
-```bash
-cd ~/Projects/hitmark
-npm ci
-npm run pack:sdk       # build + npm pack -w hitmark into ./artifacts
-
-# From your app's root:
-npm install -D ~/Projects/hitmark/artifacts/hitmark-0.4.0.tgz
-```
-
-**Local folder (linked, useful while developing Hitmark):** from your app's root, run `npm install -D --no-install-links ~/Projects/hitmark/packages/hitmark`. Build the clone with `npm ci && npm run build` first if you need its CLI or classic bundles. The archive is a snapshot; rebuilding the clone doesn't update an app that installed the archive. Neither method publishes anything. Absolute `file:` dependencies aren't portable to other machines or CI; keep the install local or use a private artifact path available to every intended installer.
-
-### Vite, including vanilla apps
-
-Put this in your browser entry, after the app has a document body. Select a stable key per project, not per route or per run.
-
-```js
-if (import.meta.env.DEV || import.meta.env.VITE_HITMARK_PREVIEW === '1') {
+if (import.meta.env.DEV) {
   let disposed = false;
   let hitmark;
 
@@ -107,13 +38,22 @@ if (import.meta.env.DEV || import.meta.env.VITE_HITMARK_PREVIEW === '1') {
 }
 ```
 
-- **Dev:** `npm run dev`. Hitmark mounts automatically.
-- **Opt-in preview build:** `VITE_HITMARK_PREVIEW=1 npm run build`, then `npm run preview`. The flag must be set at **build** time; do not deploy this artifact as production.
-- **Normal production build:** unset the preview flag and run `npm run build`. With the guard around the dynamic import and no other Hitmark imports, Vite eliminates it from the build. A runtime check alone can suppress mounting but still ship the SDK chunk. Check the final output (e.g. `rg -l 'hitmark-overlay' dist`; expect no matches in the normal build).
+Start your dev server. The toolbar appears in the bottom corner. Press **C** and click to drop a pin, type a note, then press **⇧C** to copy the round and paste it into your agent.
 
-### React StrictMode and Next.js App Router
+Use one stable `projectKey` per project, not per route or per run. Requires a browser for the overlay and Node.js 18+ for the CLIs.
 
-Mount one owner near the app root. For Next.js, render this client component once from the root layout; for Vite React, use the Vite flag expression above in the `if`. The cancellation flag handles cleanup before the import resolves; `destroy()` also handles cleanup after mount but before storage loads.
+## Frameworks
+
+### Vite (vanilla, React, Vue, Svelte)
+
+Use the Quick start snippet in your browser entry. To include hitmark in a preview build as well, widen the guard to `import.meta.env.DEV || import.meta.env.VITE_HITMARK_PREVIEW === '1'`, then:
+
+- **Preview build:** `VITE_HITMARK_PREVIEW=1 npm run build`. The flag must be set at build time. Don't deploy this artifact as production.
+- **Production build:** leave the flag unset. With the guard around the dynamic import and no other hitmark imports, Vite drops hitmark from the output. A runtime check alone can stop the mount but still ship the chunk. To confirm, `rg -l hitmark-overlay dist` should find nothing.
+
+### React and Next.js App Router
+
+Render one client component near the app root (for Next.js, from the root layout). The `disposed` flag covers React StrictMode's double effects and unmounts before the import resolves.
 
 ```tsx
 'use client';
@@ -140,7 +80,7 @@ export function DevHitmark() {
 }
 ```
 
-In `next.config.mjs`, supply a build-time default so an unset flag is a literal `'0'`, not a runtime check. Merge this into your existing config:
+For Vite React, use the Vite guard instead of `process.env`. For Next.js, give the preview flag a build-time default in `next.config.mjs` so an unset flag becomes the literal `'0'`:
 
 ```js
 export default {
@@ -150,192 +90,97 @@ export default {
 };
 ```
 
-For a Next.js preview, set `NEXT_PUBLIC_HITMARK_PREVIEW=1` for `next build`, then run `next start`. Leave it unset for normal production. The inline guard and config above exclude Hitmark from `.next/static` in a normal Turbopack build; check your own output if you use a different bundler or setup. If the deployment omits dev dependencies before building, install them in the build stage even when the branch will be eliminated. For plain HTML without a bundler, use the classic script below or map `hitmark` to the SDK entry via an import map on a local-only page; the import map also needs the relative `src/` modules to be served together. Don't deploy those files if you want production absence.
+Set `NEXT_PUBLIC_HITMARK_PREVIEW=1` for `next build` to get a preview, and leave it unset for production; a normal Turbopack build then has no hitmark code in `.next/static`. Check your own output with other bundlers. If your build stage omits dev dependencies, install them there anyway, even though the branch is eliminated.
 
-### Storage and the companion
+### Script tag, no bundler
 
-- A `projectKey` isolates drafts, history, attachments, toolbar preferences and pending navigation state **within one browser origin**. Use different keys for different repos running at the same `localhost` port. Omitting it uses the original (including migrated) data; setting one starts a separate workspace rather than moving existing notes. Keys are not an access-control boundary. `localhost`, `127.0.0.1`, a different port, or another browser profile have separate storage. Simultaneous editors for the same key are not synchronized.
-- The SDK never contacts a companion by default, even with legacy window config set. Add `companion: true` to opt in to `http://127.0.0.1:4999`, or pass a base URL such as `companion: 'http://127.0.0.1:4997'`. Start it separately with `npm exec -- hitmark serve`; if it's already running, reuse it. With the companion off, Copy for chat and ZIP export still work. With it on, explicit copy actions can write to the companion's inbox; browser project isolation does not partition that inbox.
-- Saved note metadata is recoverable across a quick reload or HMR while IndexedDB commits, using a localStorage recovery snapshot that is removed on commit. Attachment bytes remain in IndexedDB. This is not a guarantee against browser/process crashes, quota or storage restrictions, or closing the page before an attachment finishes saving. Export a ZIP for a portable backup.
-
-## Classic script tag and bookmarklet
-
-**(a) Script tag**
+The package ships a classic build that mounts itself and exposes the handle as `window.__hitmark`. Copy `node_modules/hitmark/dist/hitmark.js` (or `hitmark.min.js`) into a local-only static folder and load it:
 
 ```html
-<script src="http://127.0.0.1:4999/hitmark.js" defer></script>
+<script src="/hitmark.js" data-companion="off" defer></script>
 ```
 
-**(b) Bookmarklet.** Start the companion, open http://127.0.0.1:4999/ and drag the "hitmark" button to your bookmarks bar. Or create a bookmark with this URL:
+- `data-companion="off"` keeps hitmark from contacting the companion, so a page that can't reach `127.0.0.1` gets no failed requests or local-network prompts. Omit it to use the companion at `http://127.0.0.1:4999`, or set `data-companion="http://127.0.0.1:4997"` for another port. Setting `window.HITMARK_COMPANION` (a URL, `'off'` or `false`) before the script runs does the same.
+- Loaded from the companion itself (`<script src="http://127.0.0.1:4999/hitmark.js" defer></script>`), it uses that companion automatically.
+- Loading it twice doesn't mount a second toolbar. Pages with a strict CSP `script-src` need a script source that the policy allows.
 
+### Bookmarklet
+
+Run the [companion](#companion), open `http://127.0.0.1:4999/` and drag the **hitmark** button to your bookmarks bar, or save this URL as a bookmark:
+
+```text
+javascript:(()=>{if(window.__hitmark){window.__hitmark.toggle();return}const s=document.createElement('script');s.src='http://127.0.0.1:4999/hitmark.js?'+Date.now();s.onerror=()=>alert('hitmark: companion not running at http://127.0.0.1:4999 (npx hitmark serve)');document.documentElement.appendChild(s)})()
 ```
-javascript:(()=>{if(window.__hitmark){window.__hitmark.toggle();return}const s=document.createElement('script');s.src='http://127.0.0.1:4999/hitmark.js?'+Date.now();s.onerror=()=>alert('hitmark: companion not running at http://127.0.0.1:4999 (npm run serve)');document.documentElement.appendChild(s)})()
-```
 
-Clicking it again toggles the toolbar instead of mounting a second copy. Pages with a strict CSP `script-src` may block it; use a script tag allowed by that policy or the package integration.
+Clicking it again toggles the toolbar.
 
-If you self-host the file (e.g. `public/hitmark.js`), add `data-companion="http://127.0.0.1:4999"` so the companion targets still find the server.
+## Using hitmark
 
-**Hosted pages with no companion.** On a deployed site that can never reach 127.0.0.1, load it with `data-companion="off"` (or set `window.HITMARK_COMPANION = 'off'` / `false` before the script runs). hitmark then sends no companion requests at all (no failed fetches in the console, and no request to 127.0.0.1 that a browser may block or ask local-network permission for on a public site), *Copy with file paths* and *Copy files* show *Needs the local companion · not on this page* and stay disabled, a stored companion target falls back to *Copy for chat*, and the image hint reads *use Export .zip*. Copy for chat and Export .zip work as usual. Without that flag the companion is only contacted when the Copy menu opens or a Copy runs (one health check, cached for 5 s); hitmark never polls it (`tests/companion-off.spec.mjs`).
-
-## Renamed from Dial Notes
-
-hitmark was called Dial Notes. Nothing you set up for the old name breaks:
-
-- **Old bookmarklets and script tags keep working.** The companion still serves `/dial-notes.js` and `/dial-notes.min.js` as aliases of `/hitmark.js` / `/hitmark.min.js` (same file), and `window.__dialNotes` is a getter for `window.__hitmark`. Swap in the bookmarklet above when convenient. `window.DIAL_NOTES_COMPANION` and `DIAL_NOTES_PORT` are read as fallbacks too.
-- **Companion data.** On first run, if `~/.hitmark` doesn't exist and `~/.dial-notes` does, the companion copies `~/.dial-notes` to `~/.hitmark` (config + inbox; an `inboxDir` inside the old home is pointed at the new one). The old folder is left in place; delete it yourself once you're happy. Skipped when `HITMARK_HOME` / `DIAL_NOTES_HOME` is set.
-- **Overlay data.** The first time hitmark opens on an origin, it copies the old `dial-notes` IndexedDB (rounds, history, attachment blobs) and the `dial-notes:v2:*` localStorage settings (toolbar corner, collapsed state, chosen target) into the `hitmark` stores. It runs once per origin (marker `hitmark:v2:migrated`), never overwrites hitmark data and never deletes the old database.
-
-## The flow: point → describe / attach → Copy
-
-| Step | How |
+| Mode | How |
 | --- | --- |
-| Point | Press **C** (or the pin button). **Click** drops a numbered pin at that exact pixel. **Drag** draws a rectangle. |
-| Move a note | In any mode, drag the pin's dot or the numbered badge of an area or element note. Hover over the dot to see “Drag to move” for your first three moves. **Esc** cancels the drag. To undo a move, press **⌘Z** / **Ctrl+Z** or click **Undo** in the toast. Areas keep their size. Element notes switch to the single element you pick. Text edits stay in place. |
-| Open an area | Click anywhere inside a saved area (its fill or border) to open its note, in any mode or with no mode on; hovering it shows a solid border and a pointer. A drag that starts inside an area still draws a new one, so areas can nest (a click opens the innermost). **⌥-click** (Alt-click) inside an area ignores it: it drops a pin in Point mode, picks in Element mode, edits in Edit text mode (Shift/⌘-click still multi-selects in Element mode). Areas take no clicks while the toolbar is collapsed, and the page outside annotation shapes is never blocked. From the keyboard, Tab to the area's pin (the area highlights) and press Enter. |
-| Pick elements | Press **S**. Hover shows a box-model highlight and a selector chip. **Click** picks, **Shift/Alt-click** multi-selects, then click or **Enter** to write the note. **Arrow keys** walk the DOM (↑ parent, ↓ child, ←/→ siblings). |
-| Edit text | Press **T**. Hovering text shows a neutral outline and *Click to edit*. **Click** a word (it is selected), **drag** across text, or select text and press **Enter**; arrow keys + **Enter** work from the keyboard. The text becomes editable in place (`plaintext-only`, only that one text node, so child elements and markup are untouched; inputs edit their value or placeholder). **Enter** / **⌘↵** saves, **Esc** cancels, clicking outside saves; **⇧Enter** adds a line only where the element renders newlines. Links and buttons don't navigate or fire while you edit. A change becomes a **Text edit** note: red pin, the edited text keeps a dashed red underline, and the popover shows the before/after with **Revert** (undo with ⌘Z / Ctrl+Z). Editing the same text again updates that note. Edits persist with the round and are re-applied on reload while the page still shows the *before* text; if it already shows the *after* text the note is flagged *Likely fixed, check it*; a framework re-render that resets it flags *Changed, check it*. The copy has the element's HTML as it was before the edit (children collapsed, ~200 chars) and its parent, a `diff` block, the exact changed segment, and an instruction to replace the *before* string in that element only. When the *before* string appears more than once in the page's visible text (or in `<title>`), the copy says how many times and to change only the one matching the selector/snippet. |
-| Describe | Type in the note popover. **⌘V** pastes images, videos or any file (PDF, Markdown, …, max 50 MB each), or drag-drop them, or use **Attach**. Files show as compact cards; small text files (.md, .txt, .json, .css, .html, .csv) travel inline in the copy (first 16 KB), PDFs with their page count. **Copy** warns first when a note has no description (*Add* / *Copy anyway*). |
-| Copy | The split button in the toolbar. The main part runs the chosen target, ▾ picks another one. **⌘⇧C** (or **⇧C**) runs it from the keyboard. |
+| **Point** (**C**) | Click to drop a numbered pin at that exact pixel. Drag to draw an area. Click inside a saved area to open its note; a drag inside it draws a nested area. **⌥-click** ignores areas. |
+| **Element** (**S**) | Hover shows a box-model highlight and a selector chip. Click to pick, **Shift/⌥-click** to multi-select, **Enter** to write the note. Arrow keys walk the DOM. |
+| **Edit text** (**T**) | Click or select text and type the new copy in place. **Enter** saves a before/after **Text edit** note, **Esc** cancels. Only that text node changes; links and buttons don't fire while editing. **Revert** undoes it. |
+| **Describe** | Type in the note popover. Paste, drop or attach files up to 50 MB each (images, video, PDF, Markdown…). Small text files travel inline in the copy. Attachments are references you supply; hitmark never captures the screen. |
+| **Move** | Drag a pin's dot or an area's badge. **Esc** cancels, **⌘Z** / **Ctrl+Z** undoes. |
+| **Copy** (**⇧C**) | Runs the chosen [copy target](#copy-targets). ▾ picks another one. |
 
-Pins re-anchor to the element under them, so they follow scroll, resize and layout changes. If that element is gone, the pin falls back to its recorded page coordinates.
+### Rounds
 
-**What the Markdown says about each element.** Every selector is anchored on a stable ancestor (id, `data-testid`-style attribute, or a landmark tag such as `footer`/`nav`/`main` when it is unique), siblings get parallel `:nth-of-type()` paths, and each one is checked with `querySelectorAll(...).length === 1`. Point and Element notes include a **Computed style** line (color, background resolved through transparent ancestors with the ancestor named, first font family, size/line-height, weight, letter-spacing); Area notes include it for the first 3 covered elements. An area that fully contains fewer than two meaningful elements (a narrow box over a table column, a strip over list bullets) is described by what it **overlaps**: the most specific elements it covers significantly (≥40% of the element, ≥50% of the box, or a run of same-shaped siblings/cousins covering ≥30% of the box), collapsed into one selector pattern (`#usage > table > tbody > tr > td:nth-child(3)` ×3 with sample texts), a hint when only an edge is covered (*leading edge only: the first 23px of each, where the ::before bullet / icon sits*), and the nearest common container. A point that lands in a container's padding or gap reports the container, the **nearest element** and an **insertion point** (*between `#plan > ul.features` (ends 8px above) and `#plan > div.actions` (starts 16px below)*). Notes made with an older version are backfilled from the live page on Copy, or marked *Details unavailable (note made with an older version)*.
+Everything you annotate goes into the current round, stored in IndexedDB across reloads.
 
-**Attachments are references.** Everything you paste, drop or pick is a reference you supplied for the note (an example of the desired result, a brief, a spec), and the copy labels it that way. hitmark does not capture the screen. Attachments stored as area captures or screen recordings by older builds still show and copy like any other attachment (their source label says where they came from). Each image thumbnail has a copy button that puts that image on the clipboard as PNG. A point on `body`/`html` or on a container larger than half the viewport is reported as a container (text cut to ~60 chars) plus the **Nearest element**: the closest text or leaf element, preferring anything within 24px and falling back to 160px with the distance stated. The page URL is in backticks so chat apps don't try to fetch it.
+1. **Copy** leaves every pin in place and marks the round *copied*. Notes added afterwards are tagged *New since copy*, and the next copy offers **Copy only new** or **Copy all**. Pin numbers stay the same in chat and on the page.
+2. When code changes (reload, HMR or re-render), each note's anchor is compared with its fingerprint: selector, visible text and size. Changed targets get an amber *changed, check it* dot. Missing targets move to **Detached** and come back if the element reappears. Nothing is cleared automatically.
+3. When copied notes look fixed, a non-modal prompt offers **Review** (step through with **Resolve** / **Not fixed**) and **Resolve all** for text edits the page now shows.
+4. **Resolve** a note from its popover or list row, or press **R** on a focused pin. **Complete round** archives it to **History** and starts the next one, optionally carrying unresolved notes over.
 
-**Rounds.** Everything you annotate goes into the current round (Round 1, 2, ...). The round, its notes and their states persist in IndexedDB across reloads.
-
-1. **Copy** (any target) leaves every pin and area in place and marks the round **copied**: pins switch to a quiet dimmed red with a small check, and the list shows *Round 1 · copied*. The toast just says *Copied · Round 1* (the target's summary goes underneath). You can keep adding notes; they are tagged **New since copy**, and the next copy asks **Copy only new** (default) or **Copy all**. Copies keep the pin numbers, so "note 5" means the same thing in chat and on the page.
-2. **Code changes come in.** On a page reload and on DOM mutations (HMR, re-renders; debounced 250ms), each note's anchor is compared with its fingerprint (selector + visible text + size; areas compare the text of the covered elements). Nothing is ever cleared automatically. A changed target gets a small amber **changed, check it** dot on its pin and a tag in the list; opening the note clears the dot. A target that can no longer be found moves to the list's **Detached** section with its note and attachments, and comes back if the element reappears.
-   **Clear fixed items.** When copied notes in the round are flagged, one calm prompt appears above the toolbar (neutral, non-modal, never takes focus): *3 notes look fixed · 2 fixed · 1 changed*. **Fixed** = a text edit whose *after* text the page now shows (high confidence); **changed** = any other copied note whose target changed. **Review** steps through them by number: each opens at its pin with **Resolve** / **Not fixed** (Not fixed clears the flag and keeps the note). **Resolve all** resolves only the fixed ones, with Undo. Once every flagged note is handled, the prompt offers **Complete round** (the usual flow, carry-over included); it also appears whenever every note in the round is resolved. **×** dismisses it until something else changes (the dismissal survives reloads). Archiving never undoes a real fix: only text hitmark wrote itself is put back.
-3. **Resolve** a note with the check button in its popover or list row, or **R** on a focused pin. The pin fades out (instantly under reduced motion) and the note moves under **Resolved**, with Undo in the toast and in the row.
-4. **Complete round** (list panel) archives the round to **History**, where it can be copied again with any target, and starts the next round with a short exit fade. If notes are still unresolved it asks: **Carry unresolved into next round** (default) or **Archive all**.
-
-To remove a single note, open its pin and choose **Delete**. To clear the current round, open **Notes & history** and choose **Clear round**. Both actions support Undo. Copying an empty round asks for confirmation.
-
-### Keyboard
-
-| Key | Action |
-| --- | --- |
-| ⌥D | Click the hitmark logo or press ⌥D to collapse or expand the toolbar. With the logo focused, Enter or Space does the same. Drag the logo in either state to snap to the nearest corner. The collapsed 36px circle shows a red count of unresolved notes. |
-| ⌥⇧D | **Hide everything**: the toolbar or circle, pins, areas, text-edit markers and popovers. Text edits stay applied to the page. While hidden hitmark takes no events or shortcuts except ⌥⇧D. Remembered per origin across reloads until shown again with ⌥⇧D, the bookmarklet, or `window.__hitmark.toggle()` / `.show()`. |
-| H (or the eye button) | Hide / show annotations: pins, area outlines and text-edit markers. The toolbar stays; text edits stay applied (only their red markers hide). Remembered per origin. While hidden the collapsed circle's count turns into an outlined badge, and starting a new note shows them again. |
-| Hold . | Peek: annotations hide while the period key is held and come back on release (a ≤100 ms fade; instant under reduced motion). Ignored while typing. |
-| C (or P) | Point / area mode |
-| S (or V) | Element pick mode |
-| T | Edit text mode: click text (or drag across it, or select it and press Enter; arrow keys + Enter from the keyboard) to edit it in place. Enter / ⌘↵ saves it as a **Text edit** note, Esc cancels, clicking outside saves. |
-| L | Notes & History panel |
-| Tab / Enter (on a pin) | Focus a note's pin (an area's rectangle highlights with it) / open the note |
-| R (on a focused pin) | Resolve that note |
-| ⌘⇧C / ⇧C | Run the chosen Copy target. Chrome may claim ⌘⇧C for DevTools; ⇧C always works. |
-| E | Export .zip |
-| ⌘↵ / Esc | Save / cancel the note |
-| ⌘Z / ⇧⌘Z (macOS) · Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z (Windows, Linux) | Undo / redo the last change to the round: adding a note or text edit, editing a saved note, move, delete, resolve, Resolve all, reopen, revert a text edit, clear. A short toast says what was undone (*Undid: Delete note 3*). One history per round (up to 50 steps), in memory only, so it resets on reload and on Complete round. Ctrl+Z does nothing on macOS. Inside a text field, the note box, a page input or an Edit text session the browser's own undo runs instead, and focus on a page control leaves the key to the page. |
-| Esc | Close panel → close note → clear selection → leave mode |
-| ↑ ↓ / Delete or ⌘⌫ | Move through the current round’s list or delete the focused note. |
-| Shift + arrow keys on the logo | Move the expanded or collapsed toolbar to the left, right, top or bottom corner. Focus stays on the logo. Plain ← and → move focus between toolbar buttons. |
-| Narrow screens | When the full toolbar cannot fit with 16px margins and safe-area insets, the compact toolbar shows the logo, Point, Element, Edit text, Copy (icon only) and **⋯ More**. Open **More** for Notes & history with the open-note count, Hide/show annotations, *Copy with…* (targets and Export .zip) and theme settings. On touchscreens, both the full and compact toolbars use 44px touch targets. hitmark includes those targets when measuring whether the full toolbar fits. All six compact targets fit at 320px with 8px margins. The toolbar refits on resize, rotation and corner changes. Menus, the list panel and the note popover are capped at the viewport width minus 16px. |
-
-Single-letter shortcuts (and the `.` peek) only work while the toolbar is expanded and focus isn't in a text field, the note box or an Edit text session.
+Undo and redo cover adding, editing, moving, deleting, resolving and clearing notes: up to 50 steps per round, in memory only.
 
 ### Routes
 
-One round per site (per origin), not per page. Every note remembers its route: path + query, plus the hash for hash routers (`#/...`, `#!/...`).
+One round covers the whole origin. Each note remembers its route (path and query, plus the hash for hash routers). hitmark follows `pushState`, `replaceState`, `popstate` and `hashchange` without changing their behaviour, and shows only the current route's marks. The list groups notes by route, numbers are global, and Copy groups notes under `## /route` headings. **This route only** in the Copy menu limits the copy to the current route.
 
-- **Navigation.** hitmark wraps `history.pushState` / `replaceState` (it calls straight through and never changes arguments, state or return values) and listens to `popstate` and `hashchange`. On a route change it closes the popovers, takes the previous route's live text edits off the page, waits for the new view (DOM quiet for 120 ms, at most 1 s) and then shows that route's pins, areas and edit markers. Multi-page sites need nothing special: every full load shows the current route's notes from the same round.
-- **List.** When the round has notes on more than one route, the list groups them by route: a section per route with its open-note count, the current route first and marked *here*. Clicking a note on another route goes there and opens it: apps that use the History API get `pushState` + `popstate` (no reload), other sites a normal `location.assign` and the note opens after the load.
-- **Numbers** are global across the site, so note 3 is note 3 on every route.
-- **Copy** covers every route: the header lists *Routes covered* with a count each, and each route's notes follow under a `## /route` heading with their global numbers (each note's own Markdown is unchanged). *This route only* in the Copy menu (remembered) copies just the current route's notes, numbers kept. JSON carries `route` on every annotation.
-- **Count.** The collapsed circle counts unresolved notes across the site; its tooltip says *N here · M on other routes · drag to move* when some are elsewhere.
-- **Changed / fixed detection** only checks the current route's notes; notes on other routes are checked when you visit them, so they're never flagged as detached just because you're on another page.
-- **Migration.** Older builds kept one round per route. On first load per origin those drafts are merged into the site round once: notes in creation order, renumbered, with the old→new numbers kept on the round (`migrated[].map`); History entries are re-keyed to the origin and their notes get their route. The old drafts are removed in the same transaction.
+### Keyboard
+
+Single-letter shortcuts work while the toolbar is expanded and focus isn't in a text field.
+
+| Key | Action |
+| --- | --- |
+| ⌥D | Collapse or expand the toolbar. Drag the logo, or press Shift + arrow keys on it, to move it to another corner. |
+| ⌥⇧D | Hide everything until pressed again. Remembered per origin. |
+| H | Hide or show annotations. Hold **.** to peek under them. |
+| C · S · T | Point · Element · Edit text |
+| L | Notes and history |
+| ⇧C or ⌘⇧C | Copy with the chosen target |
+| E | Export .zip |
+| Tab, Enter, R | Focus a pin, open its note, resolve it |
+| ⌘↵ · Esc | Save · cancel a note. Esc also closes panels and leaves the current mode. |
+| ⌘Z · ⇧⌘Z (Ctrl+Z · Ctrl+Y on Windows/Linux) | Undo · redo |
+
+On narrow screens a compact toolbar keeps Point, Element, Edit text and Copy, and moves the rest into **More**. Touch targets are 44px on touchscreens.
 
 ### Theme
 
-hitmark's chrome (toolbar, collapsed circle, popovers, menus, list panel, toasts, tooltips, the clear-fixed prompt, focus rings) is the **inverse of the host page's theme**, so it never blends into the page. Marks drawn on the page (pins, area and selection outlines, hover outlines, text-edit markers, the selector chip) use the **page's** own theme so they contrast with the page; outlines stay at ≥3:1 against light and dark pages (measured in `tests/theme.spec.mjs`). Annotation red stays red. The OS setting (`prefers-color-scheme`) only matters when the page itself follows it.
-
-Chrome surfaces are tinted glass (design spec `chrome-tokens-spec.md`): panels at 0.84 (dark) / 0.90 (light) alpha, the toolbar at 0.72 / 0.80, over `backdrop-filter: blur(24px) saturate(1.8)` plus a tone filter (`brightness(0.4)` for dark chrome, `contrast(0.5) brightness(1.5)` for light) that pins how far the page can shift the surface, so text contrast never depends on the page. Browsers that blur but don't support the tone filter fall back to the near-opaque 0.94 / 0.96 surfaces; no blur at all, `prefers-reduced-transparency: reduce` and `prefers-contrast: more` use solid surfaces. `--fg2` / `--fg3` stay ≥4.5:1 on the rendered panel and hover rows over white, black and #808080 pages (`tests/contrast.spec.mjs`). Not verified in Safari or Firefox.
-
-Detection order (`src/theme.js`):
-
-1. **Painted background.** `body`'s computed `background-color` composited over `html`'s over the canvas default (dark when html's `color-scheme` is only `dark`, or `light dark` on a dark OS; else white). If body or html paints anything and the result is clearly light or dark (relative luminance ≥ 0.6 or < 0.4), that decides.
-2. **Explicit signals**, only when nothing is painted or the background is a mid-grey (0.4–0.6); first match wins: class `dark` / `light` on html, then body; `data-theme`, `data-mode`, `data-bs-theme`, `data-color-mode`, `data-color-scheme` on html, then body; html's computed `color-scheme` naming one scheme; `<meta name="color-scheme">` naming one scheme.
-3. **Fallback:** the composite's luminance, < 0.5 = dark.
-
-It re-checks live: a MutationObserver on html/body `class`, `style` and `data-*` (and `<head>` children), a `prefers-color-scheme` change listener, and `visibilitychange`/`pageshow`. Checks are debounced (80 ms, confirmed again at 420 ms so a page's background transition settles) and the switch is instant (transitions are off for the swap frame), so there is no flicker or crossfade.
-
-**Override:** *Theme: Auto (inverse) · Light · Dark* at the bottom of the Copy menu (▾ next to Copy), stored in `localStorage` (`hitmark:v2:ui`). Auto is the default. The override changes only the chrome; marks on the page always follow the page.
+The toolbar, menus and popovers take the inverse of the page's theme (dark on light pages, light on dark pages), so they never blend in. Marks drawn on the page follow the page's own theme. hitmark reads the painted background first, then explicit signals (`dark`/`light` classes, `data-theme` and similar attributes, `color-scheme`), and re-checks live when they change (full order in `src/theme.js`). Override it under **Theme** at the bottom of the Copy menu. Animations are removed under `prefers-reduced-motion`; `prefers-reduced-transparency` and `prefers-contrast: more` get solid surfaces.
 
 ## Copy targets
 
-| Target | Needs | What lands where |
+| Target | Needs | Result |
 | --- | --- | --- |
-| **Copy for chat** (default) | nothing (companion optional) | One clipboard item with `text/plain` (Markdown) and `text/html` (the same content with every image inlined as a `data:` URI). Plain text cannot carry images, so when the companion is reachable the round is also saved to `~/.hitmark/inbox/<stamp>-<slug>/` and the plain text points at the files by **absolute** path. Offline, the plain text keeps `attachments/NN-x.png` names, says in one line that the attachments were not included, and the toast hints *Image not included in plain-text paste - start companion or use Export .zip*. |
-| **Copy with file paths** | companion | Saves the batch to `~/.hitmark/inbox/<stamp>-<slug>/` (`notes.md`, `batch.json`, `attachments/`) and copies Markdown with **absolute** paths, for local agents that read files. |
-| **Copy files** | companion on macOS | Saves the batch, then puts `notes.md` and every attachment on the system pasteboard as file URLs (`NSPasteboard writeObjects` via `osascript -l JavaScript`). The companion reads the pasteboard back to confirm. ⌘V in Finder or a chat app pastes the files. |
-| **Export .zip** | nothing | Downloads `hitmark-<slug>-<stamp>.zip` with `notes.md`, `batch.json` and `attachments/`. It uses a store-only zip writer with no dependencies (`src/zip.js`). |
+| **Copy for chat** (default) | nothing | Markdown as `text/plain` and HTML with images inlined. With the companion running, attachments are also saved to disk and the Markdown points at their absolute paths. |
+| **Copy with file paths** | companion | Saves `notes.md`, `batch.json` and `attachments/` to the companion's inbox and copies Markdown with absolute paths, for agents that read local files. |
+| **Copy files** | companion on macOS | Saves the batch and puts `notes.md` and every attachment on the pasteboard as files. |
+| **Export .zip** | nothing | Downloads `notes.md`, `batch.json` and `attachments/` as a zip. |
 
-If a companion target is chosen while the companion is down, the menu shows *"Companion offline · npm run serve"* and running it shows a toast: *"Companion not running at http://127.0.0.1:4999. Start it with: npm run serve"*.
-
-### Writing a target
-
-Pass targets as `mountHitmark({ targets: [...] })` if a saved target choice should be restored, or register them on the handle at runtime:
-
-```js
-const unregister = hitmark.registerTarget({
-  id: 'linear',
-  label: 'Copy as Linear issue',
-  description: 'Title + body',
-  icon: 'copy',            // any name from src/icons.js
-  finishes: true,          // mark the round (and the notes sent) as copied; never clears it
-  requires: null,          // or 'companion' / 'companion-mac'
-  async run(ctx) {
-    // Write to the clipboard BEFORE the first await (user-activation rule); values may be promises.
-    await ctx.clipboard.write({ 'text/plain': new Blob([ctx.markdown()], { type: 'text/plain' }) });
-    return { message: 'Copied for Linear', detail: `${ctx.batch.annotations.length} notes` };
-  },
-});
-```
-
-`ctx` gives you `batch` (the notes being copied; each has its pin `number`), `names` (attachment id → file name), `markdown(opts)`, `html(opts)`, `json(opts)`, `files()` (→ `[{ name, type, blob, att }]`), `getBlob(att)`, `clipboard.write(map)`, `companion.check()`, `companion.save({ pasteboard })`, `download(blob, name)`, `slug`, `stamp` and `signal` (aborted on destroy). `unregister()` removes the registration from this mount only. The classic script exposes the same registration method via `window.__hitmark`. For a built-in target, add a file next to `chat.js` and list it in `src/targets/index.js`.
-
-## Example: copied Markdown
-
-The exact `text/plain` from **Copy for chat** for `node scripts/repro-mark-round.mjs`: a replay of a real round on the frozen demo at 1920×963 (two text edits, a point in `#plan`'s gap, an area over the Amount column, an area with only a dropped reference video, and a note with a PDF brief and a Markdown spec attached). The script starts its own companion on 4998; this run used `HITMARK_HOME=$TMPDIR/hm-repro-home`, which is why the absolute attachment paths point there. The e2e suite writes its own copy to `$TMPDIR/hitmark-test-home/test-output/copied-for-chat.md` on every run.
+Every note in the copy includes a selector that is verified to match exactly one element, the element's text, computed style and box. Points in padding or gaps report the nearest element and an insertion point; areas list what they cover or overlap; text edits include the original HTML, a diff and the exact before/after strings. An excerpt:
 
 ````markdown
 # UI feedback (hitmark)
 
-Apply each annotation below in the source code. Locate elements by selector, classes, text and component name. Coordinates are CSS pixels; "page" coordinates include scroll, "viewport" coordinates do not. Open the attachments before editing: they are references the user supplied (examples of the desired result, briefs or specs), not the current page. Text edits were typed live on the page: for each one, find the element by its selector and HTML snippet, then replace the exact "before" string with the "after" string in that element only (the same string can appear elsewhere on the page).
-
 - Page: `http://127.0.0.1:4998/demo/`
 - Route: `/demo/`
-- Title: Acme · Billing
 - Viewport: 1920×963 @1x, light scheme, scrolled to y=0
 - Round: 1
-- Annotations: 6 · Attachments: 3
-
-## 1. Text edit on h1 "Billing"
-
-- Type: Text edit
-- Selector: `main > h1`
-- Element: `<h1>`
-- Computed style: color #111111 · background #fafafa (from `body`) · font -apple-system 28px/42px weight 700 · letter-spacing -0.56px
-- Box: x=472 y=100 w=976 h=42 (CSS px, page coordinates)
-- HTML before the edit: `<h1>Billing</h1>`
-- Parent: `main` (<main>)
-
-```diff
-- Billing
-+ Billing page
-```
-
-Changed segment: "Billing" → "Billing page"
-
-In the source of the element above, replace the exact before string `Billing` with `Billing page`.
-
-Note: "Billing" appears 2 times on this page; change only the one matching the selector/snippet above. It is also in the document <title>.
 
 ## 2. Text edit on p "Manage your plan, usage and invoices."
 
@@ -343,18 +188,12 @@ Note: "Billing" appears 2 times on this page; change only the one matching the s
 - Selector: `main > p.lede`
 - Element: `<p class="lede">`
 - Computed style: color #6b7280 · background #fafafa (from `body`) · font -apple-system 15px/22.5px weight 400 · letter-spacing normal
-- Box: x=472 y=146 w=976 h=23 (CSS px, page coordinates)
 - HTML before the edit: `<p class="lede">Manage your plan, usage and invoices.</p>`
-- Parent: `main` (<main>)
 
 ```diff
 - Manage your plan, usage and invoices.
 + Your plan, seats and invoices in one place.
 ```
-
-Changed segment: "Manage your plan, usage and invoices." → "Your plan, seats and invoices in one place."
-
-In the source of the element above, replace the exact before string `Manage your plan, usage and invoices.` with `Your plan, seats and invoices in one place.`.
 
 ## 3. Point on section (background), near li "Email support within 24h"
 
@@ -362,153 +201,126 @@ In the source of the element above, replace the exact before string `Manage your
 
 - Type: Point
 - Where: page (510, 493) · viewport (510, 493)
-- Under the pointer:
-  - Selector: `#plan`
-  - Element: `<section id="plan" class="card plan-card">`
-  - Text (container, truncated): "Pro plan Current $20 / month per seat Everything in Hobby,…"
-  - Computed style: color #111111 · background #ffffff · font -apple-system 15px/22.5px weight 400 · letter-spacing normal
-  - Box: x=472 y=201 w=538 h=483 (CSS px, page coordinates)
 - Nearest element (8px away):
   - Selector: `#plan > ul.features > li:nth-of-type(4)`
-  - Element: `<li>`
   - Text: "Email support within 24h"
-  - Computed style: color #111111 · background #ffffff (from `#plan`) · font -apple-system 14px/21px weight 400 · letter-spacing normal
-  - Box: x=497 y=464 w=488 h=21 (CSS px, page coordinates)
 - Insertion point: inside `#plan`, between `#plan > ul.features` (ends 8px above) and `#plan > div.actions` (starts 16px below). New content for this note goes there.
-
-## 4. Area over 4 elements (partial overlap) inside #usage
-
-**Note:** Needs a breakdown of the amount becuse this is the total
-
-- Type: Area
-- Where: page x=1274 y=317 w=87 h=164 · viewport x=1274 y=317
-- Inside: `#usage`
-- Fully contains no meaningful element; the box only overlaps parts of the elements below.
-- Overlaps (most specific elements under the box; repeated ones collapsed into one selector):
-  - `#usage > table > thead > tr > th:nth-of-type(3)` "Amount" · covers 54% of the width
-  - `#usage > table > tbody > tr > td:nth-child(3)` ×3 (every match on the page): "$140.00", "$140.00", "$120.00" · covers 54% of the width of each
-- Nearest common container: `#usage > table` "Invoice Date Amount #1042 Nov 30 $140.00 #1031 …"
-
-## 5. Area covering 1 element inside #plan
-
-**Note:** (none, see attachments)
-
-- Type: Area
-- Where: page x=823 y=561 w=176 h=113 · viewport x=823 y=561
-- Inside: `#plan`
-- Covers 1 element:
-  - `#plan > div.stats > div.stat:nth-of-type(3)` "7 Seats used"
-    - Computed style: color #111111 · background #ffffff (from `#plan`) · font -apple-system 15px/22.5px weight 400 · letter-spacing normal
-- Attachments:
-  - `/var/folders/_9/p53fdv7176vc017q452xqw_m0000gn/T/hm-repro-home/inbox/20261210-165045-acme-billing/attachments/05-a.mp4` (video/mp4, 1280×720, 6.0s, dropped) — reference: example of the desired result
-
-## 6. Point on body (background)
-
-**Note:** Follow the brief and the copy spec for the billing page
-
-- Type: Point
-- Where: page (1500, 760) · viewport (1500, 760)
-- Under the pointer:
-  - Selector: `body`
-  - Element: `<body>`
-  - Text (container, truncated): "Acme Overview Projects Billing Settings MM Billing page You…"
-  - Computed style: color #111111 · background #fafafa · font -apple-system 15px/22.5px weight 400 · letter-spacing normal
-  - Box: x=0 y=0 w=1920 h=871 (CSS px, page coordinates)
-- Attachments:
-  - `/var/folders/_9/p53fdv7176vc017q452xqw_m0000gn/T/hm-repro-home/inbox/20261210-165045-acme-billing/attachments/06-a.pdf` (billing-brief.pdf, application/pdf, 100 KB, 2 pages, dropped) — reference: supporting file for this note (brief, spec or example), not the current page
-  - `/var/folders/_9/p53fdv7176vc017q452xqw_m0000gn/T/hm-repro-home/inbox/20261210-165045-acme-billing/attachments/06-b.md` (billing-copy-spec.md, text/markdown, 614 B, dropped) — reference: supporting file for this note (brief, spec or example), not the current page
-
-Contents of `/var/folders/_9/p53fdv7176vc017q452xqw_m0000gn/T/hm-repro-home/inbox/20261210-165045-acme-billing/attachments/06-b.md` (billing-copy-spec.md):
-
-```md
-# Billing page: copy spec (test file)
-
-Reference for the Acme Billing demo. Use as an attachment test.
-
-## Header
-- Title: **Billing** → keep
-- Lede: "Manage your plan, usage and invoices." → "Your plan, seats and invoices in one place."
-
-## Plan card
-| Field | Current | Wanted |
-|---|---|---|
-| Plan name | Pro plan | Pro plan (billed yearly) |
-| Stat label | Seats used | Seats taken |
-| Bandwidth | 182 GB | 182 GB of 1 TB |
-
-## Usage table
-- Right-align the **Amount** column.
-- Add a "View all invoices →" link under the table.
-
-- [ ] Copy approved
-- [ ] Icons for the feature list (green check, 16px)
-```
-
-Saved batch: `/var/folders/_9/p53fdv7176vc017q452xqw_m0000gn/T/hm-repro-home/inbox/20261210-165045-acme-billing/notes.md`
 ````
 
-## Programmatic API
+To add your own target, see [`registerTarget`](#custom-targets).
 
-`mountHitmark(options)` is safe to import during SSR but must be called in a browser after `document.body` exists. It returns a `HitmarkHandle` without adding a window alias. `ready` is a promise for the initial storage load; await it before reading rounds or copying. Repeated mounts return the same live handle, so the first mount's options win. To switch projects or companion settings, destroy the current handle, then mount with new options. Use one lifecycle owner: duplicate mounts are not separate leases. `destroy()` is synchronous, safe before `ready`, and safe to repeat on a stale handle. It removes the overlay and releases route hooks, restores text owned by the overlay and retains saved notes.
+## Companion
 
-The handle exposes `open()`, `close()`, `toggle()`, `show()`, `hide()`, `setAnnotationsHidden()`, `batch()`, `history()`, `getMarkdown()`, `getJSON()` (a JSON string), `copy(targetId, { scope: 'new' | 'all' })`, `round()`, `resolve(n)`, `completeRound()`, `checkTargets()`, `selectorFor(el)`, `getBlob(id)`, `targets()`, `registerTarget(t)` and `lastResult`. Call `copy()` directly from a click if the target writes to the clipboard. The classic script publishes the handle as `window.__hitmark` and keeps the `window.__dialNotes` alias.
+The companion is an optional, zero-dependency local server. It serves the classic script and bookmarklet, and enables the targets that need the filesystem or the macOS pasteboard.
 
-## Tests
-
-All tests are headless Chromium via Playwright, so no windows open. The companion runs on port **4997** with a throwaway home (`$TMPDIR/hitmark-test-home`). It never touches `~/.hitmark` or a companion already running on 4999.
-
-The tests, `scripts/repro-mark-round.mjs`, `scripts/record-motion.mjs` and `scripts/record-clear-fixed.mjs` run against a frozen copy of the demo, `tests/fixtures/demo/` (served at `/demo/` via `HITMARK_DEMO_DIR`), so `demo/index.html` can change, e.g. by applying a feedback round, without moving their coordinates. Without a URL argument the two scripts start their own companion on the fixture (`scripts/fixture-companion.mjs`).
-
-Run these in `packages/hitmark`; from the repository root, `npm test` runs the same full suite through the workspace.
-
-```bash
-npm test               # review protocol/receiver tests + build + all browser specs
-node --test tests/*.test.mjs              # protocol/receiver only (ephemeral ports)
-npx playwright test tests/review.spec.mjs # guest and inbox browser flows only
-npm run test:e2e       # flows + targets
-npm run test:leak      # style isolation (demo, hostile CSS, live tailwindcss.com)
-npm run screenshots    # light/dark screenshots -> screenshots/
+```sh
+npx hitmark serve                      # http://127.0.0.1:4999
+npx hitmark serve --port 4997 --host 127.0.0.1
 ```
 
-Set `HITMARK_SCREENSHOTS_DIR` to write fresh screenshots elsewhere without changing the tracked examples.
+Opt in from the package with `mountHitmark({ companion: true })` (port 4999) or a base URL such as `companion: 'http://127.0.0.1:4997'`. Without it, **Copy for chat** and **Export .zip** still work. When enabled, hitmark checks the companion only when the Copy menu opens or a copy runs, and never polls.
 
-- `tests/e2e.spec.mjs` covers the following:
-  - script-tag mount and open shadow root;
-  - two point pins and an area rectangle, with exact coordinates asserted in the output;
-  - Shift multi-select element pick;
-  - pasted and dropped images (and the per-thumbnail image copy), no capture controls anywhere;
-  - IndexedDB contents (draft batch and 3 blobs) and restore after a reload;
-  - targets 1, 2, 3 (macOS) and 4, including `unzip -l` / `unzip -t` on the zip, path resolution in the inbox, and an independent JXA read-back of the pasteboard;
-  - Copy for chat with the companion (absolute paths that exist) and offline (relative paths, the not-included line and toast hint);
-  - Mark's first round: area over `#usage`, area over the footer links (parallel `footer > a:nth-of-type(n)` selectors), a point on the page background (container text, nearest element, computed style), and `querySelectorAll(selector).length === 1` for every selector;
-  - the round lifecycle: pins persist after copy, new-since-copy and *Copy only new*, the changed flag after a DOM mutation, Detached, resolve + undo + R on a pin, Complete round with carry-over, and rounds across reloads;
-  - Complete round (archive all), History and the empty-round prompt, plus the offline-companion error;
-  - bookmarklet injection into a different localhost origin (CORS);
-  - 403 for non-localhost origins.
-- `tests/textedit.spec.mjs`: Edit text: hover hint, click-to-edit and commit, before/after + diff in chat / paths / zip / JSON, re-edit updates one note, Esc cancel, click-outside commit, links/buttons never fire, keyboard path, shortcuts inert while typing, revert + undo, reload re-apply, source-fixed and re-render flags, input placeholder/value, mixed children, raw whitespace, long-text segments.
-- `tests/copyfix.spec.mjs`: Mark's two boxes at 1920×963 (Amount column → `td:nth-child(3)` ×3 with sample texts; bullets → `ul.features > li` ×4 with a leading-edge / bullet hint; nearest common container), saving an area attaches nothing and never asks for a tab share, text-edit HTML snippet / parent / occurrence warning, snippet truncation, attachments as references (no role chip) and older builds' capture/recording attachments and batch screenshot rendering, copying and being freed on clear.
-- `tests/areas.spec.mjs`: areas as click targets (no mode, Point, Element and Edit text modes; hover border + cursor with no geometry change; Alt-click pins inside; a drag inside draws a nested area and a click opens the innermost; Tab/Enter; collapsed and outside-the-shape clicks reach the page), and exits that stay in place: every pin and area mark sampled per animation frame across Resolve, two resolved together, delete, Complete round, undo re-entry and redo (centre within 1px), plus instant resolve under reduced motion.
-- `tests/undo.spec.mjs`: keyboard undo/redo with macOS and Windows emulated (`navigator.platform` / `userAgentData` overridden in an init script): undo/redo of add, delete (toast and tooltip show ⌘Z vs Ctrl+Z), resolve and a note edit, the alternate redo key, focus kept, Ctrl+Z ignored on macOS, the shortcut left alone while collapsed; native undo untouched in a page input, the note textarea and an Edit text session (no `preventDefault`, and on macOS the browser's own undo visibly runs); a text edit undone off the page and redone onto it, Clear round from Notes & history and Revert undone, the 50-step cap and the per-round reset.
-- `tests/toolbar.spec.mjs`: logo clicks, pointer jitter, mouse and touch dragging, corner snapping, keyboard movement, focus, shortcuts, accessible labels and collapse animations.
-- `tests/narrow.spec.mjs`: both sides at 320, 375, 414 and 768px, including 44px touch targets, compact menu actions, Clear round through Notes & history, popover placement and resizing. At 1440px the desktop toolbar measures about 369px.
-- `tests/clearfixed.spec.mjs`: the fixed-items prompt after a source change (served as an edited copy of the demo): *2 fixed · 1 changed*, non-modal and neutral, Review with Resolve / Not fixed, Resolve all + Undo, Complete round with carry-over, the collapsed count, dismissal that holds across reloads until something new changes, archive never reverting a real fix, and the entry motion sampled per frame (no sideways travel, ≤6px rise, opacity only under reduced motion).
-- `scripts/record-clear-fixed.mjs`: records the end-to-end demo (real-time and frame-stepped 30 fps mp4, contact sheets) from a temporary copy of the demo whose source file is edited on disk between rounds.
-- `tests/migrate.spec.mjs`: the rename: real rounds, history, an attachment blob and toolbar settings written under the old `dial-notes` IndexedDB/localStorage names come back identical under hitmark, once (a note deleted afterwards stays deleted), the old database stays; `window.__dialNotes` and `/dial-notes.js` aliases; the real CLI with `HOME` in a temp dir copies `~/.dial-notes` → `~/.hitmark` (config `inboxDir` rewritten, old folder untouched, no second copy).
-- `tests/theme.spec.mjs`: inverse theme: light demo → dark chrome, `tests/fixtures/dark/` → light chrome, transparent body over a dark html, explicit signals with nothing painted, a painted background beating a stale class (each under both OS settings); live flips on a class toggle and a transitioning background (one switch, no transition frames), the OS flip for a page that follows it, no flip from `prefers-color-scheme` alone, CSSOM edits picked up on `visibilitychange`; the Theme override (mouse, arrow keys, persistence); ≥3:1 for on-page marks against the page.
-- `tests/visibility.spec.mjs`: ⌥⇧D hides everything (persisted across reloads, page keys and clicks untouched while hidden, back with ⌥⇧D or `toggle()`), H / the eye button (persisted, hidden areas don't catch clicks, outlined collapsed count, a new note shows them again), the `.` peek and shortcuts ignored while typing, fade ≤120 ms / none under reduced motion.
-- `tests/routes.spec.mjs`: routes, on a History-API SPA fixture (`tests/fixtures/spa/`, async renders) and a multi-page fixture (`tests/fixtures/mpa/`): pins swap on pushState/popstate and notes keep their route, other routes never flagged, the host router's state and popstate handler intact, the site-wide count and *N here · M on other routes · drag to move* tooltip, one round across reloads on any route; the popover closes on navigation and pins wait for the new DOM; Copy grouped under `## /route` with global numbers and *Routes covered*, *This route only*; the grouped list and clicking a note on another route (SPA: no reload; multi-page: full load, then it opens); the per-route → per-origin migration (order, numbering map, History re-keyed, runs once).
-- `tests/pins.spec.mjs`: pin placement: point pins on *Upgrade to Team*, a list line, the lede and the dark fixture's button/heading leave the target's text rects uncovered (≤1px²) with the tip dot within 1px of the click; pins at the viewport edges stay inside and flip quadrant; a 6-pin cluster has no overlapping bodies; element and area pins sit outside a box corner; no position transitions and the tip holds through scroll; hover lifts about the tip. `node scripts/shot-pins.mjs [suffix]` renders `screenshots/pins-*.png`.
-- `tests/contrast.spec.mjs`: `--fg2` / `--fg3` contrast measured on real screenshot pixels of the menu panel and a hovered row over white, black and #808080 pages in Auto, Light and Dark chrome (≥4.5:1; full Chromium and the headless shell give identical pixels on these flat pages), plus the tone-filter `@supports` fallback.
-- `tests/float.spec.mjs`: popover, list and menu never travel: sampled every frame, the first painted frame is already at the final position (new pin, far pin, pin A→B, scroll, after snapping, after collapse/expand).
-- The **Copy files** test writes to the real macOS pasteboard; the test restores your previous text clipboard afterwards.
+Its home is `~/.hitmark/` (override with `HITMARK_HOME`). The first run creates `~/.hitmark/config.json`:
+
+```json
+{ "port": 4999, "host": "127.0.0.1", "inboxDir": "~/.hitmark/inbox", "allowOrigins": [], "allowFileOrigin": true, "maxUploadMB": 500 }
+```
+
+Its `/api` endpoints accept only localhost origins and any listed in `allowOrigins`. `allowFileOrigin` admits `Origin: null` (`file://` pages, but also sandboxed iframes); set it to `false` if you don't need it. Never expose the companion beyond loopback.
+
+## API
+
+### `mountHitmark(options?)`
+
+Importing `hitmark` is SSR-safe; call `mountHitmark` in a browser after `document.body` exists. It returns a `HitmarkHandle`.
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `projectKey` | `string` | shared legacy store | Isolates notes, history, attachments and preferences within one origin. Not an access-control boundary. |
+| `companion` | `boolean \| string \| null` | off | `true` for `http://127.0.0.1:4999`, or a companion base URL. |
+| `targets` | `CopyTarget[]` | none | Custom copy targets, registered before the saved target choice is restored. |
+
+Repeated calls return the same live handle, so the first call's options win. To change options, `destroy()` the handle and mount again. `destroy()` is synchronous, safe before `ready` and safe to repeat; it removes the overlay, releases route hooks, restores text it edited and keeps saved notes.
+
+### `HitmarkHandle`
+
+| Member | Description |
+| --- | --- |
+| `ready` | Promise for the initial storage load. Await it before reading rounds or copying. |
+| `open()` · `close()` · `toggle()` | Expand, collapse or toggle the toolbar. |
+| `show()` · `hide()` | Show or hide all hitmark UI. |
+| `setAnnotationsHidden(hidden)` | Hide or show pins, areas and edit markers. |
+| `batch()` · `history()` · `round()` | Current round, archived rounds, round status. |
+| `getMarkdown()` · `getJSON()` | The current round as Markdown or a JSON string. |
+| `copy(targetId?, { scope })` | Run a copy target. `scope` is `'new'` or `'all'`. Call it directly from a click for clipboard targets. |
+| `resolve(n)` · `completeRound()` | Resolve note `n`; archive the round. |
+| `checkTargets()` | Re-run change detection now. |
+| `selectorFor(element)` | The unique selector hitmark would record for an element. |
+| `getBlob(id)` | An attachment's bytes. |
+| `targets()` · `registerTarget(target)` | List copy targets; add one. |
+| `lastResult` · `version` | Result of the last copy; package version. |
+| `destroy()` | Unmount. See above. |
+
+### Custom targets
+
+```js
+const unregister = hitmark.registerTarget({
+  id: 'linear',
+  label: 'Copy as Linear issue',
+  description: 'Title + body',
+  icon: 'copy',
+  finishes: true,     // mark the copied notes as copied
+  requires: null,     // or 'companion' / 'companion-mac'
+  async run(ctx) {
+    // Write to the clipboard before the first await to keep user activation.
+    await ctx.clipboard.write({ 'text/plain': new Blob([ctx.markdown()], { type: 'text/plain' }) });
+    return { message: 'Copied for Linear', detail: `${ctx.batch.annotations.length} notes` };
+  },
+});
+```
+
+`ctx` provides `batch`, `names` (attachment id → file name), `markdown()`, `html()`, `json()`, `files()`, `getBlob()`, `clipboard.write()`, `companion.check()`, `companion.save()`, `download(blob, name)`, `slug`, `stamp` and `signal` (aborted on destroy). `unregister()` removes the target from this mount. Full types ship in `src/index.d.ts`.
+
+## Guest review
+
+`hitmark/review` lets someone without your tooling review a preview build and send feedback back as a portable `.hitmark` file, with an optional temporary upload receiver. It is a separate, opt-in entry point; mount it instead of the regular overlay on the guest page.
+
+```js
+const scope = { projectKey: 'acme', reviewId: 'billing', buildId: 'preview-42' };
+
+// Guest page
+const { mountGuestReview } = await import('hitmark/review');
+const guest = mountGuestReview(scope);
+
+// Owner page
+const { mountReviewInbox } = await import('hitmark/review');
+const owner = mountReviewInbox(scope);
+```
+
+Use the same scope on both pages. For temporary delivery, pass `receiver: { url, token }` to the guest and a `loadPackets: async () => packets` callback to the inbox. Keep the token out of URLs, logs and committed code. Packets hold up to 100 notes and 20 MiB, with opt-in PNG/JPEG references of up to 5 MiB each.
+
+Try the two-person demo with `npx hitmark-review demo`. Receiver setup, limits, retention and the trust model are in `docs/guest-review.md` in this package.
+
+## Storage and privacy
+
+- Notes, history and attachments live in the browser (IndexedDB and localStorage) for the current origin. `localhost`, `127.0.0.1`, other ports and other browser profiles each have separate storage. Two tabs editing the same project aren't synchronized.
+- Saved notes survive a quick reload or HMR, but this isn't a backup against crashes or storage limits. Use **Export .zip** for a portable copy.
+- Attachments only leave the browser through a copy target you run.
+
+## Migrating from Dial Notes
+
+hitmark was previously called Dial Notes. Old bookmarklets and script tags keep working: the companion still serves `/dial-notes.js`, `window.__dialNotes` points at `window.__hitmark`, and `DIAL_NOTES_HOME`, `DIAL_NOTES_PORT` and `window.DIAL_NOTES_COMPANION` are still read. On first run the companion copies `~/.dial-notes` to `~/.hitmark`, and the overlay copies the old `dial-notes` browser data once per origin. Old data is never deleted.
 
 ## Known limitations
 
-- **Pin placement** picks among four quadrants around the anchor (pushed outward along the diagonal, with a thin leader, when all of them would cover text). On dense text a body may still touch a neighbouring line; it never covers the line under the point unless every option does. Obstacles are measured with `elementsFromPoint` + `Range.getClientRects` near the anchor and cached until the page's text or structure changes.
-- **Copy for chat** HTML flavour: whether images show up depends on the paste target's rich-text support. Videos are referenced by name only, never inlined. Images over 8 MB are not inlined.
-- Change detection compares selector, visible text and size, not position (sticky and scroll-linked elements move without code changes). A style-only change that keeps the size (e.g. colour) is not flagged. HMR is detected through the DOM mutations it causes; there is no bundler hook.
-- **Copy files** is macOS-only and has only been verified headless through the companion. Pasting into specific chat apps was not tested.
-- React component names come from `__reactFiber$` (best effort, minified in production), `data-component` or `data-sentry-component`. Vue 3 and Svelte dev builds are detected; this was not exercised in the tests because the demo is vanilla.
-- The companion accepts `Origin: null` (file:// pages) by default. Sandboxed iframes on any site also send `null`, so set `"allowFileOrigin": false` if that worries you.
-- Edit text edits one text node (or one input's value/placeholder) at a time: a drag across several elements is clamped to the text node where it starts. Shift+Enter inserts a newline only in `textarea`s and elements with `white-space: pre*`. Live edits are not reconciled with frameworks: if React/Vue re-renders the node, the page shows the source text again and the note is flagged, not re-applied.
-- In point/element/text mode a transparent catcher covers the page, so page hover effects don't fire. The wheel scrolls nested scroll containers manually.
+- Change detection compares selector, visible text and size, not position or style. A colour change that keeps the size isn't flagged. HMR is detected through the DOM mutations it causes.
+- Text edits change one text node or input value at a time and aren't reconciled with frameworks: if React or Vue re-renders the node, the note is flagged instead of re-applied.
+- In Point, Element and Edit text modes a transparent layer covers the page, so page hover effects don't fire.
+- **Copy for chat** HTML images depend on the paste target. Videos are referenced by name, and images over 8 MB aren't inlined.
+- **Copy files** is macOS only.
+- Component names come from React fibers (best effort, minified in production), `data-component` or `data-sentry-component`.
+- Automated tests run in Chromium. Safari and Firefox aren't covered by the test suite.
+
+## License
+
+MIT © 2026 Mark Markov

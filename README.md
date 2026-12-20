@@ -7,30 +7,72 @@
 
 Point at your running UI, annotate it, and hand the round to your coding agent.
 
-This repository is an npm workspace with two parts:
+**Website: [hitmark.dev](https://hitmark.dev)**
 
-| Path | What | Docs |
-| --- | --- | --- |
-| [`packages/hitmark`](packages/hitmark) | The SDK: drop-in overlay, ESM package, classic `dist/hitmark.js`, the `hitmark serve` companion and guest review (`hitmark/review`). Zero runtime dependencies. | [SDK README](packages/hitmark/README.md) · [Guest review](packages/hitmark/docs/guest-review.md) |
-| [`apps/web`](apps/web) | hitmark.dev: a static Astro site that runs the workspace SDK live on every page. | [Site README](apps/web/README.md) |
-
-Pre-release: the npm name `hitmark` is reserved with an empty `0.0.1` placeholder. Install from a checkout (see the SDK README).
-
-## Common commands (from the repository root)
-
-```bash
-npm ci
-npm run build         # SDK: packages/hitmark/dist/hitmark.js + hitmark.min.js
-npm test              # SDK: protocol tests + build + every headless browser spec
-npm run serve         # SDK: companion on http://127.0.0.1:4999
-npm run review        # SDK: two-person guest review demo
-npm run pack:sdk      # SDK: build + pack artifacts/hitmark-0.4.0.tgz
-
-npm run web:dev       # site: build the SDK, then the Astro dev server
-npm run web:build     # site: build the SDK, then apps/web/dist
-npm run web:test      # site: build, then the headless smoke test
+```sh
+npm install -D hitmark
 ```
 
-The site depends on the SDK through the workspace (`"hitmark": "*"`, linked to `packages/hitmark`). Its own dependencies (Astro) live in `apps/web` and never enter the SDK's dependency tree or its npm tarball.
+Setup, framework guides, copy targets and the API are in the **[package README](packages/hitmark/README.md)**.
 
-MIT licence.
+## Repository
+
+An npm workspace with two packages:
+
+| Path | Contents |
+| --- | --- |
+| [`packages/hitmark`](packages/hitmark) | The `hitmark` npm package: overlay, ESM entry, classic `dist/` builds, the `hitmark` companion CLI and guest review (`hitmark/review`, [docs](packages/hitmark/docs/guest-review.md)). Zero runtime dependencies. |
+| [`apps/web`](apps/web) | The [hitmark.dev](https://hitmark.dev) site: static Astro output that runs the workspace SDK on its own pages. Private, never published. |
+
+The site depends on the SDK through the workspace. Its dependencies stay in `apps/web` and never enter the SDK's dependency tree or tarball.
+
+## Contributing
+
+Requires Node.js 18+. Run commands from the repository root.
+
+```sh
+npm ci
+npm run build       # packages/hitmark/dist/hitmark.js and hitmark.min.js
+npm test            # protocol tests, build, then every headless browser spec
+npm run serve       # companion at http://127.0.0.1:4999, demo at /demo/
+npm run review      # two-person guest review demo
+npm run pack:sdk    # build and pack artifacts/hitmark-<version>.tgz
+```
+
+To try local changes in another app, install the packed tarball with `npm install -D path/to/artifacts/hitmark-<version>.tgz`, or link the folder with `npm install -D --no-install-links path/to/packages/hitmark`.
+
+### Tests
+
+Browser tests run headless in Chromium through Playwright. They start a companion on port 4997 with a throwaway home (`$TMPDIR/hitmark-test-home`) and never touch `~/.hitmark` or a companion already running on 4999.
+
+Tests and recording scripts run against a frozen copy of the demo, `packages/hitmark/tests/fixtures/demo/`, so `demo/index.html` can change without moving their coordinates. Change the fixture only together with the tests that depend on it.
+
+From `packages/hitmark`:
+
+```sh
+node --test tests/*.test.mjs                # guest review protocol and receiver
+npx playwright test tests/review.spec.mjs   # a single browser spec
+npm run test:e2e                            # end-to-end flows and copy targets
+npm run test:leak                           # style isolation, including hostile CSS
+npm run screenshots                         # light and dark screenshots; HITMARK_SCREENSHOTS_DIR writes elsewhere
+```
+
+The **Copy files** test writes to the real macOS pasteboard and restores your previous text clipboard afterwards.
+
+### Website
+
+```sh
+npm run web:dev     # build the SDK, then the Astro dev server
+npm run web:build   # build the SDK, then apps/web/dist
+npm run web:test    # build, then a headless smoke test of every route
+```
+
+The smoke test (`apps/web/scripts/smoke.mjs`) checks status codes, console errors, horizontal overflow at 1440, 375 and 320px in both themes, that the overlay mounts and records a pin, style isolation, and a guest-to-owner review round trip.
+
+### Pull requests
+
+Branch from `main` and open a pull request against it. Run `npm test`, plus `npm run web:test` for site changes, before pushing. The built `dist/` files are committed: run `npm run build` after changing `src/`.
+
+## License
+
+[MIT](LICENSE) © 2026 Mark Markov. Demo asset credits are in [`packages/hitmark/demo/assets/CREDITS.md`](packages/hitmark/demo/assets/CREDITS.md).

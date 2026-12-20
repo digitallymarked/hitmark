@@ -8,7 +8,7 @@
   var CHROME_LIGHT = (
     /* css */
     `
-  /* Spec: chrome-tokens-spec.md (product designer). Light chrome, normally over a dark page. */
+  /* Light chrome, normally over a dark page. */
   --bg: rgba(255, 255, 255, 0.9);          /* panels, popover, menu, toast, confirm, fixp */
   --bg-bar: rgba(255, 255, 255, 0.8);      /* toolbar shell: icons only, glassiest */
   --bg-solid: #ffffff;
@@ -515,7 +515,7 @@ kbd {
 .btn.danger { color: var(--danger); background: transparent; padding: 0 8px; }
 @media (hover: hover) and (pointer: fine) { .btn.danger:hover { background: var(--danger-soft); } }
 
-/* DialKit-style rows: a label on the left, a value or control on the right, on a quiet surface. */
+/* Rows: a label on the left, a value or control on the right, on a quiet surface. */
 .row {
   display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px 0 10px; border-radius: 8px;
   background: var(--row); font-size: 12px; color: var(--fg2);

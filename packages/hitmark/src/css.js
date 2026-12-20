@@ -1,7 +1,7 @@
 // All UI styles live in the shadow root. :host resets with !important so host-page rules
 // (including `* {}` and `!important` ones) cannot reach in; shadow !important beats outer !important.
-// Visual language: DialKit-style dense panels (row surfaces, 12px type, mono tabular values)
-// on a Geist-like palette (hairlines, soft layered shadows, blur).
+// Visual language: dense row panels (row surfaces, 12px type, mono tabular values),
+// hairlines, soft layered shadows and blur.
 
 // Sampled spring (stiffness 700, damping 38): ~200ms visual, 300ms settle, ~4% overshoot.
 const SPRING =
@@ -18,10 +18,10 @@ const SPRING_CLOSE =
 const SPRING_POP =
   'linear(0, 0.123, 0.373, 0.631, 0.838, 0.975, 1.048, 1.074, 1.071, 1.054, 1.034, 1.017, 1.005, 0.998, 0.995, 0.994, 0.995, 0.997, 0.998, 0.999, 1)';
 
-// Chrome tokens: the tool's own surfaces. Interactive chrome is neutral (Geist-like grayscale);
+// Chrome tokens: the tool's own surfaces. Interactive chrome is neutral grayscale;
 // red is reserved for annotations.
 const CHROME_LIGHT = /* css */ `
-  /* Spec: chrome-tokens-spec.md (product designer). Light chrome, normally over a dark page. */
+  /* Light chrome, normally over a dark page. */
   --bg: rgba(255, 255, 255, 0.9);          /* panels, popover, menu, toast, confirm, fixp */
   --bg-bar: rgba(255, 255, 255, 0.8);      /* toolbar shell: icons only, glassiest */
   --bg-solid: #ffffff;
@@ -520,7 +520,7 @@ kbd {
 .btn.danger { color: var(--danger); background: transparent; padding: 0 8px; }
 @media (hover: hover) and (pointer: fine) { .btn.danger:hover { background: var(--danger-soft); } }
 
-/* DialKit-style rows: a label on the left, a value or control on the right, on a quiet surface. */
+/* Rows: a label on the left, a value or control on the right, on a quiet surface. */
 .row {
   display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px 0 10px; border-radius: 8px;
   background: var(--row); font-size: 12px; color: var(--fg2);

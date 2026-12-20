@@ -2,14 +2,13 @@
 
 Send feedback as a `.hitmark` file by default. It works without a Hitmark account, receiver, or shared database. The optional temporary receiver accepts the same file format and saves it to disk so the owner can check an inbox instead of opening each file. The standard SDK and its ZIP export are unchanged; guest review is an explicit opt-in.
 
-## Run the two-person demo on this Mac
+## Run the two-person demo locally
 
-From the Hitmark checkout, with Node.js 18 or newer:
+With Node.js 18 or newer:
 
 ```sh
-npm run review
-# Same command without npm: node bin/review.mjs demo
-# From an installation: hitmark-review demo
+npx hitmark-review demo   # from an app with hitmark installed
+npm run review            # from a hitmark checkout
 ```
 
 | Role | Address | What it does |
@@ -25,21 +24,21 @@ Both demo pages use the same path (`/`) and project/review/build (`acme` / `bill
 1. Open the reviewer link in two separate browser profiles, or use one regular window and one private window. Keep the owner link in a regular window. Verify each reviewer sees only their own browser draft.
 2. In the first reviewer window, add a point or area note, then open **Share feedback**. Review what will be included, optionally enter your name and select an image, and **Download feedback**. On the owner page, choose **Open feedback file** and open the `.hitmark` file. Open it again and verify it does not duplicate.
 3. In the second reviewer window, make a different note or a text suggestion and choose **Send feedback**. On the owner page, choose **Check inbox**. Verify that both submissions are visible, their notes show on the matching page, and resolve/reopen stays local to the owner. Refresh to test draft and inbox persistence.
-4. For a short test, stop the demo and use `npm run review -- --ttl-minutes 1`. Reload the reviewer page. After expiry, try sending: no more uploads are accepted. You can still download the feedback file and open it on the owner page. Relaunch the demo and reload the reviewer page for a fresh upload window.
+4. For a short test, stop the demo and use `npx hitmark-review demo --ttl-minutes 1`. Reload the reviewer page. After expiry, try sending: no more uploads are accepted. You can still download the feedback file and open it on the owner page. Relaunch the demo and reload the reviewer page for a fresh upload window.
 
 ## Stop, relaunch, and clean up
 
 - Uploads expire after **60 minutes** by default. `--ttl-minutes` accepts `1`–`1440`. The terminal prints the expiry, and the reviewer page shows the deadline. The owner can still collect accepted feedback after expiry until you stop the process.
 - **Ctrl-C** stops all listeners and invalidates their capabilities. Relaunching makes a fresh receiver and a new packet directory; the new inbox does not scan older sessions. Open earlier `.hitmark` files manually if you haven't collected them. Browser drafts and owner state are separate from the receiver; relaunching on the same ports does not clear them.
 - Accepted files are private on disk, not auto-deleted. The CLI prints the exact session directory under `~/.local/share/hitmark/review/`. Archive or delete that session directory after collection, and clear the relevant browser site data if you want to reset the demo. This does not recall copies already downloaded or sent elsewhere.
-- Set `HITMARK_REVIEW_SPOOL` to use another directory outside the package. Use a real path you own and keep it private (mode `0700`). Each session gets a new private subdirectory; packet files are mode `0600`. If a port is busy, stop the process using it or pass `--guest-port`, `--owner-port`, and/or `--receiver-port` after `npm run review --`.
+- Set `HITMARK_REVIEW_SPOOL` to use another directory outside the package. Use a real path you own and keep it private (mode `0700`). Each session gets a new private subdirectory; packet files are mode `0600`. If a port is busy, stop the process using it or pass `--guest-port`, `--owner-port`, and/or `--receiver-port` (after `npm run review --` in a checkout).
 
 ## Use the upload-only receiver with a different local app
 
 The file-only workflow does not need this command. For an app running on `http://127.0.0.1:8080`, for example:
 
 ```sh
-node bin/review.mjs receive \
+npx hitmark-review receive \
   --origin http://127.0.0.1:8080 \
   --project acme --review billing --build demo-1 \
   --port 4995 --ttl-minutes 60
@@ -57,6 +56,8 @@ The standalone listener has no owner API. Open the saved `.hitmark` files in `mo
 - The owner port is a local trust boundary, not a user account. Other browser origins cannot read it through their scripts, but anyone with access to this Mac can open the owner link. Use a trusted machine. Do not proxy, tunnel, host, or expose any of these listeners, and never expose the companion. For another person's machine, use a sanitized preview with file handoff over your existing private channel.
 
 ## Protocol tests
+
+From a hitmark checkout, in `packages/hitmark`:
 
 ```sh
 node --test tests/*.test.mjs

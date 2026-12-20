@@ -13,7 +13,7 @@
 // IMPORTANT: if run() writes to the clipboard it must call ctx.clipboard.write(...) before its
 // first `await`, passing promises for anything slow. Browsers only allow clipboard writes during
 // the click's user activation; ClipboardItem accepts promises so the data can resolve later.
-// See README "Writing a target" and src/app.js makeContext() for everything ctx offers.
+// See README "Custom targets" and src/app.js makeContext() for everything ctx offers.
 
 function normalize(t) {
   if (!t || !t.id || typeof t.run !== 'function') throw new Error('hitmark: a target needs an id and a run(ctx) function');
