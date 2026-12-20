@@ -13,7 +13,7 @@ npm run serve       # optional companion and demo at http://127.0.0.1:4999/demo/
 npm run pack:sdk    # build artifacts/hitmark-<version>.tgz
 ```
 
-To test the package in another app, run `npm install -D /path/to/artifacts/hitmark-<version>.tgz` there. See the [SDK guide](packages/hitmark/docs/sdk.md) for setup.
+To test the package in another app, run `npm install -D /path/to/artifacts/hitmark-<version>.tgz` there. See the [package quick start](packages/hitmark/README.md#quick-start) for setup.
 
 ## SDK tests
 

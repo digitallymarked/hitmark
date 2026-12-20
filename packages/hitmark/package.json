@@ -22,7 +22,7 @@
     "./dist/hitmark.min.js": "./dist/hitmark.min.js"
   },
   "sideEffects": ["./dist/hitmark.js", "./dist/hitmark.min.js", "./src/legacy.js"],
-  "files": ["src/", "dist/hitmark.js", "dist/hitmark.min.js", "bin/", "demo/", "assets/brand/", "docs/sdk.md"],
+  "files": ["src/", "dist/hitmark.js", "dist/hitmark.min.js", "bin/", "demo/", "assets/brand/"],
   "bin": {
     "hitmark": "bin/hitmark.mjs"
   },
