@@ -34,13 +34,15 @@ test('deleting a restored note keeps its archived attachment after reload', asyn
 
   await showHistory(page);
   await ui(page, '.history-note').click();
-  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  await page.getByRole('button', { name: 'Restore as #1', exact: true }).click();
   await toastText(page, 'Restored as #1');
   await page.evaluate(() => {
     const app = window.__hitmark.instance;
     app.deleteAnn(app.batch.annotations[0]);
     return app.lastSave;
   });
+  await expect(page.getByRole('button', { name: 'Restore as #2', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Focus note' })).toHaveCount(0);
   await page.reload();
   await ready(page);
   await showHistory(page);

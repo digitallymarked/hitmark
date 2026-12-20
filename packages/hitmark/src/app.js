@@ -213,6 +213,7 @@ export class Hitmark {
   // other sites a full load, after which the note opens.
   goToNote(ann) {
     if (this.isHere(ann)) return this.focusAnn(ann);
+    if (!sameOriginPath(ann.route, location.origin)) return;
     const url = location.origin + ann.route;
     this.togglePanel(null);
     if (this.historyUsed) {
@@ -1987,12 +1988,13 @@ export class Hitmark {
     let dirty = false;
     for (const a of this.batch.annotations) {
       if (!a.fp || !this.isHere(a)) continue;
-      if (a.fp.missing && !needsElementDescription(a)) continue;
+      if (a.fp.missing && !a.anchor && !needsElementDescription(a)) continue;
       if (a.kind === 'text' && this.editing) continue;
       const el = resolve(a.fp.sel);
       const detached = !el;
       if (el && a.fp.missing) {
-        this.restoreElementTarget(a, el);
+        if (a.anchor) a.fp = this.fingerprint(a);
+        else this.restoreElementTarget(a, el);
         dirty = true;
       }
       if (!!a.detached !== detached) {
@@ -3295,123 +3297,301 @@ export class Hitmark {
   }
 
   historyGeometry(a) {
-    if (!this.isHere(a) || !canRestore(a)) return null;
-    // Use live pin resolution without caching DOM references on the archive.
-    return this.geom({ ...a, _anchor: null, _els: null });
+    if (!this.isHere(a)) return null;
+    const element = ON_ELEMENT(a);
+    if (!element && !canRestore(a)) return null;
+    if (!element && !a.anchor) return this.geom(a);
+    if (!element && (!Number.isFinite(a.anchor.dx) || !Number.isFinite(a.anchor.dy))) return null;
+
+    // Legacy selections can have multiple targets. Prefer the first visible one, retaining
+    // an offscreen candidate for an explicit reveal. Never use a lost anchor's old coordinates.
+    let fallback;
+    for (const target of element ? a.targets : [a.anchor]) {
+      const el = resolve(target?.selector);
+      if (!el || getComputedStyle(el).visibility !== 'visible' || el.checkVisibility?.({ opacityProperty: true }) === false) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      const g = element ? { x: r.left, y: r.top, w: r.width, h: r.height, target }
+        : { x: r.left + target.dx, y: r.top + target.dy, w: a.area?.w || 0, h: a.area?.h || 0 };
+      g.clip = this.historyClip(el, g);
+      if (!g.clip && this.historyInView(g)) return g;
+      if (!fallback || (fallback.clip && !g.clip)) fallback = g;
+    }
+    return fallback || null;
   }
 
-  historyStatus(a, g = this.historyGeometry(a)) {
-    return !this.isHere(a) ? 'On ' + a.route : g ? 'On this page' : 'Target not found';
+  historyInView({ x, y, w, h }) {
+    return (w ? x + w > 0 : x >= 0) && x < innerWidth && (h ? y + h > 0 : y >= 0) && y < innerHeight;
   }
 
-  previewHistory(a, status, scroll = false) {
+  // Measure from the inside out. The spot may be far from the edge of a large anchor,
+  // so reveal the actual point or rectangle, not just its containing element.
+  historyClip(el, { x, y, w, h }) {
+    const steps = [];
+    const delta = (pos, size, start, span, overflow) => {
+      if (overflow === 'visible') return 0;
+      const end = start + span;
+      if (pos >= start && pos + size <= end && pos < end) return 0;
+      if (!['auto', 'scroll'].includes(overflow) || size > span) return null;
+      const pad = Math.min(10, (span - size) / 2);
+      return pos - clamp(pos, start + pad, end - size - pad);
+    };
+    for (let p = el.parentElement; p && p !== document.scrollingElement; p = p.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(p);
+      if (overflowX === 'visible' && overflowY === 'visible') continue;
+      const r = p.getBoundingClientRect();
+      const dx = delta(x, w, r.left + p.clientLeft, p.clientWidth, overflowX);
+      const dy = delta(y, h, r.top + p.clientTop, p.clientHeight, overflowY);
+      if (dx === null || dy === null) return { blocked: true };
+      if (!dx && !dy) continue;
+      const left = clamp(dx, -p.scrollLeft, p.scrollWidth - p.clientWidth - p.scrollLeft);
+      const top = clamp(dy, -p.scrollTop, p.scrollHeight - p.clientHeight - p.scrollTop);
+      steps.push({ el: p, left, top });
+      x -= left;
+      y -= top;
+    }
+    return steps.length ? { steps, x, y } : null;
+  }
+
+  historyStatus(a, g) {
+    if (!this.isHere(a)) return 'On ' + a.route;
+    if (!g) return 'Target not found';
+    return g.clip ? 'Target is outside the visible area' : '';
+  }
+
+  historyIdentity(v, full = false) {
+    return v.round ? (full ? 'Round ' : 'R') + v.round + ' · #' + v.number : snapshotLabel(v);
+  }
+
+  previewHistory(v, status, g) {
     this.historyPreview?.remove();
-    this.historyPreview = this.previewAnn = null;
-    if (!a) return;
-    const g = this.historyGeometry(a);
-    status.textContent = this.historyStatus(a, g);
-    if (!g) return;
-    this.previewAnn = { a, status };
-    this.historyPreview = h('div', { class: 'history-preview', 'aria-hidden': 'true', 'data-kind': a.kind });
-    this.root.insertBefore(this.historyPreview, this.list);
-    this.positionHistoryPreview(g);
-    if (scroll) {
-      const behavior = prefersReducedMotion() ? 'instant' : 'smooth';
-      if (ON_ELEMENT(a)) this.elementsOf({ ...a })[0]?.scrollIntoView({ block: 'center', inline: 'center', behavior });
-      else scrollBy({ left: g.x + g.w / 2 - innerWidth / 2, top: g.y + g.h / 2 - innerHeight / 2, behavior });
-    }
+    this.historyPreview = null;
+    // Keep the request alive across temporary DOM removal or clipping. The existing
+    // layout loop retries it on page mutations, nested scrolling and resize.
+    this.previewAnn = v ? { v, status } : null;
+    if (v) this.positionHistoryPreview(g);
   }
 
-  positionHistoryPreview(g = this.historyGeometry(this.previewAnn.a)) {
-    if (!g) {
-      this.previewAnn.status.textContent = 'Target not found';
-      return this.previewHistory();
+  revealHistorySpot({ x, y, w, h, clip }) {
+    if (clip?.blocked) return;
+    const behavior = prefersReducedMotion() ? 'instant' : 'smooth';
+    if (clip) {
+      for (const { el, left, top } of clip.steps) el.scrollBy({ left, top, behavior });
+      x = clip.x;
+      y = clip.y;
     }
-    const r = this.previewAnn.a.kind === 'point' ? 8 : 0;
+
+    const obstacles = [this.list, this.toolbar].map(el => el.getBoundingClientRect());
+    if (this.historyInView({ x, y, w, h }) && !obstacles.some(r =>
+      Math.max(0, x) >= r.left && Math.min(innerWidth, x + w) <= r.right &&
+      Math.max(0, y) >= r.top && Math.min(innerHeight, y + h) <= r.bottom)) return;
+
+    // Try the viewport centre and the free strips beside both overlays. Account for
+    // the page's actual scroll limits, keeping an already visible axis still when possible.
+    const doc = document.scrollingElement;
+    const distances = (centre, span, start, end, scroll, extent) =>
+      [centre, span / 2, ...obstacles.flatMap(r => [r[start] / 2, (span + r[end]) / 2])]
+        .map(pos => clamp(centre - pos, -scroll, extent - span - scroll));
+    const xs = distances(x + w / 2, innerWidth, 'left', 'right', scrollX, doc.scrollWidth);
+    const ys = distances(y + h / 2, innerHeight, 'top', 'bottom', scrollY, doc.scrollHeight);
+    const halfW = Math.max(8, w / 2), halfH = Math.max(8, h / 2);
+    let best = 0, move;
+    for (const left of xs) for (const top of ys) {
+      const cx = x + w / 2 - left, cy = y + h / 2 - top;
+      const l = Math.max(0, cx - halfW), r = Math.min(innerWidth, cx + halfW);
+      const t = Math.max(0, cy - halfH), b = Math.min(innerHeight, cy + halfH);
+      if (r <= l || b <= t) continue;
+      let visible = (r - l) * (b - t);
+      for (const box of obstacles) visible -= Math.max(0, Math.min(r, box.right) - Math.max(l, box.left)) *
+        Math.max(0, Math.min(b, box.bottom) - Math.max(t, box.top));
+      if (visible > best) {
+        best = visible;
+        move = { left, top, behavior };
+      }
+    }
+    if (move && (move.left || move.top)) scrollBy(move);
+  }
+
+  positionHistoryPreview(g = this.historyGeometry(this.previewAnn.v.ann)) {
+    const { v, status } = this.previewAnn;
+    const a = v.ann;
+    if (status) {
+      const message = this.historyStatus(a, g);
+      if (status.textContent !== message) status.textContent = message;
+    }
+    if (!g || g.clip) {
+      this.historyPreview?.remove();
+      this.historyPreview = null;
+      return;
+    }
+    if (!this.historyPreview) {
+      this.historyPreview = h('div', { class: 'history-preview', 'aria-hidden': 'true', 'data-kind': a.kind },
+        h('span', { class: 'num' }, this.historyIdentity(v)));
+      this.root.insertBefore(this.historyPreview, this.list);
+    }
+    const label = this.historyPreview.firstChild;
+    const r = a.kind === 'point' ? 8 : 0;
+    const x = g.x - r, y = g.y - r;
     Object.assign(this.historyPreview.style, {
-      left: g.x - r + 'px', top: g.y - r + 'px', width: (2 * r || g.w) + 'px', height: (2 * r || g.h) + 'px',
+      left: x + 'px', top: y + 'px', width: (2 * r || g.w) + 'px', height: (2 * r || g.h) + 'px',
+    });
+    // Clamp only the badge. A partly visible rectangle keeps its original bounds,
+    // and a wholly offscreen mark should never leave a floating badge at the edge.
+    label.hidden = !this.historyInView(g);
+    if (label.hidden) return;
+    const width = label.offsetWidth, height = label.offsetHeight;
+    const panel = this.list.getBoundingClientRect();
+    const right = g.x + r + width + 6;
+    const left = right > innerWidth || (right > panel.left && g.x < panel.left && g.y >= panel.top && g.y <= panel.bottom);
+    const lx = left ? x - width - 2 : x + 2 * r;
+    const ly = y < height + 10 ? y + 2 * r + 5 : y - height - 5;
+    Object.assign(label.style, {
+      left: clamp(lx, 4, innerWidth - width - 4) - x + 'px',
+      top: clamp(ly, 4, innerHeight - height - 4) - y + 'px',
     });
   }
 
-  historyRow(group, index) {
-    const { versions } = group;
-    const v = versions[0];
+  historyContent(a, row = false) {
+    const note = a.note.trim();
+    const muted = !note && !a.edit?.segment;
+    return h(row ? 'span' : 'div', { class: (row ? 'n' : 'history-content') + (muted ? ' muted' : '') },
+      row && note ? note : snapshotText(a));
+  }
+
+  historyRow(group) {
+    const v = group.versions[0];
     const a = v.ann;
-    const status = h('span', { class: 's', id: 'history-status-' + index }, this.historyStatus(a));
-    const preview = () => this.previewHistory(a, status);
-    const clear = () => { if (this.previewAnn?.a === a) this.previewHistory(); };
+    const clear = () => { if (this.previewAnn?.v === v) this.previewHistory(); };
     return h('button', {
-      class: 'history-note', type: 'button', 'aria-describedby': status.id,
-      onpointerenter: e => { if (e.pointerType !== 'touch') preview(); },
-      onpointerleave: clear, onfocus: preview, onblur: clear,
+      class: 'history-note', type: 'button', 'data-history-key': group.key,
+      // A stationary pointer over a newly rendered list (e.g. Back) isn't a new preview request.
+      onpointermove: e => {
+        if (e.pointerType !== 'touch' && this.previewAnn?.v !== v && matchMedia('(hover: hover) and (pointer: fine)').matches)
+          this.previewHistory(v);
+      },
+      onpointerleave: clear, onblur: clear,
+      onfocus: e => {
+        if (e.target.matches(':focus-visible') || matchMedia('(pointer: fine)').matches) this.previewHistory(v);
+      },
       onclick: () => {
-        this.historySelection = { key: group.key, version: 0, scroll: this.lBody.scrollTop };
-        this.renderHistory();
+        this.historySelection = { key: group.key, version: v, scroll: this.lBody.scrollTop };
+        this.renderHistory('open');
       },
     },
-      h('b', null, snapshotLabel(v), versions.length > 1 ? ' · ' + plural(versions.length, 'version') : ''),
-      h('span', { class: 'n' }, snapshotText(a)),
-      h('span', { class: 's', title: a.route }, KIND_LABEL[a.kind], ' · ', a.route),
-      h('span', { class: 'when' }, plural(a.attachments.length, 'file'), v.at ? ' · ' + fmtTime(v.at) : ''),
-      status,
+      this.historyContent(a, true),
+      h('span', { class: 'when' }, h('b', null, this.historyIdentity(v)),
+        v.at ? ' · ' + fmtTime(v.at) : '', a.attachments.length ? ' · ' + plural(a.attachments.length, 'file') : ''),
+      icon('chevron'),
     );
   }
 
-  renderHistoryDetail(group, index) {
+  keepHistoryFocusVisible(control) {
+    const panel = this.lBody.getBoundingClientRect();
+    const r = control.getBoundingClientRect();
+    // The opening animation scales viewport bounds, while scrollTop uses layout pixels.
+    const scale = panel.height / this.lBody.offsetHeight;
+    const top = (r.top - panel.top) / scale - 4;
+    const bottom = (r.bottom - panel.bottom) / scale + 4;
+    if (top < 0) this.lBody.scrollTop += top;
+    else if (bottom > 0) this.lBody.scrollTop += bottom;
+  }
+
+  renderHistoryDetail(group, index, v, reveal) {
     const selection = this.historySelection;
-    const v = group.versions[selection.version];
     const a = v.ann;
+    const focused = this.shadow.activeElement;
     const action = (label, onclick, attrs) => h('button', { type: 'button', class: 'btn', onclick, ...attrs }, label);
-    const back = action('Back', () => {
+    const back = action(icon('chevron'), () => {
       this.historySelection = null;
       this.renderHistory();
       this.lBody.scrollTop = selection.scroll;
       this.lBody.querySelectorAll('.history-note')[index]?.focus({ preventScroll: true });
+      this.previewHistory();
+    }, { class: 'ib', 'aria-label': 'Back', title: 'Back' });
+    const existing = this.batch.annotations.find(n => n.id === restoreId(v));
+    let geometry = this.historyGeometry(a);
+    if (reveal && !existing && geometry) {
+      this.revealHistorySpot(geometry);
+      geometry = this.historyGeometry(a);
+    }
+    const message = this.historyStatus(a, geometry);
+    // Populate passive refreshes before mounting the live region so they stay quiet.
+    const status = h('div', { class: 'history-status', role: 'status', 'aria-live': 'polite' }, reveal ? null : message);
+    const go = !this.isHere(a) && sameOriginPath(a.route, location.origin)
+      ? action(h('span', null, 'Go to ' + a.route), () => this.goToNote({ route: a.route }), { title: a.route }) : null;
+    let primary;
+    if (existing) primary = action('Focus note', () => this.focusHistoryNote(existing), { class: 'btn primary' });
+    else if (canRestore(a)) primary = action('Restore as #' + this.restoreNumber(v), () => this.restoreHistory(v), { class: 'btn primary' });
+    const labels = group.versions.map(snapshotLabel);
+    const repeated = new Set(labels).size < labels.length;
+    const versions = group.versions.map((version, i) => {
+      const label = labels[i] + (repeated ? ' · v' + (labels.length - i) : '');
+      return action(label, () => {
+        selection.version = version;
+        this.renderHistory('version');
+      }, {
+        'data-version': version.batchId + ':' + version.index,
+        'aria-pressed': String(version === v), title: version.at ? fmtTime(version.at) : null,
+      });
     });
-    const status = h('span', { role: 'status' });
-    const here = this.isHere(a);
-    const found = this.historyGeometry(a);
-    status.textContent = this.historyStatus(a, found);
-    const show = found ? action('Show on page', () => this.previewHistory(a, status, true))
-      : !here && sameOriginPath(a.route, location.origin) ? action('Go to ' + a.route, () => this.goToNote({ route: a.route })) : null;
-    const notes = this.batch.annotations;
-    const existing = notes.find(n => n.id === restoreId(v));
-    const restore = existing
-      ? [h('small', null, 'Already open as #' + existing.number), action('Focus note', () =>
-          existing.detached ? this.openPopDetached(existing) : this.goToNote(existing))]
-      : [action('Restore', () => this.restoreHistory(v), { class: 'btn primary', disabled: !canRestore(a) }),
-          canRestore(a) ? h('small', null, 'Restores as #' + this.restoreNumber(v)) : null];
-    const versions = group.versions.map((version, i) => action(snapshotLabel(version), () => {
-      selection.version = i;
-      this.renderHistory();
-    }, { 'aria-pressed': String(i === selection.version), title: fmtTime(version.at) }));
-    this.lBody.replaceChildren(h('div', { class: 'history-detail' },
-      back, h('h3', null, snapshotLabel(v)), h('span', { class: 'mono' }, KIND_LABEL[a.kind], ' · ', a.route),
-      h('div', { class: 'history-content' }, snapshotText(a)),
-      a.attachments.map(file => h('span', null, file.name || file.id || 'Attachment')),
-      a.created ? h('small', null, 'Created ' + fmtTime(a.created)) : null,
-      v.at ? h('small', null, 'Archived ' + fmtTime(v.at)) : null,
-      status, h('div', { class: 'history-actions' }, show, restore),
-      versions.length > 1 ? [h('b', null, 'Versions'), h('div', { class: 'history-actions' }, versions)] : null,
-    ));
-    this.lBody.scrollTop = 0;
-    back.focus({ preventScroll: true });
+    const detail = h('div', { class: 'history-detail' },
+      h('div', { class: 'history-heading' }, back, h('h3', null, this.historyIdentity(v, true))),
+      this.historyContent(a),
+      a.attachments.length ? h('ul', { class: 'history-files', 'aria-label': 'Attachments' },
+        a.attachments.map(file => h('li', null, icon('clip'), file.name || file.id || 'Attachment'))) : null,
+      h('div', { class: 'history-dates' },
+        a.created ? h('div', null, 'Created ', fmtTime(a.created)) : null,
+        v.at ? h('div', null, v.resolved ? 'Resolved ' : 'Archived ', fmtTime(v.at)) : null),
+      status,
+      versions.length > 1 ? h('div', { class: 'history-actions', role: 'group', 'aria-label': 'Versions' },
+        h('b', null, 'Versions'), versions) : null,
+      h('div', { class: 'history-actions' }, go,
+        existing ? h('small', null, 'Open as #' + existing.number) : null,
+        primary || h('small', null, 'This snapshot is incomplete and can’t be restored.')),
+    );
+    // Refreshes from undo or another tab must not take focus from outside the detail.
+    let focus;
+    if (reveal === 'open') focus = back;
+    else if (reveal === 'version') focus = versions[group.versions.indexOf(v)];
+    else if (this.lBody.contains(focused)) {
+      if (focused.matches('.primary')) focus = primary || back;
+      else if (focused.dataset.version && versions.length > 1) focus = versions.find(b => b.dataset.version === focused.dataset.version) || back;
+      else focus = focused.matches('.btn') && go ? go : back;
+    }
+    this.lBody.replaceChildren(detail);
+    if (reveal === 'open') this.lBody.scrollTop = 0;
+    focus?.focus({ preventScroll: true });
+    if (reveal && message) status.textContent = message;
+    if (reveal === 'version') this.keepHistoryFocusVisible(focus);
+    if (!existing && this.isHere(a)) this.previewHistory(v, status, geometry);
   }
 
-  restoreNumber(v) {
-    const b = this.creationDraft();
+  focusHistoryNote(a) {
+    if (a.detached || (!this.isHere(a) && !sameOriginPath(a.route, location.origin))) return this.openPopDetached(a);
+    this.goToNote(a);
+  }
+
+  restoreNumber(v, b = this.creationDraft()) {
     const original = this.history.find(h => h.id === roundId(b))?.annotations.find(a => a.id === restoreId(v));
     return original?.number ?? b.nextNumber;
   }
 
   async restoreHistory(v) {
-    if (this.archiving) return;
+    if (this.archiving || !canRestore(v.ann)) return;
     const existing = this.batch.annotations.find(a => a.id === restoreId(v));
-    if (existing) return this.showToast({ msg: 'Already open as #' + existing.number,
-      action: { label: 'Focus note', fn: () => existing.detached ? this.openPopDetached(existing) : this.goToNote(existing) } });
+    if (existing) return this.showToast({ msg: 'Open as #' + existing.number,
+      action: { label: 'Focus note', fn: () => this.focusHistoryNote(existing) } });
     const b = this.creationDraft();
     const a = restoredNote(v, Date.now());
-    if (needsElementDescription(a)) {
+    // Live notes use the first target for their fingerprint. Keep the archived order intact.
+    if (ON_ELEMENT(a) && a.targets.length > 1) {
+      const i = a.targets.indexOf(this.historyGeometry(a)?.target);
+      if (i > 0) a.targets.unshift(...a.targets.splice(i, 1));
+    }
+    if (a.anchor && !ON_ELEMENT(a) && this.isHere(a) && !this.anchorOf(a)) {
+      a.detached = true;
+      a.fp = { sel: a.anchor.selector, missing: true };
+    } else if (needsElementDescription(a)) {
       const sel = a.targets[0].selector;
       const el = this.isHere(a) && resolve(sel);
       if (el) this.restoreElementTarget(a, el);
@@ -3420,7 +3600,7 @@ export class Hitmark {
         a.fp = { sel, missing: true };
       }
     } else a.fp = this.fingerprint(a);
-    a.number = this.restoreNumber(v);
+    a.number = this.restoreNumber(v, b);
     const annotations = [...b.annotations, a].sort((a, b) => a.number - b.number);
     const next = { ...b, annotations, nextNumber: Math.max(b.nextNumber, a.number + 1) };
     const change = { id: roundId(b), sourceId: v.batchId };
@@ -3434,18 +3614,32 @@ export class Hitmark {
     this.showToast({ msg: 'Restored as #' + a.number, detail: v.earlier ? 'Was #' + v.number : 'Was ' + snapshotLabel(v), undo: () => this.undoEntry(entry) });
   }
 
-  renderHistory() {
+  renderHistory(reveal) {
+    const focusKey = this.shadow.activeElement?.dataset.historyKey;
+    const hadPreview = !!this.previewAnn;
     this.previewHistory();
     if (!this.history.length) {
+      this.historySelection = null;
       this.lBody.replaceChildren(h('div', { class: 'empty' }, h('b', null, 'No notes in History yet'), 'Resolved notes appear here.'));
       return;
     }
     const groups = historyNotes(this.history, this.batch.round);
     const selected = this.historySelection;
     const index = selected ? groups.findIndex(g => g.key === selected.key) : -1;
-    if (index >= 0 && groups[index].versions[selected.version]) return this.renderHistoryDetail(groups[index], index);
+    // A sync can prepend versions while this detail is open. Keep the chosen snapshot.
+    const version = groups[index]?.versions.find(v => v.batchId === selected.version.batchId && v.index === selected.version.index);
+    if (version) return this.renderHistoryDetail(groups[index], index, version, reveal);
     this.historySelection = null;
-    this.lBody.replaceChildren(...groups.map((group, i) => this.historyRow(group, i)));
+    this.lBody.replaceChildren(...groups.map(group => this.historyRow(group)));
+    if (focusKey) {
+      const i = groups.findIndex(g => g.key === focusKey);
+      const row = this.lBody.children[i];
+      if (!row) return this.tabHist.focus({ preventScroll: true });
+      row.focus({ preventScroll: true });
+      this.keepHistoryFocusVisible(row);
+      if (!hadPreview) this.previewHistory();
+      else if (!this.previewAnn) this.previewHistory(groups[i].versions[0]);
+    }
   }
 
   focusAnn(ann) {
@@ -4236,6 +4430,7 @@ export class Hitmark {
 
   destroy() {
     if (this.destroyed) return;
+    this.previewHistory();
     this.cancelMove();
     if (this.active) this.closeActive(true, true);
     else if (this.saveT) this.flush();

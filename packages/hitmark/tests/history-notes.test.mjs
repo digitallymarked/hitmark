@@ -1,6 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { historyNotes, restoredNote, canRestore, sameOriginPath } from '../src/history.js';
+import { historyNotes, snapshotText, restoredNote, canRestore, sameOriginPath } from '../src/history.js';
+
+test('empty notes use human labels while edits retain both sides of the diff', () => {
+  const targets = [{ selector: '#usage > table > tbody > tr:nth-of-type(1)' }];
+  for (const [kind, label] of Object.entries({
+    point: 'Untitled point', area: 'Untitled area', element: 'Untitled element', text: 'Text edit',
+  })) assert.equal(snapshotText({ kind, targets, note: '  ' }), label);
+  const edit = { segment: { before: 'Old', after: 'New' } };
+  assert.equal(snapshotText({ kind: 'text', edit, note: 'Check this' }), '“Old” → “New”\nCheck this');
+});
+
+test('resolution times belong to individual versions even in the same round', () => {
+  const [group] = historyNotes([{ id: 'round:1', round: 1, completedAt: 300, annotations: [
+    { id: 'a', number: 2, resolved: 100 }, { id: 'a', number: 2, resolved: 200 },
+  ] }]);
+  assert.deepEqual(group.versions.map(v => v.at), [200, 100]);
+});
+
+test('resolution timestamps take precedence across archive formats, invalid flags fall back to archive time', () => {
+  for (const id of ['round:1', 'legacy']) {
+    const annotations = [100, true, '150', 0, -1, NaN, Infinity, 1e20].map(resolved => ({ resolved }));
+    const groups = historyNotes([{ id, completedAt: 300, annotations }]);
+    assert.deepEqual(groups.map(g => g.versions[0].at), [100, 300, 300, 300, 300, 300, 300, 300]);
+    assert.deepEqual(groups.map(g => g.versions[0].resolved), [true, false, false, false, false, false, false, false]);
+  }
+});
 
 test('groups by durable id, keeping newest-first snapshots with their own numbers', () => {
   const batches = [

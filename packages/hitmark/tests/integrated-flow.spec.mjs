@@ -68,7 +68,7 @@ test('crowded pins through archive, preview, restore, failed copy and undoing Re
   await page.keyboard.press('l');
   await page.getByRole('tab', { name: 'History', exact: true }).click();
   const rows = ui(page, '.history-note');
-  await expect(rows.locator('b')).toHaveText([1, 2, 3, 4, 5].map(n => 'Round 1 · #' + n));
+  await expect(rows.locator('b')).toHaveText([1, 2, 3, 4, 5].map(n => 'R1 · #' + n));
   await expect(ui(page, '.history-advanced')).toHaveCount(0);
   await expect(ui(page, '.panel .item:visible')).toHaveCount(0);
 
@@ -90,15 +90,16 @@ test('crowded pins through archive, preview, restore, failed copy and undoing Re
   }
 
   const detail = ui(page, '.history-detail');
-  const restore = detail.getByRole('button', { name: 'Restore', exact: true });
+  const restore = detail.getByRole('button', { name: /^Restore as #/ });
   const back = detail.getByRole('button', { name: 'Back' });
   for (const [i, n] of [[index, 1], [4, 2]]) {
     await rows.nth(i).click();
+    await expect(restore).toHaveAccessibleName('Restore as #' + n);
     await restore.click();
     await toastText(page, 'Restored as #' + n);
     await back.click();
     await rows.nth(i).click();
-    await expect(detail).toContainText('Already open as #' + n);
+    await expect(detail).toContainText('Open as #' + n);
     await expect(restore).toHaveCount(0);
     await back.click();
   }
