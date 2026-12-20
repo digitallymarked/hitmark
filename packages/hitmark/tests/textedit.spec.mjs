@@ -147,7 +147,7 @@ test('edit text: hover hint, click-to-edit, Enter commits a Text edit with befor
   });
 
   let md = '';
-  await test.step('copy for chat: section with Type, Selector, Element, Note, diff block and changed segment', async () => {
+  await test.step('Copy: section with Type, Selector, Element, Note, diff block and changed segment', async () => {
     await page.evaluate(() => window.__hitmark.copy('chat'));
     await toastMessage(page, 'Copied 1 note');
     const clip = await clipboard(page);
@@ -175,7 +175,7 @@ test('edit text: hover hint, click-to-edit, Enter commits a Text edit with befor
     expect(paths).toContain('```diff\n- Pro plan\n+ Pro plan (billed yearly)\n```');
     await mkdir(OUT, { recursive: true });
     const dl = page.waitForEvent('download');
-    await page.keyboard.press('e'); // Export .zip stays on E
+    await page.keyboard.press('e'); // Export stays on E
     const zipPath = join(OUT, 'textedit-' + (await dl).suggestedFilename());
     await (await dl).saveAs(zipPath);
     const notes = execFileSync('unzip', ['-p', zipPath, 'notes.md'], { encoding: 'utf8' });

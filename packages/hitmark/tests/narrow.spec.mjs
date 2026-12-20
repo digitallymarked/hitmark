@@ -57,7 +57,7 @@ for (const width of [320, 375, 414, 768]) {
         expect(has(o.controls, 'overflow')?.hit).toBe(true);
         for (const gone of ['history', 'resolve-all', 'eye', 'clear']) expect(has(o.controls, gone), gone).toBeFalsy();
         await expect(ui(page, '.go .tname')).toBeHidden();
-        await expect(ui(page, '.go')).toHaveAttribute('aria-label', /Copy for chat/);
+        await expect(ui(page, '.go')).toHaveAttribute('aria-label', /^Copy \((⌘↩|Ctrl\+Enter)\)$/);
       }
       // A real click on Point (essential) toggles the mode.
       const p = has(o.controls, 'point');
@@ -92,7 +92,7 @@ test('desktop 1440: full toolbar, width and placement', async ({ page }) => {
   expect(o.box.b).toBe(900 - 16);
   for (const key of [...ESSENTIAL, 'history', 'resolve-all', 'eye', 'more']) expect(has(o.controls, key)?.hit, key).toBe(true);
   expect(has(o.controls, 'overflow')).toBeFalsy();
-  await expect(ui(page, '.go .tname')).toHaveText('Copy for chat');
+  await expect(ui(page, '.go .tname')).toHaveText('Copy');
 });
 
 test('resize: desktop -> 360 -> desktop refits at once, nothing travels, More closes when it is no longer needed', async ({ page }) => {
@@ -174,11 +174,11 @@ test('More menu (360): holds history, annotation visibility, copy targets and th
   await page.keyboard.press('Escape');
   await expect(ui(page, '.tb-more')).toBeFocused(); // the list trigger is hidden: focus goes back to More
 
-  // Copy or export opens the copy-target menu (Export .zip lives there), inside the viewport.
+  // Copy or export opens the copy-target menu (Export lives there), inside the viewport.
   await openMore();
   await ui(page, '.omenu [data-more=targets]').click();
   await expect(ui(page, '.menu')).toHaveAttribute('data-open', '');
-  await expect(ui(page, '.menu .mi', { hasText: 'Export' }).first()).toBeVisible();
+  await expect(page.getByRole('menuitemradio', { name: 'Export', exact: true })).toBeVisible();
   await page.waitForTimeout(350);
   inside(rect(await ui(page, '.menu').evaluate((el) => el.getBoundingClientRect())), 360, 720);
   await page.keyboard.press('Escape');

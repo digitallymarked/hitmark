@@ -261,7 +261,7 @@ test('only explicit SDK companion configuration sends a localhost request', asyn
     await window.handle.ready;
   }, entryURL);
   await page.locator('hitmark-overlay .send .more').click();
-  await expect(page.locator('hitmark-overlay .menu .mi .t')).toHaveText(['Copy for chat', 'Export .zip']);
+  await expect(page.locator('hitmark-overlay .menu .mi .t')).toHaveText(['Copy', 'Export', 'Copy & Resolve']);
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.handle.copy('paths'));
   await toastText(page, 'Copy with file paths is unavailable here');

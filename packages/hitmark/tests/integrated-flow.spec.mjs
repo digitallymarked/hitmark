@@ -15,7 +15,7 @@ test('crowded pins through archive, preview, restore, failed copy and undoing Re
   const copyResolve = async () => {
     await ui(page, '.send .more').click();
     await noPicker();
-    await page.getByRole('menuitemradio', { name: 'Copy for chat & resolve', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Copy & Resolve', exact: true }).click();
     await ui(page, '.send .go').click();
   };
   const drag = async (x, y, endX, endY) => {
@@ -121,7 +121,7 @@ test('crowded pins through archive, preview, restore, failed copy and undoing Re
     document.execCommand = () => false;
   });
   await copyResolve();
-  await toastText(page, 'Copy for chat failed');
+  await toastText(page, 'Copy failed');
   expect(await draft()).toEqual(before);
   expect(await rounds()).toEqual([1]);
   await ui(page, '[data-action=resolve-all]').click();

@@ -3,8 +3,8 @@ import { makeZip } from '../zip.js';
 
 export default {
   id: 'zip',
-  label: 'Export .zip',
-  description: 'notes.md + batch.json + attachments/',
+  label: 'Export',
+  description: 'Download notes and attachments as a ZIP file',
   icon: 'download',
   finishes: true,
   async run(ctx) {

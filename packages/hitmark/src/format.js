@@ -15,7 +15,7 @@ const FENCE = { md: 'md', markdown: 'md', txt: 'text', json: 'json', css: 'css',
 export function assignNames(batch) {
   const names = new Map();
   batch.annotations.forEach((a, i) => {
-    // `number` = the note's pin number in its round (copies may hold a subset, e.g. only new notes).
+    // Keep pin numbers even when resolved notes leave gaps.
     const num = a.number || i + 1;
     (a.attachments || []).forEach((att, j) => names.set(att.id, `${pad(num)}-${String.fromCharCode(97 + (j % 26))}${j >= 26 ? Math.floor(j / 26) : ''}.${extFor(att.type, att.name)}`));
   });
@@ -174,11 +174,10 @@ export function buildBlocks(batch, { pathFor = (n) => `attachments/${n}`, inline
     const count = (r) => batch.annotations.filter((a) => a.route === r).length;
     head.push(['Routes covered: ', ...routes.flatMap((r, i) => [i ? ' · ' : '', { code: r }, ` (${count(r)} note${count(r) === 1 ? '' : 's'})`])]);
   }
-  if (batch.scope === 'new') head.push(['Scope: only notes added since the last copy']);
   head.push([`Annotations: ${batch.annotations.length} · Attachments: ${nAtt}`]);
   B.push({ ul: head });
   if (attachmentsMissing && nAtt)
-    B.push({ p: [{ b: 'Attachments not included:' }, ` this plain-text copy only names the ${nAtt === 1 ? 'file' : 'files'} below (relative paths); the ${nAtt === 1 ? 'image is' : 'images are'} not attached. Ask for them, or re-send with the companion running, or use Export .zip.`] });
+    B.push({ p: [{ b: 'Attachments not included:' }, ` this plain-text copy only names the ${nAtt === 1 ? 'file' : 'files'} below (relative paths); the ${nAtt === 1 ? 'image is' : 'images are'} not attached. Ask for them, or re-send with the companion running, or use Export.`] });
 
   const order = grouped ? routes.flatMap((r) => batch.annotations.filter((a) => a.route === r)) : batch.annotations;
   order.forEach((a) => {

@@ -1,4 +1,4 @@
-// Reproduce Mark's notes on the demo at 1920×963 and print the Copy for chat text/plain.
+// Reproduce Mark's notes on the demo at 1920×963 and print the plain text from Copy.
 //
 //   node scripts/repro-mark-round.mjs [url] [out]   (default: the frozen fixture tests/fixtures/demo via its own companion on 4998 with your HITMARK_HOME (default ~/.hitmark); needs dist/ built)
 //

@@ -6,7 +6,7 @@
 // ABSOLUTE path (a local agent can open them). When it is offline, the text keeps relative paths
 // and says plainly that the attachments were not included.
 const MAX_INLINE = 8 * 1024 * 1024;
-const OFFLINE_HINT = (n, word = 'Image', off = false) => `${n === 1 ? word : word + 's'} not included in plain-text paste - ${off ? 'use' : 'start companion or use'} Export .zip`;
+const OFFLINE_HINT = (n, word = 'Image', off = false) => `${n === 1 ? word : word + 's'} not included in plain-text paste - ${off ? 'use' : 'start companion or use'} Export`;
 
 const toDataURI = (blob) =>
   new Promise((resolve, reject) => {
@@ -18,8 +18,8 @@ const toDataURI = (blob) =>
 
 export default {
   id: 'chat',
-  label: 'Copy for chat',
-  description: 'Markdown + inline images; saves files if companion runs',
+  label: 'Copy',
+  description: 'Copy Markdown and inline images to the clipboard',
   icon: 'copy',
   finishes: true,
   async run(ctx) {

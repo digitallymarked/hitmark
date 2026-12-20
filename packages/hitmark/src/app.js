@@ -13,8 +13,8 @@ import { norm, fieldAttr, directTexts, ownText, textNodeAt, offsetAt, wordAt, ch
 const modEnter = isMac ? '⌘↩' : 'Ctrl+Enter';
 const chatResolve = {
   id: 'chat-resolve',
-  label: 'Copy for chat & resolve',
-  description: 'Copies all open notes, then moves unchanged notes to History',
+  label: 'Copy & Resolve',
+  description: 'Copy, then move unchanged notes to History',
   icon: 'check',
 };
 const inMenu = (t) => t.id !== 'paths' && t.id !== 'files';
@@ -170,7 +170,6 @@ export class Hitmark {
     if (this.editing) this.commitEdit();
     this.closeActive(true, true);
     this.togglePanel(null);
-    if (this.confirmEl.hasAttribute('data-open')) this.closeConfirm();
     if (this.review) this.endReview?.();
     this.hideTip();
     for (const a of this.batch.annotations) {
@@ -381,14 +380,13 @@ export class Hitmark {
     this.toast = h('div', { class: 'surface float toast', role: 'status', 'aria-live': 'polite' });
     // "Clear fixed items" prompt: one calm, non-modal surface near the toolbar after a fix lands.
     this.fixp = h('div', { class: 'surface float fixp', role: 'region', 'aria-label': 'Notes that look fixed' });
-    this.confirmEl = h('div', { class: 'surface float confirm', role: 'alertdialog', 'aria-modal': 'false' });
     this.live = h('div', { class: 'sr', 'aria-live': 'polite' });
 
     this.root = h(
       'div',
       { class: 'root' },
       this.catcher, this.ehl, this.emarks, this.ering, this.marks, this.outlines, this.drawing, this.chip, this.pins, ...this.edges,
-      this.pop, this.list, this.menu, this.omenu, this.toolbar, this.fixp, this.toast, this.confirmEl, this.tip, this.live, this.fileInput,
+      this.pop, this.list, this.menu, this.omenu, this.toolbar, this.fixp, this.toast, this.tip, this.live, this.fileInput,
     );
     // Safe-area probe: env() insets are only readable through a computed style.
     this.safeEl = h('div', { class: 'hm-safe', 'aria-hidden': 'true' });
@@ -1549,7 +1547,6 @@ export class Hitmark {
   }
 
   escape() {
-    if (this.confirmEl.hasAttribute('data-open')) return this.closeConfirm(), true;
     if (this.panel) return this.togglePanel(null), true;
     if (this.active) return this.closeActive(false), true;
     if (this.mode) return this.setMode(null), true;
@@ -2207,8 +2204,7 @@ export class Hitmark {
   updateFixPrompt() {
     if (!this.fixp) return;
     const st = this.fixState();
-    const blocked = !!this.panel || this.confirmEl.hasAttribute('data-open');
-    const show = st && this.batch.fixDismissed !== st.sig && !blocked;
+    const show = st && this.batch.fixDismissed !== st.sig && !this.panel;
     if (!show) {
       if (this.fixp.contains(this.shadow.activeElement)) this.focusNotes();
       this.fixp.removeAttribute('data-open');
@@ -2352,42 +2348,6 @@ export class Hitmark {
     this.schedule();
     this.announce(`Note ${ann.number} kept open`);
     if (reviewing) this.reviewNext();
-  }
-
-  confirm({ title, body, options }) {
-    this.hideToast();
-    this.togglePanel(null);
-    const prev = this.shadow.activeElement || document.activeElement;
-    const btns = options.map((o) => {
-      const b = h('button', { class: `btn${o.primary ? ' primary' : ''}${o.ghost ? ' ghost' : ''}`, type: 'button' }, o.label);
-      b.addEventListener('click', () => {
-        this.closeConfirm();
-        o.fn?.();
-      });
-      return b;
-    });
-    this.confirmEl.replaceChildren(h('b', { id: 'hm-confirm-t' }, title), body ? h('p', null, body) : null, h('div', { class: 'opts' }, btns));
-    this.confirmEl.setAttribute('aria-labelledby', 'hm-confirm-t');
-    this.confirmEl.setAttribute('data-open', '');
-    this.updateFixPrompt();
-    const cw = this.confirmEl.offsetWidth;
-    const ch = this.confirmEl.offsetHeight;
-    const { x, y, w, h: tbh, corner } = this.tb;
-    const cx = corner[1] === 'r' ? x + w - cw : x;
-    const cy = corner[0] === 'b' ? y - ch - 8 : y + tbh + 8;
-    this.setXY(this.confirmEl, clamp(cx, 8, innerWidth - cw - 8), clamp(cy, 8, innerHeight - ch - 8));
-    this.confirmEl.style.setProperty('--origin', corner[0] === 'b' ? 'bottom right' : 'top right');
-    this.confirmPrev = prev;
-    (btns.find((b) => b.classList.contains('primary')) || btns[0]).focus({ preventScroll: true });
-  }
-
-  closeConfirm() {
-    this.confirmEl.removeAttribute('data-open');
-    this.updateFixPrompt();
-    if (this.confirmEl.contains(this.shadow.activeElement)) {
-      this.shadow.activeElement.blur();
-      if (this.confirmPrev && this.confirmPrev.isConnected && this.confirmPrev.focus) this.confirmPrev.focus({ preventScroll: true });
-    }
   }
 
   // ================================================================ Attachments
@@ -3709,15 +3669,12 @@ export class Hitmark {
       const sel = t.id === this.ui.target;
       const b = h(
         'button',
-        { class: 'mi', type: 'button', role: 'menuitemradio', 'aria-checked': String(sel), disabled, 'data-target': t.id, title: note },
+        { class: 'mi', type: 'button', role: 'menuitemradio', 'aria-label': t.label, 'aria-checked': String(sel), disabled, 'data-target': t.id, title: note },
         icon(t.icon),
-        h('span', { class: 'tx' }, h('span', { class: t === chatResolve ? 'action-title' : 't' }, t.label), h('span', { class: 'd' }, note)),
+        h('span', { class: 'tx' }, h('span', { class: 't' }, t.label), h('span', { class: 'd' }, note)),
         h('span', { class: 'ck' }, sel ? icon('check') : null),
       );
-      if (t === chatResolve) {
-        b.dataset.action = 'copy-resolve';
-        b.setAttribute('aria-label', t.label);
-      }
+      if (t === chatResolve) b.dataset.action = 'copy-resolve';
       b.addEventListener('click', () => {
         if (b.disabled) return;
         this.ui.target = t.id;
@@ -3889,7 +3846,7 @@ export class Hitmark {
   }
 
   async companionSave(batch, ctx, { pasteboard = false } = {}) {
-    if (!this.companionUrl) throw new Error('This target needs the local companion, which is not available on this page. Use Copy for chat or Export .zip.');
+    if (!this.companionUrl) throw new Error('This target needs the local companion, which is not available on this page. Use Copy or Export.');
     const files = await ctx.files();
     const fd = new FormData();
     fd.append('batch', JSON.stringify(batch, (k, v) => (k.startsWith('_') ? undefined : v)));
@@ -3909,7 +3866,7 @@ export class Hitmark {
   primaryAction(input = 'keyboard') {
     if (!this.guest) {
       if (this.ui.target === chatResolve.id) {
-        return this.runTarget(this.defaultTarget(), this.batch, { scope: 'all', resolve: true, input });
+        return this.runTarget(this.defaultTarget(), this.batch, { resolve: true, input });
       }
       return this.runTarget(this.defaultTarget());
     }
@@ -3923,33 +3880,18 @@ export class Hitmark {
   async runTarget(target, batch = this.batch, opts = {}) {
     if (this.guest || !target || this.busy || !this.loaded || this.destroyed || this.archiving) return;
     if (target.requires && !this.companionUrl) {
-      this.showToast({ msg: `${target.label} is unavailable here`, detail: 'It needs the local companion. Use Copy for chat or Export .zip.', error: true });
+      this.showToast({ msg: `${target.label} is unavailable here`, detail: 'It needs the local companion. Use Copy or Export.', error: true });
       return;
     }
     if (batch !== this.batch) return;
     const round = batch.round;
     if (this.active) this.closeActive(true, true);
     batch.page = pageMeta();
-    // A round copies its unresolved notes. After a copy, offer "only new" vs "all" when both exist.
+    // The draft contains all open notes across routes. Copy status only affects presentation.
     const open = batch.annotations.slice();
-    const fresh = open.filter((a) => isNewSinceCopy(batch, a));
-    const scope = opts.scope || 'all';
-    if (target.finishes && !opts.scope && fresh.length && fresh.length < open.length) {
-      this.confirm({
-        title: 'Which notes do you want to copy?',
-        body: `${plural(fresh.length, 'note')} added since the last copy.`,
-        options: [
-          { label: `Copy only new (${fresh.length})`, primary: true, fn: () => this.runTarget(target, batch, { ...opts, scope: 'new' }) },
-          { label: `Copy all (${open.length})`, fn: () => this.runTarget(target, batch, { ...opts, scope: 'all' }) },
-          { label: 'Cancel', ghost: true },
-        ],
-      });
-      return;
-    }
-    const chosen = scope === 'new' ? fresh : open;
     // A note with no words and nothing attached leaves the LLM guessing: say so before copying.
     const blank = target.finishes && !opts.allowBlank
-      ? chosen.filter((a) => a.kind !== 'text' && !(a.note || '').trim() && !(a.attachments || []).length)
+      ? open.filter((a) => a.kind !== 'text' && !(a.note || '').trim() && !(a.attachments || []).length)
       : [];
     if (blank.length) {
       const n = blank.length;
@@ -3958,27 +3900,30 @@ export class Hitmark {
         detail: n === 1 ? `Note ${blank[0].number}` : `Notes ${blank.map((a) => a.number).join(', ')}`,
         actions: [
           { label: 'Add', fn: () => this.focusAnn(blank[0]) },
-          { label: 'Copy anyway', fn: () => this.runTarget(target, batch, { ...opts, scope, allowBlank: true }) },
+          { label: 'Copy anyway', fn: () => this.runTarget(target, batch, { ...opts, allowBlank: true }) },
         ],
       });
       return;
     }
-    this.backfill(chosen);
-    const payload = { ...batch, scope, annotations: chosen.map((a) => ({ ...a, route: a.route || this.route })) };
+    this.backfill(open);
+    const payload = { ...batch, scope: 'all', annotations: open.map((a) => ({ ...a, route: a.route || this.route })) };
     if (opts.resolve && !payload.annotations.length) return this.showToast({ msg: 'No notes to copy.' });
     if (target.finishes && !payload.annotations.length && !opts.force) {
       this.showToast({ msg: 'No notes to copy.', action: { label: 'Copy anyway', fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
       return;
     }
-    const signatures = opts.resolve && new Map(chosen.map((a) => [a.id, copySignature(a)]));
+    const signatures = opts.resolve && new Map(open.map((a) => [a.id, copySignature(a)]));
     if (signatures) payload.annotations = payload.annotations.map(cloneAnn);
     this.busy = true;
     this.send.setAttribute('data-busy', '');
     let res;
     try {
       res = await target.run(this.makeContext(payload));
+      // SDK targets can deliver outside ctx.clipboard and return void or just a
+      // message. Trust completion unless the target explicitly reports failure.
+      if (res?.ok === false) throw new Error(res.detail || res.message || 'The target reported a failure.');
     } catch (e) {
-      if (!this.destroyed) this.showToast({ msg: `${target.label} failed`, detail: e.message || String(e), error: true });
+      if (!this.destroyed) this.showToast({ msg: `${target.label} failed`, detail: e?.message || String(e), error: true });
       return;
     } finally {
       this.busy = false;
@@ -3997,7 +3942,7 @@ export class Hitmark {
       batch = this.batch;
       batch.copies = [...(batch.copies || []), entry];
       batch.copiedAt = entry.at;
-      const sent = signatures ? batch.annotations.filter(a => signatures.get(a.id) === copySignature(a)) : chosen;
+      const sent = signatures ? batch.annotations.filter(a => signatures.get(a.id) === copySignature(a)) : open;
       for (const a of sent) {
         a.copiedAt = entry.at;
         a.fp = this.fingerprint(a);
@@ -4226,7 +4171,7 @@ export class Hitmark {
         pin.addEventListener('blur', () => ((this.focusPin = null), this.schedule()));
         pin.addEventListener('pointerleave', () => ((this.hoverPin = null), this.schedule()));
       }
-      const copied = !!ann.copiedAt && !isNewSinceCopy(this.batch, ann);
+      const copied = !!ann.copiedAt;
       const state = copied ? 'Copied' : '';
       const number = ann.number ?? this.creationDraft().nextNumber;
       pin.firstChild.textContent = String(number);

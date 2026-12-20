@@ -106,12 +106,15 @@ export interface Batch {
 }
 
 export interface CopyOptions {
+  /** @deprecated Copies include all open notes. Both legacy values remain accepted. */
   scope?: 'new' | 'all';
   allowBlank?: boolean;
   force?: boolean;
 }
 
 export interface CopyResult {
+  /** False means delivery failed. Hitmark does not mark notes copied or resolve them. The error uses detail or, if absent, message. */
+  ok?: boolean;
   message: string;
   detail?: string;
   saved?: string;
@@ -179,6 +182,7 @@ export interface CopyTarget {
   icon?: string;
   finishes?: boolean;
   requires?: 'companion' | 'companion-mac' | null;
+  /** Await delivery. Throw, reject or return ok: false on failure. Returning void signals success. */
   run(context: CopyTargetContext): CopyResult | void | Promise<CopyResult | void>;
 }
 

@@ -80,7 +80,7 @@ for (const surface of ['menu', 'popover']) test(`${surface} blocks global copy a
   expect(downloads).toHaveLength(0);
   if (surface === 'menu') {
     await page.keyboard.press('Enter');
-    await expect(ui(page, '.send .go')).toHaveText('Export .zip');
+    await expect(ui(page, '.send .go')).toHaveText('Export');
     expect(downloads).toHaveLength(0);
     const download = page.waitForEvent('download');
     await ui(page, '.send .go').press('Enter');

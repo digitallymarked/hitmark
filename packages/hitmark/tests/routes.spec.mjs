@@ -117,10 +117,10 @@ test('Copy groups all routes with global numbers despite old UI preferences', as
   await spaGo(page, 'nav-home', '#cta');
   await pointNote(page, 'h1', 'Home heading');
 
-  await expect(ui(page, '.send .go')).toHaveText('Copy for chat');
+  await expect(ui(page, '.send .go')).toHaveText('Copy');
   await ui(page, '.send .more').click();
   await expect(ui(page, '.menu')).not.toContainText('This route only');
-  await expect(ui(page, '.menu .mi .t')).toHaveText(['Copy for chat', 'Export .zip']);
+  await expect(ui(page, '.menu .mi .t')).toHaveText(['Copy', 'Export', 'Copy & Resolve']);
   await page.keyboard.press('ArrowDown');
   await expect(ui(page, '.menu [data-target=zip]')).toBeFocused();
   await page.keyboard.press('Tab');
