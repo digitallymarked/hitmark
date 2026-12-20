@@ -204,7 +204,7 @@ test.describe('touch', () => {
 });
 
 test('keyboard navigation ends at the last note with no whole-round actions', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 800 });
+  await page.setViewportSize({ width: 360, height: 800 });
   await archive(page);
   await expect(ui(page, '.history-advanced')).toHaveCount(0);
   await rows(page).last().press('ArrowDown');
@@ -486,11 +486,13 @@ test('the open detail tracks another tab adding, restoring and deleting a note',
   await expect(ui(page, '.pin[data-id="versioned"]')).toBeVisible();
   await expect(button(page, 'Focus note')).toBeVisible();
   await expect(restore(page)).toHaveCount(0);
-  await other.evaluate(() => {
-    const app = window.__hitmark.instance;
-    app.deleteAnn(app.batch.annotations.find(a => a.id === 'versioned'));
-    return app.lastSave;
-  });
+  await button(other, 'Focus note').click();
+  await button(other, 'Delete note 2').click();
+  const dialog = other.getByRole('alertdialog', { name: 'Delete note 2?' });
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Delete note' }).click();
+  await toastMessage(other, 'Note deleted');
+  await other.evaluate(() => window.__hitmark.instance.lastSave);
   await expect(button(page, 'Restore as #3')).toBeVisible();
   await expect(marker(page)).toHaveText('R2 · #1');
   await button(page, 'Restore as #3').click();

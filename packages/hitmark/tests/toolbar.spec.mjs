@@ -47,7 +47,7 @@ test('collapse/expand: logo and ⌥D toggle; state persists; glyph never moves',
   const tb = ui(page, '.toolbar');
   const dot = ui(page, '.dot');
   await expect(tb.locator('.grip, [data-action=collapse], [data-action=clear], .tbar-ghost')).toHaveCount(0);
-  await expect(tb.locator('button')).toHaveCount(9);
+  await expect(tb.locator('button')).toHaveCount(8);
   await expect(dot).toHaveAttribute('aria-keyshortcuts', 'Alt+D');
   await expect(dot).toHaveAttribute('data-keys', '⌥ D');
   await expect(dot).toHaveAccessibleName('Collapse hitmark · drag or Shift+arrow keys to move');

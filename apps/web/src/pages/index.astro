@@ -195,15 +195,15 @@ In the source of the element above, replace the exact before string \`Billing\` 
           <div class="feature-copy">
             <h3 id="f-copy" class="h-item">Copy notes for your agent</h3>
             <p>Each note includes unique selectors, text, computed style, boxes, insertion points and diffs. Pins keep their numbers, so "note 3" means the same thing in chat and on the page.</p>
-            <ul class="chips" aria-label="Copy targets"><li>Copy for chat</li><li>Export .zip</li></ul>
+            <ul class="chips" aria-label="Copy targets"><li>Copy</li><li>Export</li><li>Copy &amp; Resolve</li></ul>
           </div>
-          <Code code={sample} label="Excerpt of a real Copy for chat" lang="md" wrap />
+          <Code code={sample} label="Excerpt from copied notes" lang="md" wrap />
         </article>
 
         <article class="feature" aria-labelledby="f-stay">
           <div class="feature-copy">
             <h3 id="f-stay" class="h-item">Pins stay until the fix lands</h3>
-            <p>Copying never clears the page. After your agent edits the code, a reload or hot update flags every pin whose target changed. Resolve fixed notes individually or use Resolve comments to move all open notes to History.</p>
+            <p>Copy and Export leave pins in place. After your agent edits the code, a reload or hot update flags every pin whose target changed. Resolve fixed notes individually or open Batch and choose Resolve all to move all open notes to History.</p>
           </div>
         </article>
 
@@ -313,12 +313,12 @@ In the source of the element above, replace the exact before string \`Billing\` 
           <header>
             <p class="eyebrow">Step 3</p>
             <h3 id="s3" class="h-item">Run the loop</h3>
-            <p>The default target, Copy for chat, needs nothing else. Start the companion if your agent should read attachments from disk.</p>
+            <p>The default target, Copy, needs nothing else. Start the companion if your agent should read attachments from disk.</p>
           </header>
           <div class="flow-body">
             <ol class="loop">
               <li><h4 class="h-item">Annotate</h4><p>Open your dev server. Pin, drag or edit text, and write what you want.</p></li>
-              <li><h4 class="h-item">Copy</h4><p>Press <kbd>⌘↩</kbd> / <kbd>Ctrl+Enter</kbd> or <kbd>⇧C</kbd>. Export a .zip with <kbd>E</kbd> (<kbd>⌘E</kbd> on Mac).</p></li>
+              <li><h4 class="h-item">Copy</h4><p>Choose a default in the menu. Click the main button or press <kbd>⌘↩</kbd> / <kbd>Ctrl+Enter</kbd> or <kbd>⇧C</kbd> to run it on all open notes. Export a .zip with <kbd>E</kbd> (<kbd>⌘E</kbd> on Mac).</p></li>
               <li><h4 class="h-item">Paste</h4><p>Into Claude Code, Codex, Cursor or any chat. Ask it to apply each numbered note.</p></li>
               <li><h4 class="h-item">Resolve</h4><p>Reload. Flagged pins show what changed. Resolve fixed notes and leave the rest open.</p></li>
             </ol>

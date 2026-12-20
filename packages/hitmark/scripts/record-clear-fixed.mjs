@@ -272,7 +272,8 @@ async function scenario(page, film) {
   await film.caption('The unfixed note (182 gB) stays open as #3');
   await film.hold(1300);
   await film.caption('Resolve the last note to move it to History');
-  await film.click(...(await centerOf('hm:.tb[data-action=resolve-all]')), 600);
+  await film.click(...(await centerOf('hm:.tb[data-action=history]')), 600);
+  await film.click(...(await centerOf('hm:.panel-foot .resolve-all')), 600);
   await film.hold(2200);
   await film.caption('');
   await film.hold(400);

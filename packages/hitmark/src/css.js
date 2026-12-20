@@ -339,11 +339,11 @@ kbd {
 .send[data-busy] .go { opacity: 0.6; pointer-events: none; }
 
 /* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Text, Copy (icon), More.
-   History, Resolve, eye, the copy-target chevron and the theme row live in the '⋯ More' menu. The spacing comes from
+   Batch and History, eye, the copy-target chevron and the theme row live in the '⋯ More' menu. The spacing comes from
    --hm-gap (JS shrinks it only if the bar would still overflow). Desktop (no data-compact) is untouched. */
 .tb-more { display: none; }
 .toolbar[data-compact] .tb-more { display: grid; }
-.toolbar[data-compact] :is(.sep, .tb[data-action="history"], .tb[data-action="resolve-all"], .tb[data-action="eye"], .send .more, .send .go .tname) { display: none; }
+.toolbar[data-compact] :is(.sep, .tb[data-action="history"], .tb[data-action="eye"], .send .more, .send .go .tname) { display: none; }
 .toolbar[data-compact] .send { margin-left: 0; }
 .toolbar[data-compact] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
 @media (min-width: 352px) and (pointer: fine), (min-width: 400px) {
@@ -510,6 +510,7 @@ kbd {
 .panel-title span { font-size: 11px; line-height: 14px; color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .panel-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px; scrollbar-width: thin; display: flex; flex-direction: column; gap: 4px; }
 .panel-foot { display: flex; align-items: center; gap: 4px; padding: 8px; flex: none; border-top: 1px solid var(--line); }
+.panel-foot .resolve-all { margin-left: auto; }
 .panel[data-history] { height: min(568px, calc(100vh - 88px)); }
 .panel[data-history] .panel-body { flex: 1; padding-top: 4px; scroll-padding-block: 4px; }
 .panel[data-history] .item { flex: none; }
@@ -758,6 +759,18 @@ kbd {
 .irow { display: flex; align-items: flex-start; gap: 4px; }
 .irow > .item { flex: 1; min-width: 0; }
 .irow > .ib { margin-top: 6px; flex: none; }
+.delete-confirm {
+  position: fixed; inset: auto auto max(8px, calc(100vh - var(--y) - var(--anchor-height) + 8px)) calc(var(--x) + 8px);
+  max-width: calc(100vw - 32px); max-height: calc(100vh - 16px);
+  border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px;
+  color: var(--fg); background: var(--bg-raised);
+}
+.delete-confirm b { font-size: 13px; line-height: 18px; font-weight: 600; }
+.delete-confirm p { margin: 0; font-size: 12px; line-height: 17px; color: var(--fg2); }
+.delete-confirm::backdrop { background: transparent; }
+.delete-confirm .actions { justify-content: flex-end; gap: 8px; margin-top: 6px; }
+:is(.panel-foot, .delete-confirm) .btn:active { transform: none; }
+.root:has(.toolbar:is([data-compact], [data-coarse])) :is(.panel-foot, .delete-confirm) button { min-width: 44px; min-height: 44px; }
 
 /* ---------- Clear fixed items prompt ----------
    Neutral chrome (never annotation red). Positioned instantly with the untransitioned translate of

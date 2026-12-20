@@ -232,7 +232,9 @@ test('another tab resolving all notes during copy prevents a second archive', as
   const other = await context.newPage();
   await other.goto('/demo/');
   await ready(other);
-  await other.evaluate(() => window.__hitmark.resolveAll());
+  await ui(other, '[data-action=history]').click();
+  await expect(other.getByRole('tab', { name: 'Batch' })).toHaveAttribute('aria-selected', 'true');
+  await ui(other, '.panel-foot .resolve-all').click();
   await expect(ui(other, '.toast[data-open] .msg small')).toHaveText('Moved to History');
   await page.bringToFront();
   await page.evaluate(() => window.finishCopy());

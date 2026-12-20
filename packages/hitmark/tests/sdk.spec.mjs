@@ -97,6 +97,7 @@ test('deleting a saved pin survives immediate reload', async ({ page }) => {
   expect(await mount()).toEqual(['Remove me']);
   await page.locator('hitmark-overlay .pin').click();
   await page.getByRole('button', { name: 'Delete note 1', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete note' }).click();
   await page.reload();
   expect(await mount()).toEqual([]);
 });
