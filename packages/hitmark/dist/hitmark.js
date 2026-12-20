@@ -1,4 +1,4 @@
-/*! hitmark v0.4.0 | MIT */
+/*! hitmark v0.5.0-rc.1 | MIT */
 (() => {
   // src/history.js
   function historyNotes(batches, currentRound) {
@@ -15,13 +15,15 @@
           attachments: a.attachments || [],
           note: a.note || ""
         };
+        const resolved = Number.isFinite(a.resolved) && a.resolved > 0 && Number.isFinite(new Date(a.resolved).getTime());
         groups.get(key).versions.push({
           batchId: batch.id,
           round: batch.round ?? null,
           earlier: !!batch.round && batch.round < currentRound,
           index,
           number: Number.isInteger(a.number) && a.number > 0 ? a.number : index + 1,
-          at: batch.id?.startsWith("round:") ? a.resolved || time(batch) : time(batch),
+          at: resolved ? a.resolved : time(batch),
+          resolved,
           ann
         });
       });
@@ -32,10 +34,11 @@
     return [...groups.values()];
   }
   var snapshotLabel = (v) => v.earlier ? "Round " + v.round + " \xB7 #" + v.number : "#" + v.number + (v.round ? "" : " \xB7 Legacy");
-  function snapshotText({ note, edit, targets }) {
+  function snapshotText({ note, edit, kind }) {
     const s = edit?.segment;
-    const diff = s && "\u201C" + s.before + "\u201D \u2192 \u201C" + s.after + "\u201D";
-    return [diff, note].filter(Boolean).join("\n") || targets[0]?.selector || "No note";
+    const diff = s && "\u201C" + (s.before ?? "") + "\u201D \u2192 \u201C" + (s.after ?? "") + "\u201D";
+    const fallback = { point: "Untitled point", area: "Untitled area", element: "Untitled element", text: "Text edit" };
+    return [diff, note?.trim() && note].filter(Boolean).join("\n") || fallback[kind] || "Untitled note";
   }
   function canRestore(a) {
     const p = a[a.kind];
@@ -68,15 +71,21 @@
     /* css */
     `
   /* Spec: chrome-tokens-spec.md (product designer). Light chrome, normally over a dark page. */
-  --bg: rgba(255, 255, 255, 0.9);          /* panels, popover, menu, toast, confirm, fixp */
+  --bg: rgba(255, 255, 255, 0.9);          /* panels, popover, menu, toast, fixp */
   --bg-bar: rgba(255, 255, 255, 0.8);      /* toolbar shell: icons only, glassiest */
   --bg-solid: #ffffff;
   --bg-raised: #ffffff;                    /* tooltip (solid), selected seg/tab, no-blur fallback */
+  --pop-bg: rgba(247, 247, 247, 0.96);     /* keep the card below white, even on a white page */
+  --pop-raised: #f7f7f7;
+  --field: #ffffff;                        /* --fg 17.93:1 */
+  --field-edge: rgba(0, 0, 0, 0.09);
+  --field-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --field-muted: #707070;                  /* placeholder and clip 4.95:1 on the field */
   /* Tone-pin the backdrop: black page -> #606060 before compositing, so 0.9 alpha lands at #efefef. */
   --backdrop: blur(24px) saturate(1.8) contrast(0.5) brightness(1.5);
   --fg: #171717;
   --fg2: #3d3d3d;                          /* >= 8.38:1 worst (row-hover over black) */
-  --fg3: #5c5c5c;                          /* >= 5.16:1 worst; placeholder too */
+  --fg3: #5c5c5c;                          /* >= 5.16:1 worst */
   --line: rgba(0, 0, 0, 0.08);
   --line2: rgba(0, 0, 0, 0.14);
   --row: rgba(0, 0, 0, 0.04);
@@ -105,11 +114,17 @@
   --bg-bar: rgba(23, 23, 23, 0.72);
   --bg-solid: #0a0a0a;
   --bg-raised: #1f1f1f;
+  --pop-bg: rgba(20, 20, 20, 0.97);        /* stays below the field even without tone filtering */
+  --pop-raised: #141414;
+  --field: #1d1d1d;                        /* --fg 14.40:1 */
+  --field-edge: rgba(255, 255, 255, 0.08);
+  --field-shadow: none;
+  --field-muted: #939393;                  /* placeholder and clip 5.49:1 on the field */
   /* Tone-pin the backdrop: white page -> #666 before compositing, so 0.84 alpha lands at #242424. */
   --backdrop: blur(24px) saturate(1.8) brightness(0.4);
   --fg: #ededed;
   --fg2: #c2c2c2;                          /* >= 7.09:1 worst (row-hover over white) */
-  --fg3: #a1a1a1;                          /* >= 4.89:1 worst; placeholder too */
+  --fg3: #a1a1a1;                          /* >= 4.89:1 worst */
   --line: rgba(255, 255, 255, 0.1);
   --line2: rgba(255, 255, 255, 0.16);
   --row: rgba(255, 255, 255, 0.05);
@@ -370,6 +385,8 @@ kbd {
 .send { display: flex; align-items: center; height: 32px; border-radius: 9px; background: var(--fg); color: var(--bg-solid); margin-left: 2px; }
 .send > button { height: 32px; display: flex; align-items: center; gap: 6px; color: inherit; border-radius: 9px; transition: opacity 120ms ease, transform 160ms var(--ease-out); }
 .send .go { padding: 0 8px 0 10px; font-size: 12px; font-weight: 500; white-space: nowrap; border-radius: 9px 0 0 9px; }
+/* Keep the full toolbar's original hit area and compact breakpoint for short labels. */
+.toolbar:not([data-compact]) .send:not([data-guest]) .go { min-width: 118px; justify-content: center; }
 :host([data-review-idle]) { display: none !important; }
 .send[data-guest] .go { border-radius: 9px; }
 .send .go .tname { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
@@ -379,11 +396,11 @@ kbd {
 .send[data-busy] .go { opacity: 0.6; pointer-events: none; }
 
 /* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Text, Copy (icon), More.
-   History, Resolve, eye, the copy-target chevron and the theme row live in the '\u22EF More' menu. The spacing comes from
+   Batch and History, eye, the copy-target chevron and the theme row live in the '\u22EF More' menu. The spacing comes from
    --hm-gap (JS shrinks it only if the bar would still overflow). Desktop (no data-compact) is untouched. */
 .tb-more { display: none; }
 .toolbar[data-compact] .tb-more { display: grid; }
-.toolbar[data-compact] :is(.sep, .tb[data-action="history"], .tb[data-action="resolve-all"], .tb[data-action="eye"], .send .more, .send .go .tname) { display: none; }
+.toolbar[data-compact] :is(.sep, .tb[data-action="history"], .tb[data-action="eye"], .send .more, .send .go .tname) { display: none; }
 .toolbar[data-compact] .send { margin-left: 0; }
 .toolbar[data-compact] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
 @media (min-width: 352px) and (pointer: fine), (min-width: 400px) {
@@ -550,23 +567,56 @@ kbd {
 .panel-title span { font-size: 11px; line-height: 14px; color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .panel-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px; scrollbar-width: thin; display: flex; flex-direction: column; gap: 4px; }
 .panel-foot { display: flex; align-items: center; gap: 4px; padding: 8px; flex: none; border-top: 1px solid var(--line); }
+.panel-foot .resolve-all { margin-left: auto; }
 .panel[data-history] { height: min(568px, calc(100vh - 88px)); }
-.panel[data-history] .panel-body { flex: 1; }
+.panel[data-history] .panel-body { flex: 1; padding-top: 4px; scroll-padding-block: 4px; }
 .panel[data-history] .item { flex: none; }
-.history-note { flex: none; display: grid; gap: 3px; padding: 9px; border-radius: 8px; background: var(--row); text-align: left; font-size: 12px; }
+.history-note {
+  flex: none; display: grid; grid-template-columns: minmax(0, 1fr) 16px; gap: 3px 8px; width: 100%; padding: 8px 10px;
+  border-radius: 8px; background: var(--row); text-align: left; font-size: 12px; line-height: 17px;
+}
+.history-note > .ic { grid-area: 1 / 2 / 3; align-self: center; rotate: -90deg; color: var(--fg3); }
 .history-note:focus-visible { box-shadow: var(--ring); }
-@media (hover: hover) { .history-note:hover { background: var(--row-hover); } }
+@media (hover: hover) and (pointer: fine) { .history-note:hover { background: var(--row-hover); } }
+.history-note:active { background: var(--row-on); }
 .history-note .n { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.history-note .s, .history-note .when { color: var(--fg2); font-size: 11px; line-height: 15px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.history-note .s { font-family: var(--mono); }
-.history-preview { position: fixed; pointer-events: none; border-radius: 4px; background: var(--hm-annotation-soft); box-shadow: inset 0 0 0 2px var(--hm-annotation), 0 0 0 1px white; }
-.history-preview[data-kind="point"] { border-radius: 50%; background: var(--hm-annotation); box-shadow: 0 0 0 2px white, 0 0 0 6px var(--hm-annotation-soft); }
-.history-detail { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 6px; overflow-wrap: anywhere; }
-.history-detail small, .history-detail .mono { color: var(--fg2); font-size: 11px; }
-.history-content { white-space: pre-wrap; user-select: text; padding: 10px; border-radius: 8px; width: 100%; background: var(--row); }
+.history-note .when { color: var(--fg3); font-size: 11px; line-height: 15px; font-variant-numeric: tabular-nums; }
+.history-note .when, .history-status, .history-actions .btn > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.history-note b { font-weight: 500; color: var(--fg2); }
+.history-note .muted, .history-content.muted { color: var(--fg3); }
+.history-note:active :is(.when, .muted, .ic) { color: var(--fg2); }
+
+.history-preview {
+  position: fixed; pointer-events: none; border-radius: 4px; background: var(--hm-annotation-soft);
+  box-shadow: inset 0 0 0 2px var(--hm-annotation), 0 0 0 1px var(--page-halo);
+}
+.history-preview[data-kind="point"] {
+  border-radius: 50%; background: var(--hm-annotation); box-shadow: 0 0 0 2px var(--page-halo), 0 0 0 6px var(--hm-annotation-soft);
+}
+.history-preview .num {
+  position: absolute; padding: 0 7px; white-space: nowrap; background: var(--hm-annotation-fill); color: var(--hm-annotation-fg);
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(10,10,10,0.85), 0 3px 8px rgba(0,0,0,0.28);
+}
+
+.history-detail { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 0 4px 4px; overflow-wrap: anywhere; }
+.history-heading { display: flex; align-items: center; gap: 6px; margin-left: -4px; }
+.history-heading h3 { font-size: 13px; font-weight: 600; }
+.history-heading .ib { width: 32px; height: 32px; }
+.history-heading .ic { rotate: 90deg; }
+.history-content { white-space: pre-wrap; user-select: text; padding: 10px; border-radius: 8px; background: var(--row); }
+.history-files { list-style: none; display: grid; gap: 4px; }
+.history-files li { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; }
+.history-files .ic { color: var(--fg3); }
+.history-dates, .history-status, .history-actions small { color: var(--fg2); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.history-dates:empty, .history-status:empty { display: none; }
 .history-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.history-actions .btn { white-space: normal; height: auto; min-height: 30px; padding-block: 5px; }
-.history-actions [aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--fg); }
+.history-actions b { width: 100%; font-size: 12px; font-weight: 600; }
+.history-actions .btn { max-width: 100%; }
+.history-actions [aria-pressed="true"] { background: var(--row-on); outline: 1px solid var(--fg3); outline-offset: -1px; }
+@media (pointer: coarse) {
+  .history-heading .ib { width: 44px; height: 44px; }
+  .history-actions .btn { min-height: 44px; }
+}
 .ib {
   width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--fg2); flex: none;
   transition: background-color 120ms ease, color 120ms ease;
@@ -611,18 +661,28 @@ kbd {
 .act:active { transform: scale(0.97); }
 .act:focus-visible { box-shadow: var(--ring); }
 
-/* Note composer */
-.composer { position: relative; display: flex; flex-direction: column; background: var(--row); border-radius: 8px; }
-.composer:focus-within { box-shadow: inset 0 0 0 1px var(--ring-color); }
+/* Note composer. Only the caret signals typing. Buttons retain their own focus rings. */
+.composer {
+  --text-inset: 12px;
+  position: relative; display: flex; flex-direction: column; cursor: text;
+  background: var(--field); border: 1px solid var(--field-edge); border-radius: 8px; box-shadow: var(--field-shadow);
+}
 .note {
   display: block; width: 100%; min-height: 48px; max-height: 180px; resize: none;
-  padding: 8px 10px 2px; border-radius: 0; border: 0; box-shadow: none;
-  background: transparent; color: var(--fg); font-size: 13px; line-height: 18px;
+  padding: 10px var(--text-inset) 2px; border-radius: 0; border: 0; box-shadow: none;
+  background: transparent; color: var(--fg); caret-color: var(--fg); font-size: 13px; line-height: 18px;
 }
-.note::placeholder { color: var(--fg3); }
-.composer-bar { display: flex; align-items: center; padding: 2px 4px 4px; gap: 4px; }
-.attach { width: 28px; height: 28px; padding: 0; background: transparent; }
-@media (pointer: coarse) { .attach { width: 36px; height: 36px; } }
+.note::placeholder { color: var(--field-muted); opacity: 1; }
+.composer-bar { display: flex; align-items: center; padding: 4px 6px 6px; gap: 4px; }
+.attach { width: 28px; height: 28px; padding: 0; background: transparent; color: var(--field-muted); }
+.attach .ic { color: inherit; }
+@media (hover: hover) and (pointer: fine) { .attach:hover { color: var(--fg); } }
+@media (pointer: coarse) {
+  .composer { --text-inset: 14px; }
+  .composer-bar { padding: 4px; }
+  .attach { width: 36px; height: 36px; }
+}
+@media (prefers-contrast: more) { .composer { --field-muted: var(--fg2); } }
 
 /* Attachments */
 .thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -648,8 +708,12 @@ kbd {
 .thumb[data-file] .fsub { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .thumbs.sm .thumb[data-file] { width: auto; min-width: 0; max-width: 132px; padding: 0 6px; gap: 4px; }
 .thumbs.sm .thumb[data-file] .fname { font-size: 11px; line-height: 14px; }
-.composer .thumbs { padding: 4px 8px 0; max-height: 160px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.composer .thumb[data-file] { max-width: min(248px, 100%); min-width: 0; }
+.composer .thumbs { padding: 6px var(--text-inset) 2px; max-height: 164px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.composer .thumb { cursor: default; }
+.composer .thumb .tools { top: 4px; right: 4px; gap: 4px; }
+/* Let a document share a row with a preview. Reserve space for Remove even before hover. */
+.composer .thumb[data-file] { flex: 1 1 168px; min-width: 0; max-width: 100%; padding-inline-end: 30px; }
+.composer .thumb[data-file] .tools { bottom: 4px; align-items: center; }
 @media (hover: none) {
   .composer .thumb .tools { opacity: 1; }
   .composer .thumb[data-file] { padding-inline-end: 34px; }
@@ -662,16 +726,25 @@ kbd {
 }
 
 /* ---------- Popover ---------- */
-.pop { width: 340px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
-.pop-head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-left: 2px; }
+.pop {
+  --bg: var(--pop-bg); --bg-raised: var(--pop-raised);
+  width: 340px; max-width: calc(100vw - 16px); border-radius: 16px; padding: 8px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+/* Keep the controls reachable where a tall note meets the toolbar. Preserve other open dialogs and toasts. */
+.pop[data-open]:not(:has(~ .float[data-open])) { z-index: 1; }
+.pop-head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-left: 4px; }
 .num {
   min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--primary); color: var(--primary-fg);
   font-size: 11px; font-weight: 600; line-height: 20px; text-align: center; flex: none; font-variant-numeric: tabular-nums;
 }
-.target { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.target { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .target b { font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .target span { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pop-foot { display: flex; align-items: center; gap: 4px; padding-top: 2px; }
+.pop .rev .rev-l { white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
+.pop-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.pop-foot .primary { margin-left: auto; }
+.pop-foot .primary kbd { padding: 0; font-weight: 400; box-shadow: none; }
 /* Text edit: before/after of the changed segment. Neutral, like a code diff in the chrome. */
 .pdiff { display: flex; flex-direction: column; gap: 1px; border-radius: 8px; overflow: hidden; font: 12px/17px var(--mono); }
 .pdiff:empty { display: none; }
@@ -681,7 +754,6 @@ kbd {
 .pdiff .del .tx { color: var(--fg2); text-decoration: line-through; text-decoration-color: var(--fg3); }
 .pdiff .dattr { padding: 3px 10px 5px; background: var(--row); color: var(--fg3); font: 11px/14px var(--font); }
 .item .meta .n.edit { font-family: var(--mono); font-size: 11px; line-height: 16px; -webkit-line-clamp: 2; }
-.pop-foot .grow { flex: 1; }
 
 /* ---------- List / history ---------- */
 .tabs { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--row); margin: 0 0 4px; }
@@ -713,7 +785,7 @@ kbd {
 .mi { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 9px; color: var(--fg); text-align: left; }
 .mi > .ic { color: var(--fg2); align-self: flex-start; margin-top: 1px; }
 .mi .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.mi .t, .mi .action-title { font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.mi .t { font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
 .mi .d { color: var(--fg3); font-size: 11px; line-height: 14px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .mi .ck { width: 16px; height: 16px; flex: none; color: var(--fg); }
 .mi:focus-visible, .mi:hover { background: var(--row-hover); }
@@ -729,7 +801,7 @@ kbd {
 .seg button[aria-checked="true"] { background: var(--bg-raised); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,0.08), inset 0 0 0 1px var(--line); }
 .seg button:focus-visible { box-shadow: var(--ring); }
 
-/* Round state: tags in the list, section headings, confirm dialog. */
+/* Round state: tags in the list and section headings. */
 .tag { display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border-radius: 5px; font-size: 10px; line-height: 16px; font-weight: 500; background: var(--row-on); color: var(--fg2); white-space: nowrap; }
 .tag[data-tone="changed"] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--hm-changed); }
 .tag[data-tone="changed"]::before { content: ""; width: 6px; height: 6px; border-radius: 9px; background: var(--hm-changed); }
@@ -744,11 +816,18 @@ kbd {
 .irow { display: flex; align-items: flex-start; gap: 4px; }
 .irow > .item { flex: 1; min-width: 0; }
 .irow > .ib { margin-top: 6px; flex: none; }
-.confirm { width: 320px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
-.confirm b { font-size: 13px; line-height: 18px; font-weight: 600; }
-.confirm p { margin: 0; font-size: 12px; line-height: 17px; color: var(--fg2); }
-.confirm .opts { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
-.confirm .opts .btn { justify-content: center; }
+.delete-confirm {
+  position: fixed; inset: auto auto max(8px, calc(100vh - var(--y) - var(--anchor-height) + 8px)) calc(var(--x) + 8px);
+  max-width: calc(100vw - 32px); max-height: calc(100vh - 16px);
+  border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px;
+  color: var(--fg); background: var(--bg-raised);
+}
+.delete-confirm b { font-size: 13px; line-height: 18px; font-weight: 600; }
+.delete-confirm p { margin: 0; font-size: 12px; line-height: 17px; color: var(--fg2); }
+.delete-confirm::backdrop { background: transparent; }
+.delete-confirm .actions { justify-content: flex-end; gap: 8px; margin-top: 6px; }
+:is(.panel-foot, .delete-confirm) .btn:active { transform: none; }
+.root:has(.toolbar:is([data-compact], [data-coarse])) :is(.panel-foot, .delete-confirm) button { min-width: 44px; min-height: 44px; }
 
 /* ---------- Clear fixed items prompt ----------
    Neutral chrome (never annotation red). Positioned instantly with the untransitioned translate of
@@ -1525,11 +1604,10 @@ kbd {
       const count = (r) => batch.annotations.filter((a) => a.route === r).length;
       head.push(["Routes covered: ", ...routes.flatMap((r, i) => [i ? " \xB7 " : "", { code: r }, ` (${count(r)} note${count(r) === 1 ? "" : "s"})`])]);
     }
-    if (batch.scope === "new") head.push(["Scope: only notes added since the last copy"]);
     head.push([`Annotations: ${batch.annotations.length} \xB7 Attachments: ${nAtt}`]);
     B.push({ ul: head });
     if (attachmentsMissing && nAtt)
-      B.push({ p: [{ b: "Attachments not included:" }, ` this plain-text copy only names the ${nAtt === 1 ? "file" : "files"} below (relative paths); the ${nAtt === 1 ? "image is" : "images are"} not attached. Ask for them, or re-send with the companion running, or use Export .zip.`] });
+      B.push({ p: [{ b: "Attachments not included:" }, ` this plain-text copy only names the ${nAtt === 1 ? "file" : "files"} below (relative paths); the ${nAtt === 1 ? "image is" : "images are"} not attached. Ask for them, or re-send with the companion running, or use Export.`] });
     const order = grouped ? routes.flatMap((r) => batch.annotations.filter((a) => a.route === r)) : batch.annotations;
     order.forEach((a) => {
       const i = batch.annotations.indexOf(a);
@@ -1899,7 +1977,7 @@ kbd {
     for (const id of /* @__PURE__ */ new Set([...before.keys(), ...local.keys()])) {
       const a = local.get(id);
       if (same(a, before.get(id))) continue;
-      if (!stored.has(id) && copySignature(a) === copySignature(before.get(id))) continue;
+      if (!same(stored.get(id), before.get(id)) && copySignature(a) === copySignature(before.get(id))) continue;
       if (!a) {
         merged.delete(id);
         continue;
@@ -2240,7 +2318,7 @@ kbd {
 
   // src/targets/chat.js
   var MAX_INLINE = 8 * 1024 * 1024;
-  var OFFLINE_HINT = (n, word = "Image", off = false) => `${n === 1 ? word : word + "s"} not included in plain-text paste - ${off ? "use" : "start companion or use"} Export .zip`;
+  var OFFLINE_HINT = (n, word = "Image", off = false) => `${n === 1 ? word : word + "s"} not included in plain-text paste - ${off ? "use" : "start companion or use"} Export`;
   var toDataURI = (blob) => new Promise((resolve2, reject) => {
     const r = new FileReader();
     r.onload = () => resolve2(r.result);
@@ -2249,8 +2327,8 @@ kbd {
   });
   var chat_default = {
     id: "chat",
-    label: "Copy for chat",
-    description: "Markdown + inline images; saves files if companion runs",
+    label: "Copy",
+    description: "Copy Markdown and inline images to the clipboard",
     icon: "copy",
     finishes: true,
     async run(ctx) {
@@ -2415,8 +2493,8 @@ kbd {
   // src/targets/zip.js
   var zip_default = {
     id: "zip",
-    label: "Export .zip",
-    description: "notes.md + batch.json + attachments/",
+    label: "Export",
+    description: "Download notes and attachments as a ZIP file",
     icon: "download",
     finishes: true,
     async run(ctx) {
@@ -2784,8 +2862,8 @@ kbd {
   var modEnter = isMac ? "\u2318\u21A9" : "Ctrl+Enter";
   var chatResolve = {
     id: "chat-resolve",
-    label: "Copy for chat & resolve",
-    description: "Copies all open notes, then moves unchanged notes to History",
+    label: "Copy & Resolve",
+    description: "Copy, then move unchanged notes to History",
     icon: "check"
   };
   var inMenu = (t) => t.id !== "paths" && t.id !== "files";
@@ -2875,6 +2953,7 @@ kbd {
       if (this.destroyed) return;
       this.loaded = true;
       this.host.inert = false;
+      this.retryRefresh();
       this.persist(false);
       this.applyEdits();
       this.schedule();
@@ -2924,7 +3003,6 @@ kbd {
       if (this.editing) this.commitEdit();
       this.closeActive(true, true);
       this.togglePanel(null);
-      if (this.confirmEl.hasAttribute("data-open")) this.closeConfirm();
       if (this.review) this.endReview?.();
       this.hideTip();
       for (const a of this.batch.annotations) {
@@ -2965,6 +3043,7 @@ kbd {
     // other sites a full load, after which the note opens.
     goToNote(ann) {
       if (this.isHere(ann)) return this.focusAnn(ann);
+      if (!sameOriginPath(ann.route, location.origin)) return;
       const url = location.origin + ann.route;
       this.togglePanel(null);
       if (this.historyUsed) {
@@ -3041,19 +3120,20 @@ kbd {
           { class: "pop-head" },
           this.popNum,
           h("div", { class: "target" }, this.popTitle, this.popSub),
-          h("button", { class: "ib sm", type: "button", "aria-label": "Close", "data-close": "" }, icon("close"))
+          h("button", { class: "ib", type: "button", "aria-label": "Close", "data-close": "" }, icon("close"))
         ),
         this.popReview,
         this.popDiff,
         this.popDrop,
-        h("div", { class: "pop-foot" }, this.popDelete, this.popRevert, this.popResolve, h("span", { class: "grow" }), this.popSave)
+        h("div", { class: "pop-foot" }, this.popDelete, this.popRevert, this.popResolve, this.popSave)
       );
       this.lCount = h("span");
       this.tabBatch = h("button", { type: "button", role: "tab", "aria-selected": "true" }, "Batch");
       this.tabHist = h("button", { type: "button", role: "tab", "aria-selected": "false" }, icon("history"), "History");
       this.lBody = h("div", { class: "panel-body" });
       this.lClear = h("button", { class: "ib danger", type: "button", "aria-label": "Clear open notes", title: `Clear open notes (undo: ${undoKeys})` }, icon("trash"));
-      this.lFoot = h("div", { class: "panel-foot" }, this.lClear);
+      this.lResolve = this.guest ? null : h("button", { class: "btn resolve-all", type: "button" }, icon("check"), "Resolve all");
+      this.lFoot = h("div", { class: "panel-foot" }, this.lClear, this.lResolve);
       this.list = h(
         "div",
         { class: "surface float panel", role: "dialog", "aria-label": "Annotations" },
@@ -3081,8 +3161,7 @@ kbd {
       this.btn = {
         point: tb("point", icon("point"), `Point or drag an area \xB7 ${altKey}-click inside an area drops a pin`, "C"),
         text: tb("text", icon("text"), "Edit text", "T"),
-        history: tb("history", [icon("history"), this.listBadge], "History"),
-        resolve: this.guest ? null : tb("resolve-all", icon("check"), "Resolve comments"),
+        history: tb("history", [icon("history"), this.listBadge], "Batch and History", "L"),
         eye: tb("eye", [icon("eye"), icon("eyeOff")], "Hide annotations", "H")
       };
       this.btn.history.setAttribute("aria-expanded", "false");
@@ -3105,7 +3184,6 @@ kbd {
         h("span", { class: "sep", role: "separator" }),
         this.btn.eye,
         this.btn.history,
-        this.btn.resolve,
         this.send,
         this.btn.overflow
       );
@@ -3116,7 +3194,6 @@ kbd {
       this.tip = h("div", { class: "tip", role: "tooltip" });
       this.toast = h("div", { class: "surface float toast", role: "status", "aria-live": "polite" });
       this.fixp = h("div", { class: "surface float fixp", role: "region", "aria-label": "Notes that look fixed" });
-      this.confirmEl = h("div", { class: "surface float confirm", role: "alertdialog", "aria-modal": "false" });
       this.live = h("div", { class: "sr", "aria-live": "polite" });
       this.root = h(
         "div",
@@ -3138,7 +3215,6 @@ kbd {
         this.toolbar,
         this.fixp,
         this.toast,
-        this.confirmEl,
         this.tip,
         this.live,
         this.fileInput
@@ -3252,8 +3328,7 @@ kbd {
         if (!b) return;
         const a = b.dataset.action;
         if (a === "point" || a === "text") this.toggleMode(a);
-        else if (a === "history") this.togglePanel("list", "history");
-        else if (a === "resolve-all") this.resolveComments(e.detail === 0 ? "keyboard" : "pointer");
+        else if (a === "history") this.toggleNotes();
         else if (a === "eye") this.setMarksHidden(!this.ui.marksHidden);
         else if (a === "overflow") this.togglePanel("overflow");
       });
@@ -3307,7 +3382,7 @@ kbd {
       this.catcher.addEventListener("wheel", (e) => this.onCatcherWheel(e), { passive: false });
       this.pop.querySelector("[data-close]").addEventListener("click", () => this.closeActive(true));
       this.popSave.addEventListener("click", () => this.closeActive(true));
-      this.popDelete.addEventListener("click", () => this.active && this.deleteAnn(this.active.ann));
+      this.popDelete.addEventListener("click", () => this.active && this.confirmDelete(this.popDelete, this.active.ann));
       this.popResolve.addEventListener("click", () => this.active && this.resolveAnn(this.active.ann));
       this.popRevert.addEventListener("click", () => this.active && this.revertEdit(this.active.ann));
       this.revNot.addEventListener("click", () => this.active && this.notFixed(this.active.ann));
@@ -3368,7 +3443,8 @@ kbd {
       this.list.querySelector("[data-close]").addEventListener("click", () => this.togglePanel(null));
       this.tabBatch.addEventListener("click", () => this.setTab("batch"));
       this.tabHist.addEventListener("click", () => this.setTab("history"));
-      this.lClear.addEventListener("click", () => this.clearBatch());
+      this.lClear.addEventListener("click", () => this.confirmDelete(this.lClear));
+      this.lResolve?.addEventListener("click", () => this.resolveAll({ fromBatch: true }));
       this.lBody.addEventListener("keydown", (e) => {
         const items = [...this.lBody.querySelectorAll(".history-note, .item")].filter((el) => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
         const i = items.indexOf(this.shadow.activeElement);
@@ -3379,9 +3455,7 @@ kbd {
         } else if (this.tab === "batch" && (e.key === "Backspace" && (e.metaKey || e.ctrlKey) || e.key === "Delete")) {
           e.preventDefault();
           const ann = this.batch.annotations.find((a) => a.id === items[i].dataset.id);
-          if (ann) this.deleteAnn(ann);
-          const next = this.lBody.querySelectorAll(".item")[Math.min(i, this.batch.annotations.length - 1)];
-          if (next) next.focus();
+          if (ann) this.confirmDelete(items[i], ann, i);
         }
       });
       this.omenu.addEventListener("keydown", (e) => {
@@ -3983,6 +4057,7 @@ kbd {
       this.moving.pin.removeAttribute("data-dragging");
       this.root.removeAttribute("data-dragging");
       this.moving = null;
+      this.retryRefresh();
       this.schedule();
     }
     movable(ann) {
@@ -4136,6 +4211,14 @@ kbd {
     onKey(e) {
       if (e.isComposing || e.keyCode === 229) return;
       if (!this.loaded || this.archiving || this.guest?.isIdle() || this.guest?.isDialogOpen()) return;
+      if (this.cancelDelete) {
+        e.stopPropagation();
+        if (e.key === "Escape") {
+          e.preventDefault();
+          this.escape();
+        }
+        return;
+      }
       if (e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === "KeyD") {
         e.preventDefault();
         e.stopPropagation();
@@ -4146,7 +4229,7 @@ kbd {
       const path = e.composedPath();
       if (e.key === " " || e.key === "Enter") {
         if (e.repeat && path.includes(this.toast)) return e.preventDefault();
-        if (path.includes(this.host) && path[0]?.matches?.('[data-fx="resolve"], [data-action="resolve-all"], [data-more="resolve-all"]')) {
+        if (path.includes(this.host) && (path[0] === this.lResolve || path[0]?.matches?.('[data-fx="resolve"]'))) {
           if (e.repeat || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) e.preventDefault();
           if (!e.metaKey && !e.ctrlKey) return;
         }
@@ -4225,7 +4308,7 @@ kbd {
       return true;
     }
     escape() {
-      if (this.confirmEl.hasAttribute("data-open")) return this.closeConfirm(), true;
+      if (this.cancelDelete) return this.cancelDelete(), true;
       if (this.panel) return this.togglePanel(null), true;
       if (this.active) return this.closeActive(false), true;
       if (this.mode) return this.setMode(null), true;
@@ -4369,13 +4452,25 @@ kbd {
       this.toolbar.toggleAttribute("data-has-open", n > 0);
       this.flagFixed();
       this.updateFixPrompt();
-      this.updateResolveButton(n);
+      this.updateBatchActions(n);
       this.dot.dataset.tip = this.dotTip();
-      if (this.panel === "list") this.renderList();
+      if (this.panel === "list") {
+        const hadHistoryRows = this.list.hasAttribute("data-history");
+        this.renderList();
+        if (this.tab === "batch" || hadHistoryRows !== this.list.hasAttribute("data-history")) this.placeNear(this.list);
+      }
+    }
+    retryRefresh() {
+      if (this.refreshPending) queueMicrotask(() => this.refreshNotes());
     }
     async refreshNotes() {
-      const clean = () => this.loaded && !this.destroyed && !this.saving && !this.saveFailed && !this.saveT && !this.archiving && !this.active && !this.editing && !this.moving && !this.busy;
+      const clean = () => {
+        if (this.loaded && !this.destroyed && !this.saving && !this.saveFailed && !this.saveT && !this.archiving && !this.active && !this.editing && !this.moving && !this.busy) return true;
+        this.refreshPending = true;
+        return false;
+      };
       if (!clean()) return;
+      this.refreshPending = false;
       try {
         const latest = await this.store.refresh(clean);
         if (latest) this.adoptNotes(latest);
@@ -4430,6 +4525,7 @@ kbd {
       }
       this.applyEdits();
       this.persist(false);
+      this.cancelDelete?.();
       this.layout();
       if (renumbered.length) this.showToast({
         msg: "Notes changed in another tab \u2014 merged",
@@ -4449,9 +4545,64 @@ kbd {
         if (!this.destroyed) this.showToast({ msg: "Could not save notes \u2014 your changes are still open", error: true });
       }).finally(() => {
         if (this.saving === save) this.saving = null;
+        this.retryRefresh();
       });
       this.saving = this.lastSave = save;
       return save;
+    }
+    confirmDelete(trigger, ann, rowIndex) {
+      if (this.cancelDelete || this.archiving || ann?.draft) return;
+      const surface = trigger.closest(".panel, .pop");
+      const count = this.batch.annotations.length;
+      const files = ann ? attIds(ann).length : allAtts(this.batch).length;
+      const withFiles = files ? " and " + plural(files, "file") : "";
+      const title2 = ann ? `Delete note ${ann.number}?` : `Delete ${plural(count, "open note")}${withFiles}?`;
+      const detail = ann ? `This removes the note${withFiles} from this batch.` : "This removes all open notes from this batch.";
+      const cancel = h("button", { type: "button", class: "btn ghost", autofocus: true }, "Cancel");
+      const remove = h("button", { type: "button", class: "btn danger" }, ann ? "Delete note" : "Delete " + plural(count, "note"));
+      const dialog = h(
+        "dialog",
+        {
+          class: "surface delete-confirm",
+          role: "alertdialog",
+          "aria-modal": "true",
+          "aria-labelledby": "hm-delete-title",
+          "aria-describedby": "hm-delete-detail"
+        },
+        h("b", { id: "hm-delete-title" }, title2),
+        h("p", { id: "hm-delete-detail" }, detail + " You can undo right away."),
+        h("div", { class: "actions" }, cancel, remove)
+      );
+      const dismiss = () => {
+        this.cancelDelete = null;
+        dialog.close();
+        dialog.remove();
+        if (rowIndex == null) trigger.focus({ preventScroll: true });
+        else {
+          const row = [...this.lBody.querySelectorAll(".item")].find((el) => el.dataset.id === ann.id);
+          (row || this.tabBatch).focus();
+        }
+      };
+      this.cancelDelete = dismiss;
+      cancel.addEventListener("click", dismiss);
+      dialog.addEventListener("cancel", dismiss);
+      dialog.addEventListener("click", (e) => {
+        if (e.target !== dialog) return;
+        const r = dialog.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dismiss();
+      });
+      remove.addEventListener("click", () => {
+        dismiss();
+        if (!ann) return this.clearBatch();
+        this.deleteAnn(ann);
+        if (rowIndex == null) return this.focusNotes();
+        const rows = this.lBody.querySelectorAll(".item");
+        (rows[Math.min(rowIndex, rows.length - 1)] || this.tabBatch).focus();
+      });
+      dialog.style.width = surface.offsetWidth - 16 + "px";
+      dialog.style.setProperty("--anchor-height", surface.offsetHeight + "px");
+      surface.append(dialog);
+      dialog.showModal();
     }
     deleteAnn(ann) {
       if (this.active?.ann === ann) this.closeActive(false, true);
@@ -4628,12 +4779,13 @@ kbd {
       let dirty = false;
       for (const a of this.batch.annotations) {
         if (!a.fp || !this.isHere(a)) continue;
-        if (a.fp.missing && !needsElementDescription(a)) continue;
+        if (a.fp.missing && !a.anchor && !needsElementDescription(a)) continue;
         if (a.kind === "text" && this.editing) continue;
         const el = resolve(a.fp.sel);
         const detached = !el;
         if (el && a.fp.missing) {
-          this.restoreElementTarget(a, el);
+          if (a.anchor) a.fp = this.fingerprint(a);
+          else this.restoreElementTarget(a, el);
           dirty = true;
         }
         if (!!a.detached !== detached) {
@@ -4667,27 +4819,18 @@ kbd {
       const batch = this.history.find((b) => b.id === change.id);
       return { id: change.id, batch, remove: !batch };
     }
-    updateResolveButton(n = this.batch.annotations.length) {
-      if (this.guest) return;
-      const reason = this.archiving ? "saving notes" : !n ? "no open comments" : "";
-      const label = reason ? `Resolve comments \xB7 ${reason}` : "Resolve comments";
-      for (const button of [this.btn.resolve, this.omenuList.querySelector('[data-more="resolve-all"]')]) {
-        if (!button) continue;
-        button.disabled = !!reason;
-        button.setAttribute("aria-disabled", String(!!reason));
-        button.setAttribute("aria-label", label);
-        button.dataset.tip = label;
-      }
-    }
-    resolveComments(input) {
-      if (this.guest || this.btn.resolve.disabled) return;
-      return this.resolveAll(input);
+    updateBatchActions(n = this.batch.annotations.length) {
+      this.lClear.disabled = !n || !!this.archiving;
+      if (!this.lResolve) return;
+      this.lResolve.disabled = this.lClear.disabled;
+      this.lResolve.setAttribute("aria-label", "Resolve all " + plural(n, "note"));
     }
     async commit(draft, change, failure) {
+      this.cancelDelete?.();
       if (this.saveT) this.flush();
       this.archiving = true;
       const focused = this.shadow.activeElement;
-      this.updateResolveButton();
+      this.updateBatchActions();
       this.host.inert = true;
       try {
         const saved = await this.store.commitDraft(draft, change);
@@ -4709,7 +4852,8 @@ kbd {
         return false;
       } finally {
         this.archiving = false;
-        this.updateResolveButton();
+        this.retryRefresh();
+        this.updateBatchActions();
         this.host.inert = false;
         focused?.focus({ preventScroll: true });
       }
@@ -4721,7 +4865,7 @@ kbd {
       if (!ann || ann.draft || this.archiving || !this.batch.annotations.includes(ann)) return 0;
       return this.archiveNotes([ann], { ...opts, single: true });
     }
-    async resolveAll(input) {
+    async resolveAll({ fromBatch = false } = {}) {
       if (this.archiving || !this.loaded || this.destroyed) return 0;
       this.endReview();
       this.closeActive(true, true);
@@ -4729,9 +4873,10 @@ kbd {
         this.showToast({ msg: "No open notes" });
         return 0;
       }
-      this.togglePanel(null);
+      if (fromBatch) this.tabBatch.focus({ preventScroll: true });
+      else this.togglePanel(null);
       this.setMode(null);
-      return this.archiveNotes(this.batch.annotations, { input });
+      return this.archiveNotes(this.batch.annotations);
     }
     async resolveCopied(signatures) {
       if (!signatures.size || this.archiving || this.destroyed) return 0;
@@ -4833,8 +4978,7 @@ kbd {
     updateFixPrompt() {
       if (!this.fixp) return;
       const st = this.fixState();
-      const blocked = !!this.panel || this.confirmEl.hasAttribute("data-open");
-      const show = st && this.batch.fixDismissed !== st.sig && !blocked;
+      const show = st && this.batch.fixDismissed !== st.sig && !this.panel;
       if (!show) {
         if (this.fixp.contains(this.shadow.activeElement)) this.focusNotes();
         this.fixp.removeAttribute("data-open");
@@ -4968,40 +5112,6 @@ kbd {
       this.schedule();
       this.announce(`Note ${ann.number} kept open`);
       if (reviewing) this.reviewNext();
-    }
-    confirm({ title: title2, body, options }) {
-      this.hideToast();
-      this.togglePanel(null);
-      const prev = this.shadow.activeElement || document.activeElement;
-      const btns = options.map((o) => {
-        const b = h("button", { class: `btn${o.primary ? " primary" : ""}${o.ghost ? " ghost" : ""}`, type: "button" }, o.label);
-        b.addEventListener("click", () => {
-          this.closeConfirm();
-          o.fn?.();
-        });
-        return b;
-      });
-      this.confirmEl.replaceChildren(h("b", { id: "hm-confirm-t" }, title2), body ? h("p", null, body) : null, h("div", { class: "opts" }, btns));
-      this.confirmEl.setAttribute("aria-labelledby", "hm-confirm-t");
-      this.confirmEl.setAttribute("data-open", "");
-      this.updateFixPrompt();
-      const cw = this.confirmEl.offsetWidth;
-      const ch = this.confirmEl.offsetHeight;
-      const { x, y, w, h: tbh, corner } = this.tb;
-      const cx = corner[1] === "r" ? x + w - cw : x;
-      const cy = corner[0] === "b" ? y - ch - 8 : y + tbh + 8;
-      this.setXY(this.confirmEl, clamp(cx, 8, innerWidth - cw - 8), clamp(cy, 8, innerHeight - ch - 8));
-      this.confirmEl.style.setProperty("--origin", corner[0] === "b" ? "bottom right" : "top right");
-      this.confirmPrev = prev;
-      (btns.find((b) => b.classList.contains("primary")) || btns[0]).focus({ preventScroll: true });
-    }
-    closeConfirm() {
-      this.confirmEl.removeAttribute("data-open");
-      this.updateFixPrompt();
-      if (this.confirmEl.contains(this.shadow.activeElement)) {
-        this.shadow.activeElement.blur();
-        if (this.confirmPrev && this.confirmPrev.isConnected && this.confirmPrev.focus) this.confirmPrev.focus({ preventScroll: true });
-      }
     }
     // ================================================================ Attachments
     async addFiles(ann, files, source) {
@@ -5336,6 +5446,7 @@ kbd {
     // Put the page back together (one original text node) and return the edited raw text.
     endEditDom(ed, keep) {
       this.editing = null;
+      this.retryRefresh();
       this.root.removeAttribute("data-editing");
       this.syncCatcher();
       if (ed.field) {
@@ -5690,6 +5801,7 @@ kbd {
     closeActive(save, silent) {
       const a = this.active;
       if (!a) return;
+      this.cancelDelete?.();
       const ann = a.ann;
       if (save) ann.note = this.popNote.value;
       if (this.review && !this.reviewing && this.review.current === ann.id) this.review = null;
@@ -5708,7 +5820,12 @@ kbd {
       if (!silent && this.mode) this.announce("Saved. Keep pointing, or Esc to stop.");
     }
     // ================================================================ Panels: list + menu
+    toggleNotes() {
+      if (this.panel === "list") return this.togglePanel(null);
+      this.togglePanel("list", this.batch.annotations.length ? "batch" : "history");
+    }
     togglePanel(name, tab = "batch") {
+      this.cancelDelete?.();
       if (name === "list" && this.panel === "list" && this.tab !== tab) {
         this.setTab(tab);
         return (tab === "history" ? this.tabHist : this.tabBatch).focus({ preventScroll: true });
@@ -5736,6 +5853,7 @@ kbd {
         this.setMode(null);
         this.list.setAttribute("data-open", "");
         this.setTab(tab);
+        if (this.toast.hasAttribute("data-open")) this.placeToast();
         (this.lBody.querySelector(".history-note, .item, .btn") || (tab === "history" ? this.tabHist : this.tabBatch)).focus({ preventScroll: true });
       } else if (next === "menu") {
         this.renderMenu();
@@ -5769,7 +5887,6 @@ kbd {
       const nNew = open.filter((a) => isNewSinceCopy(b, a)).length;
       this.lCount.textContent = `${plural(n, "note")}${nNew ? ` \xB7 ${nNew} new since copy` : ""} \xB7 ${plural(nAtt, "file")}`;
       this.lFoot.style.display = this.tab === "batch" ? "" : "none";
-      this.lClear.disabled = !b.annotations.length;
       this.list.toggleAttribute("data-history", this.tab === "history" && !!this.history.length);
       if (this.tab === "history") return this.renderHistory();
       const nodes = [];
@@ -5846,133 +5963,305 @@ kbd {
       this.openPop(ann);
     }
     historyGeometry(a) {
-      if (!this.isHere(a) || !canRestore(a)) return null;
-      return this.geom({ ...a, _anchor: null, _els: null });
+      if (!this.isHere(a)) return null;
+      const element = ON_ELEMENT(a);
+      if (!element && !canRestore(a)) return null;
+      if (!element && !a.anchor) return this.geom(a);
+      if (!element && (!Number.isFinite(a.anchor.dx) || !Number.isFinite(a.anchor.dy))) return null;
+      let fallback;
+      for (const target of element ? a.targets : [a.anchor]) {
+        const el = resolve(target?.selector);
+        if (!el || getComputedStyle(el).visibility !== "visible" || el.checkVisibility?.({ opacityProperty: true }) === false) continue;
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        const g = element ? { x: r.left, y: r.top, w: r.width, h: r.height, target } : { x: r.left + target.dx, y: r.top + target.dy, w: a.area?.w || 0, h: a.area?.h || 0 };
+        g.clip = this.historyClip(el, g);
+        if (!g.clip && this.historyInView(g)) return g;
+        if (!fallback || fallback.clip && !g.clip) fallback = g;
+      }
+      return fallback || null;
     }
-    historyStatus(a, g = this.historyGeometry(a)) {
-      return !this.isHere(a) ? "On " + a.route : g ? "On this page" : "Target not found";
+    historyInView({ x, y, w, h: h2 }) {
+      return (w ? x + w > 0 : x >= 0) && x < innerWidth && (h2 ? y + h2 > 0 : y >= 0) && y < innerHeight;
     }
-    previewHistory(a, status, scroll = false) {
+    // Measure from the inside out. The spot may be far from the edge of a large anchor,
+    // so reveal the actual point or rectangle, not just its containing element.
+    historyClip(el, { x, y, w, h: h2 }) {
+      const steps = [];
+      const delta = (pos, size, start, span, overflow) => {
+        if (overflow === "visible") return 0;
+        const end = start + span;
+        if (pos >= start && pos + size <= end && pos < end) return 0;
+        if (!["auto", "scroll"].includes(overflow) || size > span) return null;
+        const pad2 = Math.min(10, (span - size) / 2);
+        return pos - clamp(pos, start + pad2, end - size - pad2);
+      };
+      for (let p = el.parentElement; p && p !== document.scrollingElement; p = p.parentElement) {
+        const { overflowX, overflowY } = getComputedStyle(p);
+        if (overflowX === "visible" && overflowY === "visible") continue;
+        const r = p.getBoundingClientRect();
+        const dx = delta(x, w, r.left + p.clientLeft, p.clientWidth, overflowX);
+        const dy = delta(y, h2, r.top + p.clientTop, p.clientHeight, overflowY);
+        if (dx === null || dy === null) return { blocked: true };
+        if (!dx && !dy) continue;
+        const left = clamp(dx, -p.scrollLeft, p.scrollWidth - p.clientWidth - p.scrollLeft);
+        const top = clamp(dy, -p.scrollTop, p.scrollHeight - p.clientHeight - p.scrollTop);
+        steps.push({ el: p, left, top });
+        x -= left;
+        y -= top;
+      }
+      return steps.length ? { steps, x, y } : null;
+    }
+    historyStatus(a, g) {
+      if (!this.isHere(a)) return "On " + a.route;
+      if (!g) return "Target not found";
+      return g.clip ? "Target is outside the visible area" : "";
+    }
+    historyIdentity(v, full = false) {
+      return v.round ? (full ? "Round " : "R") + v.round + " \xB7 #" + v.number : snapshotLabel(v);
+    }
+    previewHistory(v, status, g) {
       this.historyPreview?.remove();
-      this.historyPreview = this.previewAnn = null;
-      if (!a) return;
-      const g = this.historyGeometry(a);
-      status.textContent = this.historyStatus(a, g);
-      if (!g) return;
-      this.previewAnn = { a, status };
-      this.historyPreview = h("div", { class: "history-preview", "aria-hidden": "true", "data-kind": a.kind });
-      this.root.insertBefore(this.historyPreview, this.list);
-      this.positionHistoryPreview(g);
-      if (scroll) {
-        const behavior = prefersReducedMotion() ? "instant" : "smooth";
-        if (ON_ELEMENT(a)) this.elementsOf({ ...a })[0]?.scrollIntoView({ block: "center", inline: "center", behavior });
-        else scrollBy({ left: g.x + g.w / 2 - innerWidth / 2, top: g.y + g.h / 2 - innerHeight / 2, behavior });
-      }
+      this.historyPreview = null;
+      this.previewAnn = v ? { v, status } : null;
+      if (v) this.positionHistoryPreview(g);
     }
-    positionHistoryPreview(g = this.historyGeometry(this.previewAnn.a)) {
-      if (!g) {
-        this.previewAnn.status.textContent = "Target not found";
-        return this.previewHistory();
+    revealHistorySpot({ x, y, w, h: h2, clip }) {
+      if (clip?.blocked) return;
+      const behavior = prefersReducedMotion() ? "instant" : "smooth";
+      if (clip) {
+        for (const { el, left, top } of clip.steps) el.scrollBy({ left, top, behavior });
+        x = clip.x;
+        y = clip.y;
       }
-      const r = this.previewAnn.a.kind === "point" ? 8 : 0;
+      const obstacles = [this.list, this.toolbar].map((el) => el.getBoundingClientRect());
+      if (this.historyInView({ x, y, w, h: h2 }) && !obstacles.some((r) => Math.max(0, x) >= r.left && Math.min(innerWidth, x + w) <= r.right && Math.max(0, y) >= r.top && Math.min(innerHeight, y + h2) <= r.bottom)) return;
+      const doc = document.scrollingElement;
+      const distances = (centre, span, start, end, scroll, extent) => [centre, span / 2, ...obstacles.flatMap((r) => [r[start] / 2, (span + r[end]) / 2])].map((pos) => clamp(centre - pos, -scroll, extent - span - scroll));
+      const xs = distances(x + w / 2, innerWidth, "left", "right", scrollX, doc.scrollWidth);
+      const ys = distances(y + h2 / 2, innerHeight, "top", "bottom", scrollY, doc.scrollHeight);
+      const halfW = Math.max(8, w / 2), halfH = Math.max(8, h2 / 2);
+      let best = 0, move;
+      for (const left of xs) for (const top of ys) {
+        const cx = x + w / 2 - left, cy = y + h2 / 2 - top;
+        const l = Math.max(0, cx - halfW), r = Math.min(innerWidth, cx + halfW);
+        const t = Math.max(0, cy - halfH), b = Math.min(innerHeight, cy + halfH);
+        if (r <= l || b <= t) continue;
+        let visible = (r - l) * (b - t);
+        for (const box2 of obstacles) visible -= Math.max(0, Math.min(r, box2.right) - Math.max(l, box2.left)) * Math.max(0, Math.min(b, box2.bottom) - Math.max(t, box2.top));
+        if (visible > best) {
+          best = visible;
+          move = { left, top, behavior };
+        }
+      }
+      if (move && (move.left || move.top)) scrollBy(move);
+    }
+    positionHistoryPreview(g = this.historyGeometry(this.previewAnn.v.ann)) {
+      const { v, status } = this.previewAnn;
+      const a = v.ann;
+      if (status) {
+        const message = this.historyStatus(a, g);
+        if (status.textContent !== message) status.textContent = message;
+      }
+      if (!g || g.clip) {
+        this.historyPreview?.remove();
+        this.historyPreview = null;
+        return;
+      }
+      if (!this.historyPreview) {
+        this.historyPreview = h(
+          "div",
+          { class: "history-preview", "aria-hidden": "true", "data-kind": a.kind },
+          h("span", { class: "num" }, this.historyIdentity(v))
+        );
+        this.root.insertBefore(this.historyPreview, this.list);
+      }
+      const label = this.historyPreview.firstChild;
+      const r = a.kind === "point" ? 8 : 0;
+      const x = g.x - r, y = g.y - r;
       Object.assign(this.historyPreview.style, {
-        left: g.x - r + "px",
-        top: g.y - r + "px",
+        left: x + "px",
+        top: y + "px",
         width: (2 * r || g.w) + "px",
         height: (2 * r || g.h) + "px"
       });
+      label.hidden = !this.historyInView(g);
+      if (label.hidden) return;
+      const width = label.offsetWidth, height = label.offsetHeight;
+      const panel = this.list.getBoundingClientRect();
+      const right = g.x + r + width + 6;
+      const left = right > innerWidth || right > panel.left && g.x < panel.left && g.y >= panel.top && g.y <= panel.bottom;
+      const lx = left ? x - width - 2 : x + 2 * r;
+      const ly = y < height + 10 ? y + 2 * r + 5 : y - height - 5;
+      Object.assign(label.style, {
+        left: clamp(lx, 4, innerWidth - width - 4) - x + "px",
+        top: clamp(ly, 4, innerHeight - height - 4) - y + "px"
+      });
     }
-    historyRow(group, index) {
-      const { versions } = group;
-      const v = versions[0];
+    historyContent(a, row = false) {
+      const note = a.note.trim();
+      const muted = !note && !a.edit?.segment;
+      return h(
+        row ? "span" : "div",
+        { class: (row ? "n" : "history-content") + (muted ? " muted" : "") },
+        row && note ? note : snapshotText(a)
+      );
+    }
+    historyRow(group) {
+      const v = group.versions[0];
       const a = v.ann;
-      const status = h("span", { class: "s", id: "history-status-" + index }, this.historyStatus(a));
-      const preview = () => this.previewHistory(a, status);
       const clear = () => {
-        if (this.previewAnn?.a === a) this.previewHistory();
+        if (this.previewAnn?.v === v) this.previewHistory();
       };
       return h(
         "button",
         {
           class: "history-note",
           type: "button",
-          "aria-describedby": status.id,
-          onpointerenter: (e) => {
-            if (e.pointerType !== "touch") preview();
+          "data-history-key": group.key,
+          // A stationary pointer over a newly rendered list (e.g. Back) isn't a new preview request.
+          onpointermove: (e) => {
+            if (e.pointerType !== "touch" && this.previewAnn?.v !== v && matchMedia("(hover: hover) and (pointer: fine)").matches)
+              this.previewHistory(v);
           },
           onpointerleave: clear,
-          onfocus: preview,
           onblur: clear,
+          onfocus: (e) => {
+            if (e.target.matches(":focus-visible") || matchMedia("(pointer: fine)").matches) this.previewHistory(v);
+          },
           onclick: () => {
-            this.historySelection = { key: group.key, version: 0, scroll: this.lBody.scrollTop };
-            this.renderHistory();
+            this.historySelection = { key: group.key, version: v, scroll: this.lBody.scrollTop };
+            this.renderHistory("open");
           }
         },
-        h("b", null, snapshotLabel(v), versions.length > 1 ? " \xB7 " + plural(versions.length, "version") : ""),
-        h("span", { class: "n" }, snapshotText(a)),
-        h("span", { class: "s", title: a.route }, KIND_LABEL[a.kind], " \xB7 ", a.route),
-        h("span", { class: "when" }, plural(a.attachments.length, "file"), v.at ? " \xB7 " + fmtTime(v.at) : ""),
-        status
+        this.historyContent(a, true),
+        h(
+          "span",
+          { class: "when" },
+          h("b", null, this.historyIdentity(v)),
+          v.at ? " \xB7 " + fmtTime(v.at) : "",
+          a.attachments.length ? " \xB7 " + plural(a.attachments.length, "file") : ""
+        ),
+        icon("chevron")
       );
     }
-    renderHistoryDetail(group, index) {
+    keepHistoryFocusVisible(control) {
+      const panel = this.lBody.getBoundingClientRect();
+      const r = control.getBoundingClientRect();
+      const scale = panel.height / this.lBody.offsetHeight;
+      const top = (r.top - panel.top) / scale - 4;
+      const bottom = (r.bottom - panel.bottom) / scale + 4;
+      if (top < 0) this.lBody.scrollTop += top;
+      else if (bottom > 0) this.lBody.scrollTop += bottom;
+    }
+    renderHistoryDetail(group, index, v, reveal) {
       const selection = this.historySelection;
-      const v = group.versions[selection.version];
       const a = v.ann;
+      const focused = this.shadow.activeElement;
       const action = (label, onclick, attrs) => h("button", { type: "button", class: "btn", onclick, ...attrs }, label);
-      const back = action("Back", () => {
+      const back = action(icon("chevron"), () => {
         this.historySelection = null;
         this.renderHistory();
         this.lBody.scrollTop = selection.scroll;
         this.lBody.querySelectorAll(".history-note")[index]?.focus({ preventScroll: true });
+        this.previewHistory();
+      }, { class: "ib", "aria-label": "Back", title: "Back" });
+      const existing = this.batch.annotations.find((n) => n.id === restoreId(v));
+      let geometry = this.historyGeometry(a);
+      if (reveal && !existing && geometry) {
+        this.revealHistorySpot(geometry);
+        geometry = this.historyGeometry(a);
+      }
+      const message = this.historyStatus(a, geometry);
+      const status = h("div", { class: "history-status", role: "status", "aria-live": "polite" }, reveal ? null : message);
+      const go = !this.isHere(a) && sameOriginPath(a.route, location.origin) ? action(h("span", null, "Go to " + a.route), () => this.goToNote({ route: a.route }), { title: a.route }) : null;
+      let primary;
+      if (existing) primary = action("Focus note", () => this.focusHistoryNote(existing), { class: "btn primary" });
+      else if (canRestore(a)) primary = action("Restore as #" + this.restoreNumber(v), () => this.restoreHistory(v), { class: "btn primary" });
+      const labels = group.versions.map(snapshotLabel);
+      const repeated = new Set(labels).size < labels.length;
+      const versions = group.versions.map((version, i) => {
+        const label = labels[i] + (repeated ? " \xB7 v" + (labels.length - i) : "");
+        return action(label, () => {
+          selection.version = version;
+          this.renderHistory("version");
+        }, {
+          "data-version": version.batchId + ":" + version.index,
+          "aria-pressed": String(version === v),
+          title: version.at ? fmtTime(version.at) : null
+        });
       });
-      const status = h("span", { role: "status" });
-      const here = this.isHere(a);
-      const found = this.historyGeometry(a);
-      status.textContent = this.historyStatus(a, found);
-      const show = found ? action("Show on page", () => this.previewHistory(a, status, true)) : !here && sameOriginPath(a.route, location.origin) ? action("Go to " + a.route, () => this.goToNote({ route: a.route })) : null;
-      const notes = this.batch.annotations;
-      const existing = notes.find((n) => n.id === restoreId(v));
-      const restore = existing ? [h("small", null, "Already open as #" + existing.number), action("Focus note", () => existing.detached ? this.openPopDetached(existing) : this.goToNote(existing))] : [
-        action("Restore", () => this.restoreHistory(v), { class: "btn primary", disabled: !canRestore(a) }),
-        canRestore(a) ? h("small", null, "Restores as #" + this.restoreNumber(v)) : null
-      ];
-      const versions = group.versions.map((version, i) => action(snapshotLabel(version), () => {
-        selection.version = i;
-        this.renderHistory();
-      }, { "aria-pressed": String(i === selection.version), title: fmtTime(version.at) }));
-      this.lBody.replaceChildren(h(
+      const detail = h(
         "div",
         { class: "history-detail" },
-        back,
-        h("h3", null, snapshotLabel(v)),
-        h("span", { class: "mono" }, KIND_LABEL[a.kind], " \xB7 ", a.route),
-        h("div", { class: "history-content" }, snapshotText(a)),
-        a.attachments.map((file) => h("span", null, file.name || file.id || "Attachment")),
-        a.created ? h("small", null, "Created " + fmtTime(a.created)) : null,
-        v.at ? h("small", null, "Archived " + fmtTime(v.at)) : null,
+        h("div", { class: "history-heading" }, back, h("h3", null, this.historyIdentity(v, true))),
+        this.historyContent(a),
+        a.attachments.length ? h(
+          "ul",
+          { class: "history-files", "aria-label": "Attachments" },
+          a.attachments.map((file) => h("li", null, icon("clip"), file.name || file.id || "Attachment"))
+        ) : null,
+        h(
+          "div",
+          { class: "history-dates" },
+          a.created ? h("div", null, "Created ", fmtTime(a.created)) : null,
+          v.at ? h("div", null, v.resolved ? "Resolved " : "Archived ", fmtTime(v.at)) : null
+        ),
         status,
-        h("div", { class: "history-actions" }, show, restore),
-        versions.length > 1 ? [h("b", null, "Versions"), h("div", { class: "history-actions" }, versions)] : null
-      ));
-      this.lBody.scrollTop = 0;
-      back.focus({ preventScroll: true });
+        versions.length > 1 ? h(
+          "div",
+          { class: "history-actions", role: "group", "aria-label": "Versions" },
+          h("b", null, "Versions"),
+          versions
+        ) : null,
+        h(
+          "div",
+          { class: "history-actions" },
+          go,
+          existing ? h("small", null, "Open as #" + existing.number) : null,
+          primary || h("small", null, "This snapshot is incomplete and can\u2019t be restored.")
+        )
+      );
+      let focus;
+      if (reveal === "open") focus = back;
+      else if (reveal === "version") focus = versions[group.versions.indexOf(v)];
+      else if (this.lBody.contains(focused)) {
+        if (focused.matches(".primary")) focus = primary || back;
+        else if (focused.dataset.version && versions.length > 1) focus = versions.find((b) => b.dataset.version === focused.dataset.version) || back;
+        else focus = focused.matches(".btn") && go ? go : back;
+      }
+      this.lBody.replaceChildren(detail);
+      if (reveal === "open") this.lBody.scrollTop = 0;
+      focus?.focus({ preventScroll: true });
+      if (reveal && message) status.textContent = message;
+      if (reveal === "version") this.keepHistoryFocusVisible(focus);
+      if (!existing && this.isHere(a)) this.previewHistory(v, status, geometry);
     }
-    restoreNumber(v) {
-      const b = this.creationDraft();
+    focusHistoryNote(a) {
+      if (a.detached || !this.isHere(a) && !sameOriginPath(a.route, location.origin)) return this.openPopDetached(a);
+      this.goToNote(a);
+    }
+    restoreNumber(v, b = this.creationDraft()) {
       const original = this.history.find((h2) => h2.id === roundId(b))?.annotations.find((a) => a.id === restoreId(v));
       return original?.number ?? b.nextNumber;
     }
     async restoreHistory(v) {
-      if (this.archiving) return;
+      if (this.archiving || !canRestore(v.ann)) return;
       const existing = this.batch.annotations.find((a2) => a2.id === restoreId(v));
       if (existing) return this.showToast({
-        msg: "Already open as #" + existing.number,
-        action: { label: "Focus note", fn: () => existing.detached ? this.openPopDetached(existing) : this.goToNote(existing) }
+        msg: "Open as #" + existing.number,
+        action: { label: "Focus note", fn: () => this.focusHistoryNote(existing) }
       });
       const b = this.creationDraft();
       const a = restoredNote(v, Date.now());
-      if (needsElementDescription(a)) {
+      if (ON_ELEMENT(a) && a.targets.length > 1) {
+        const i = a.targets.indexOf(this.historyGeometry(a)?.target);
+        if (i > 0) a.targets.unshift(...a.targets.splice(i, 1));
+      }
+      if (a.anchor && !ON_ELEMENT(a) && this.isHere(a) && !this.anchorOf(a)) {
+        a.detached = true;
+        a.fp = { sel: a.anchor.selector, missing: true };
+      } else if (needsElementDescription(a)) {
         const sel = a.targets[0].selector;
         const el = this.isHere(a) && resolve(sel);
         if (el) this.restoreElementTarget(a, el);
@@ -5981,7 +6270,7 @@ kbd {
           a.fp = { sel, missing: true };
         }
       } else a.fp = this.fingerprint(a);
-      a.number = this.restoreNumber(v);
+      a.number = this.restoreNumber(v, b);
       const annotations = [...b.annotations, a].sort((a2, b2) => a2.number - b2.number);
       const next = { ...b, annotations, nextNumber: Math.max(b.nextNumber, a.number + 1) };
       const change = { id: roundId(b), sourceId: v.batchId };
@@ -5994,18 +6283,31 @@ kbd {
       this.layout();
       this.showToast({ msg: "Restored as #" + a.number, detail: v.earlier ? "Was #" + v.number : "Was " + snapshotLabel(v), undo: () => this.undoEntry(entry) });
     }
-    renderHistory() {
+    renderHistory(reveal) {
+      const focusKey = this.shadow.activeElement?.dataset.historyKey;
+      const hadPreview = !!this.previewAnn;
       this.previewHistory();
       if (!this.history.length) {
+        this.historySelection = null;
         this.lBody.replaceChildren(h("div", { class: "empty" }, h("b", null, "No notes in History yet"), "Resolved notes appear here."));
         return;
       }
       const groups = historyNotes(this.history, this.batch.round);
       const selected = this.historySelection;
       const index = selected ? groups.findIndex((g) => g.key === selected.key) : -1;
-      if (index >= 0 && groups[index].versions[selected.version]) return this.renderHistoryDetail(groups[index], index);
+      const version = groups[index]?.versions.find((v) => v.batchId === selected.version.batchId && v.index === selected.version.index);
+      if (version) return this.renderHistoryDetail(groups[index], index, version, reveal);
       this.historySelection = null;
-      this.lBody.replaceChildren(...groups.map((group, i) => this.historyRow(group, i)));
+      this.lBody.replaceChildren(...groups.map((group) => this.historyRow(group)));
+      if (focusKey) {
+        const i = groups.findIndex((g) => g.key === focusKey);
+        const row = this.lBody.children[i];
+        if (!row) return this.tabHist.focus({ preventScroll: true });
+        row.focus({ preventScroll: true });
+        this.keepHistoryFocusVisible(row);
+        if (!hadPreview) this.previewHistory();
+        else if (!this.previewAnn) this.previewHistory(groups[i].versions[0]);
+      }
     }
     focusAnn(ann) {
       this.togglePanel(null);
@@ -6067,15 +6369,12 @@ kbd {
         const sel = t.id === this.ui.target;
         const b = h(
           "button",
-          { class: "mi", type: "button", role: "menuitemradio", "aria-checked": String(sel), disabled, "data-target": t.id, title: note },
+          { class: "mi", type: "button", role: "menuitemradio", "aria-label": t.label, "aria-checked": String(sel), disabled, "data-target": t.id, title: note },
           icon(t.icon),
-          h("span", { class: "tx" }, h("span", { class: t === chatResolve ? "action-title" : "t" }, t.label), h("span", { class: "d" }, note)),
+          h("span", { class: "tx" }, h("span", { class: "t" }, t.label), h("span", { class: "d" }, note)),
           h("span", { class: "ck" }, sel ? icon("check") : null)
         );
-        if (t === chatResolve) {
-          b.dataset.action = "copy-resolve";
-          b.setAttribute("aria-label", t.label);
-        }
+        if (t === chatResolve) b.dataset.action = "copy-resolve";
         b.addEventListener("click", () => {
           if (b.disabled) return;
           this.ui.target = t.id;
@@ -6101,18 +6400,11 @@ kbd {
       const go = this.defaultChoice();
       const items = [
         [item({ "data-more": "eye", role: "menuitemcheckbox", "aria-checked": String(hidden) }, hidden ? "eyeOff" : "eye", hidden ? "Show annotations" : "Hide annotations", hidden ? "Pins and areas are hidden \xB7 H" : "Pins and areas stay on the page \xB7 H", hidden), () => (this.setMarksHidden(!hidden), this.togglePanel(null))],
-        [item({ "data-more": "history" }, "history", "History", `${n} open \xB7 Batch (L)`), () => this.togglePanel("list", "history")]
+        [item({ "data-more": "history" }, "history", "Batch and History", `${n} open \xB7 Batch (L)`), () => this.toggleNotes()]
       ];
-      if (!this.guest) {
-        items.push([
-          item({ "data-more": "resolve-all" }, "check", "Resolve comments", n ? "Move open comments to History" : "No open comments"),
-          (e) => this.resolveComments(e.detail === 0 ? "keyboard" : "pointer")
-        ]);
-      }
       const target = this.guest ? [item({ "data-more": "share" }, "file", "Share feedback", "Preview before downloading or sending"), () => this.primaryAction()] : [item({ "data-more": "targets" }, "chevron", "Copy or export", `Now: ${go.label} \xB7 ${modEnter}`), () => this.togglePanel("menu")];
       for (const [b, fn] of [...items, target]) b.addEventListener("click", fn);
       this.omenuList.replaceChildren(...items.map(([b]) => b), h("div", { class: "menu-sep", role: "separator" }), target[0]);
-      this.updateResolveButton(n);
     }
     renderGo() {
       if (this.guest) {
@@ -6239,7 +6531,7 @@ kbd {
       }
     }
     async companionSave(batch, ctx, { pasteboard = false } = {}) {
-      if (!this.companionUrl) throw new Error("This target needs the local companion, which is not available on this page. Use Copy for chat or Export .zip.");
+      if (!this.companionUrl) throw new Error("This target needs the local companion, which is not available on this page. Use Copy or Export.");
       const files = await ctx.files();
       const fd = new FormData();
       fd.append("batch", JSON.stringify(batch, (k, v) => k.startsWith("_") ? void 0 : v));
@@ -6258,7 +6550,7 @@ kbd {
     primaryAction(input = "keyboard") {
       if (!this.guest) {
         if (this.ui.target === chatResolve.id) {
-          return this.runTarget(this.defaultTarget(), this.batch, { scope: "all", resolve: true, input });
+          return this.runTarget(this.defaultTarget(), this.batch, { resolve: true, input });
         }
         return this.runTarget(this.defaultTarget());
       }
@@ -6271,7 +6563,7 @@ kbd {
     async runTarget(target, batch = this.batch, opts = {}) {
       if (this.guest || !target || this.busy || !this.loaded || this.destroyed || this.archiving) return;
       if (target.requires && !this.companionUrl) {
-        this.showToast({ msg: `${target.label} is unavailable here`, detail: "It needs the local companion. Use Copy for chat or Export .zip.", error: true });
+        this.showToast({ msg: `${target.label} is unavailable here`, detail: "It needs the local companion. Use Copy or Export.", error: true });
         return;
       }
       if (batch !== this.batch) return;
@@ -6279,22 +6571,7 @@ kbd {
       if (this.active) this.closeActive(true, true);
       batch.page = pageMeta();
       const open = batch.annotations.slice();
-      const fresh = open.filter((a) => isNewSinceCopy(batch, a));
-      const scope = opts.scope || "all";
-      if (target.finishes && !opts.scope && fresh.length && fresh.length < open.length) {
-        this.confirm({
-          title: "Which notes do you want to copy?",
-          body: `${plural(fresh.length, "note")} added since the last copy.`,
-          options: [
-            { label: `Copy only new (${fresh.length})`, primary: true, fn: () => this.runTarget(target, batch, { ...opts, scope: "new" }) },
-            { label: `Copy all (${open.length})`, fn: () => this.runTarget(target, batch, { ...opts, scope: "all" }) },
-            { label: "Cancel", ghost: true }
-          ]
-        });
-        return;
-      }
-      const chosen = scope === "new" ? fresh : open;
-      const blank = target.finishes && !opts.allowBlank ? chosen.filter((a) => a.kind !== "text" && !(a.note || "").trim() && !(a.attachments || []).length) : [];
+      const blank = target.finishes && !opts.allowBlank ? open.filter((a) => a.kind !== "text" && !(a.note || "").trim() && !(a.attachments || []).length) : [];
       if (blank.length) {
         const n = blank.length;
         this.showToast({
@@ -6302,31 +6579,33 @@ kbd {
           detail: n === 1 ? `Note ${blank[0].number}` : `Notes ${blank.map((a) => a.number).join(", ")}`,
           actions: [
             { label: "Add", fn: () => this.focusAnn(blank[0]) },
-            { label: "Copy anyway", fn: () => this.runTarget(target, batch, { ...opts, scope, allowBlank: true }) }
+            { label: "Copy anyway", fn: () => this.runTarget(target, batch, { ...opts, allowBlank: true }) }
           ]
         });
         return;
       }
-      this.backfill(chosen);
-      const payload = { ...batch, scope, annotations: chosen.map((a) => ({ ...a, route: a.route || this.route })) };
+      this.backfill(open);
+      const payload = { ...batch, scope: "all", annotations: open.map((a) => ({ ...a, route: a.route || this.route })) };
       if (opts.resolve && !payload.annotations.length) return this.showToast({ msg: "No notes to copy." });
       if (target.finishes && !payload.annotations.length && !opts.force) {
         this.showToast({ msg: "No notes to copy.", action: { label: "Copy anyway", fn: () => this.runTarget(target, batch, { ...opts, force: true }) } });
         return;
       }
-      const signatures = opts.resolve && new Map(chosen.map((a) => [a.id, copySignature(a)]));
+      const signatures = opts.resolve && new Map(open.map((a) => [a.id, copySignature(a)]));
       if (signatures) payload.annotations = payload.annotations.map(cloneAnn);
       this.busy = true;
       this.send.setAttribute("data-busy", "");
       let res;
       try {
         res = await target.run(this.makeContext(payload));
+        if (res?.ok === false) throw new Error(res.detail || res.message || "The target reported a failure.");
       } catch (e) {
-        if (!this.destroyed) this.showToast({ msg: `${target.label} failed`, detail: e.message || String(e), error: true });
+        if (!this.destroyed) this.showToast({ msg: `${target.label} failed`, detail: e?.message || String(e), error: true });
         return;
       } finally {
         this.busy = false;
         this.send.removeAttribute("data-busy");
+        this.retryRefresh();
       }
       if (this.destroyed) return;
       const entry = { target: target.id, label: target.label, at: Date.now(), detail: res?.detail || "", scope: payload.scope, n: payload.annotations.length };
@@ -6340,7 +6619,7 @@ kbd {
         batch = this.batch;
         batch.copies = [...batch.copies || [], entry];
         batch.copiedAt = entry.at;
-        const sent = signatures ? batch.annotations.filter((a) => signatures.get(a.id) === copySignature(a)) : chosen;
+        const sent = signatures ? batch.annotations.filter((a) => signatures.get(a.id) === copySignature(a)) : open;
         for (const a of sent) {
           a.copiedAt = entry.at;
           a.fp = this.fingerprint(a);
@@ -6554,7 +6833,7 @@ kbd {
           pin.addEventListener("blur", () => (this.focusPin = null, this.schedule()));
           pin.addEventListener("pointerleave", () => (this.hoverPin = null, this.schedule()));
         }
-        const copied = !!ann.copiedAt && !isNewSinceCopy(this.batch, ann);
+        const copied = !!ann.copiedAt;
         const state = copied ? "Copied" : "";
         const number = ann.number ?? this.creationDraft().nextNumber;
         pin.firstChild.textContent = String(number);
@@ -6687,6 +6966,15 @@ kbd {
       if (error) this.toast.setAttribute("data-tone", "error");
       this.toast.setAttribute("data-open", "");
       this.toast.setAttribute("role", error ? "alert" : "status");
+      this.placeToast();
+      const duration = undo || action || actions || error ? 6e3 : 2600;
+      const expire = () => {
+        if ((undo || action || actions) && this.toast.matches(":hover, :focus-within")) this.toastT = this.after(expire, duration);
+        else this.hideToast();
+      };
+      this.toastT = this.after(expire, duration);
+    }
+    placeToast() {
       const tw = this.toast.offsetWidth;
       const th = this.toast.offsetHeight;
       const { x, y, w, h: tbh, corner } = this.tb;
@@ -6700,12 +6988,6 @@ kbd {
       }
       this.setXY(this.toast, clamp(tx, 8, innerWidth - tw - 8), y2);
       this.toast.style.setProperty("--origin", corner[0] === "b" ? "bottom center" : "top center");
-      const duration = undo || action || actions || error ? 6e3 : 2600;
-      const expire = () => {
-        if ((undo || action || actions) && this.toast.matches(":hover, :focus-within")) this.toastT = this.after(expire, duration);
-        else this.hideToast();
-      };
-      this.toastT = this.after(expire, duration);
     }
     hideToast() {
       this.clearAfter(this.toastT);
@@ -6745,6 +7027,7 @@ kbd {
     }
     destroy() {
       if (this.destroyed) return;
+      this.previewHistory();
       this.cancelMove();
       if (this.active) this.closeActive(true, true);
       else if (this.saveT) this.flush();
@@ -6813,7 +7096,7 @@ kbd {
   }
 
   // src/index.js
-  var VERSION = "0.4.0";
+  var VERSION = "0.5.0-rc.1";
   var mountKey = /* @__PURE__ */ Symbol.for("hitmark.mount");
   function mountHitmark({ companion, projectKey, targets } = {}) {
     if (typeof window === "undefined" || !window.document.body) throw new Error("Hitmark needs a browser document with a body.");
