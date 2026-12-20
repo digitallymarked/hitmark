@@ -1,36 +1,54 @@
 ---
-// A fake product to annotate. Grayscale on purpose: red belongs to annotations.
+const marks = [
+  { id: 'point', title: 'Point', hint: 'Pin a note to one detail. Choose a line on the invoice to move the pin, then edit the note.', note: 'Show the price per seat here.', rows: [['Team plan', '$48'], ['Extra seats', '$12'], ['Total due', '$60']] },
+  { id: 'area', title: 'Area', hint: 'Mark a group with one note. Drag across rows or select a row to change the highlighted area.', note: 'Align the seat counts with the prices.', rows: [['Design', '4 seats'], ['Engineering', '8 seats'], ['Operations', '2 seats']] },
+];
 ---
-<div class="mock" id="mock" aria-label="Demo app: Northwind plans" role="region">
-  <div class="mock-bar">
-    <span class="mock-logo"><span aria-hidden="true"></span>Northwind</span>
-    <ul class="mock-tabs" aria-label="Demo app navigation">
-      <li>Overview</li>
-      <li aria-current="page">Plans</li>
-      <li>Settings</li>
-    </ul>
-  </div>
-  <div class="mock-body">
-    <article class="mock-card" id="plan">
-      <div class="mock-card-head">
-        <h3 data-change data-after="Team plan (billed yearly)">Team plan</h3>
-        <span class="mock-badge">Current</span>
-      </div>
-      <p class="mock-price"><strong data-change data-after="$29">$24</strong><span>per seat / month</span></p>
-      <ul class="mock-list">
-        <li>Unlimited projects</li>
-        <li data-change data-after="25 seats included">10 seats included</li>
-        <li>Preview deployments</li>
-      </ul>
-      <div class="mock-actions">
-        <button type="button" class="btn btn-primary btn-sm" data-testid="upgrade" data-change data-after="Upgrade to Business">Upgrade</button>
-        <button type="button" class="btn btn-sm">Compare plans</button>
+<section id="examples" aria-labelledby="examples-title">
+  <h2 class="h-section" id="examples-title">Live examples</h2>
+  {marks.map(({id, title, hint, note, rows}) => (
+    <article id={id}>
+      <header><h3>{title}</h3><p>{hint}</p></header>
+      <div class="demo">
+        <div class="sheet">
+          {rows.map(([name, value], i) => (
+            <button class="line" id={`${id}-${i}`} aria-pressed={(id === 'point' ? i === 1 : i < 2) ? 'true' : 'false'}><span>{name}</span><span>{value}</span></button>
+          ))}
+          {id === 'point' ? <span class="pin" aria-hidden="true">1</span> : <span class="box" aria-hidden="true"><span class="pin">2</span></span>}
+        </div>
+        <input aria-label={`${title} note`} value={note} maxlength="160" />
       </div>
     </article>
-    <div class="mock-stats" id="usage">
-      <div class="mock-stat"><strong>4,812</strong><span>Builds</span></div>
-      <div class="mock-stat"><strong>182 GB</strong><span>Bandwidth</span></div>
-      <div class="mock-stat"><strong>7</strong><span>Seats used</span></div>
+  ))}
+  <article id="edit">
+    <header><h3>Copy edit</h3><p>Suggest new wording in context. Edit the renewal notice and compare it with the original. The source stays untouched.</p></header>
+    <div class="demo">
+      <div class="sheet notice">
+        <div><small>Before</small><p id="original">Your subscription will renew soon.</p></div>
+        <label><small>After</small><input aria-label="After" value="Your plan renews on May 1." maxlength="80" /></label>
+      </div>
     </div>
-  </div>
-</div>
+  </article>
+  <article id="history">
+    <header><h3>History</h3><p>Complete a round to save the examples in this tab. Open a snapshot to check the notes or copy them again.</p></header>
+    <div class="demo">
+      <div class="sheet">
+        <div class="line"><strong id="current">Round 2</strong><button class="btn" id="complete">Complete round</button></div>
+        <div id="rounds"></div>
+      </div>
+      <p role="status"></p>
+    </div>
+  </article>
+  <article id="handoff">
+    <header><h3>Copy or export</h3><p>Copy the live examples as Markdown for chat or JSON for a tool. Download a ZIP for both files together.</p></header>
+    <div class="demo">
+      <div class="sheet">
+        <button class="line" data-format="md">Copy for chat <small>Markdown</small></button>
+        <button class="line" data-format="json">Copy JSON <small>batch.json</small></button>
+        <button class="line" data-format="zip">Export .zip <small>2 files</small></button>
+      </div>
+      <p role="status"></p>
+    </div>
+  </article>
+</section>
+<script src="../scripts/tour.ts"></script>

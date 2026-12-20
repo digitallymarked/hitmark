@@ -5,34 +5,25 @@
   </picture>
 </h1>
 
-Point at your running UI, annotate it, and hand the round to your coding agent.
-
-**Website: [hitmark.dev](https://hitmark.dev)**
+Pin feedback on your running app. Copy the notes, selectors and text edits as Markdown for your coding agent.
 
 ```sh
 npm install -D hitmark
 ```
 
-Setup, framework guides, copy targets and the API are in the **[package README](packages/hitmark/README.md)**.
+In your Vite browser entry:
 
-## Repository
+```js
+if (import.meta.env.DEV) {
+  const { mountHitmark } = await import('hitmark');
+  mountHitmark();
+}
+```
 
-| Path | Contents |
-| --- | --- |
-| [`packages/hitmark`](packages/hitmark) | The `hitmark` npm package: overlay, companion CLI and [guest review](packages/hitmark/docs/guest-review.md). |
-| [`apps/web`](apps/web) | The [hitmark.dev](https://hitmark.dev) site. Private, never published. |
+Start your dev server. Press **C**, click a spot and type a note. Save with **⌘/Ctrl+Enter**, then press **Shift+C** to copy.
+
+[hitmark.dev](https://hitmark.dev) · [SDK guide](packages/hitmark/docs/sdk.md) · [MIT](LICENSE)
 
 ## Contributing
 
-Requires Node.js 22.23.4 or newer to work on the repository. The published package itself supports Node.js 18+.
-
-```sh
-npm ci
-npm test
-```
-
-Setup, test commands and pull request guidelines are in [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## License
-
-[MIT](LICENSE) © 2026 Mark Markov. Demo asset credits are in [`packages/hitmark/demo/assets/CREDITS.md`](packages/hitmark/demo/assets/CREDITS.md).
+Follow the [setup instructions](CONTRIBUTING.md), then run `npm test` from the repository root.

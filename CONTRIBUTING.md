@@ -1,55 +1,32 @@
 # Contributing to hitmark
 
-## Setup
+Use Node.js 22.23.4+ for the workspace. The SDK's companion CLI supports Node.js 18+.
 
-Requires Node.js 22.23.4 or newer, the minimum for the site's Astro version (Playwright needs 20+). The published `hitmark` package declares Node.js 18+ for its CLIs.
+From the repository root:
 
 ```sh
 npm ci
+npx playwright install chromium
+npm run build       # rebuild both tracked bundles in packages/hitmark/dist
+npm test            # rebuild and run all SDK specs in headless Chromium
+npm run serve       # optional companion and demo at http://127.0.0.1:4999/demo/
+npm run pack:sdk    # build artifacts/hitmark-<version>.tgz
 ```
 
-The repository is an npm workspace:
+To test the package in another app, run `npm install -D /path/to/artifacts/hitmark-<version>.tgz` there. See the [SDK guide](packages/hitmark/docs/sdk.md) for setup.
 
-- `packages/hitmark`: the `hitmark` npm package. Zero runtime dependencies.
-- `apps/web`: the [hitmark.dev](https://hitmark.dev) site, built with Astro. It uses the SDK through the workspace, and its dependencies never enter the SDK's dependency tree or tarball.
+## SDK tests
 
-## Commands
+Playwright runs the companion on port 4997 with a temporary home. The migration test also uses 4994. `HITMARK_DEMO_DIR=tests/fixtures/demo` serves a frozen demo so edits to `packages/hitmark/demo/` don't move test coordinates. Change the fixture only alongside the tests that depend on it.
 
-Run from the repository root:
+Set `HITMARK_SCREENSHOTS_DIR` to an absolute directory to avoid rewriting tracked screenshots. On macOS the Copy files test uses the system pasteboard and restores the previous text, not other clipboard formats.
 
-```sh
-npm run build       # packages/hitmark/dist/hitmark.js and hitmark.min.js
-npm test            # protocol tests, build, then every headless browser spec
-npm run serve       # companion at http://127.0.0.1:4999, demo at /demo/
-npm run review      # two-person guest review demo
-npm run pack:sdk    # build and pack artifacts/hitmark-<version>.tgz
+For one spec, build first, then run `npx playwright test tests/sdk.spec.mjs` from `packages/hitmark`.
 
-npm run web:dev     # build the SDK, then the Astro dev server
-npm run web:build   # build the SDK, then apps/web/dist
-npm run web:test    # build the site, then run its headless smoke test
-```
+## Website
 
-To try local changes in another app, install the packed tarball with `npm install -D path/to/artifacts/hitmark-<version>.tgz`, or link the folder with `npm install -D --no-install-links path/to/packages/hitmark`.
-
-## Tests
-
-Browser tests run headless in Chromium through Playwright. They start a companion on port 4997 with a throwaway home and never touch `~/.hitmark` or a companion on 4999.
-
-Tests run against a frozen copy of the demo in `packages/hitmark/tests/fixtures/demo/`, so `demo/index.html` can change without moving test coordinates. Change the fixture only together with the tests that depend on it.
-
-From `packages/hitmark`:
-
-```sh
-node --test tests/*.test.mjs                # guest review protocol and receiver
-npx playwright test tests/review.spec.mjs   # a single browser spec
-npm run test:e2e                            # end-to-end flows and copy targets
-npm run test:leak                           # style isolation, including hostile CSS
-npm run screenshots                         # light and dark screenshots; HITMARK_SCREENSHOTS_DIR writes elsewhere
-```
-
-- The **Copy files** test writes to the real macOS pasteboard and restores your previous text clipboard afterwards.
-- The receiver tests reject a spool path that resolves through a symlink. If your temp directory is a symlink (on macOS, `/var` points to `/private/var`), set `HITMARK_REVIEW_TEST_SCRATCH` to a real directory.
+`apps/web` uses the SDK through npm workspaces. Run `npm run web:dev` for development or `npm run web:test` to build and test the site.
 
 ## Pull requests
 
-Branch from `main` and open a pull request against it. Before pushing, run `npm test`, plus `npm run web:test` if you changed the site. The built `dist/` files are committed, so run `npm run build` after changing `src/`.
+Branch from `main` and open a pull request against it. Include the rebuilt bundles for SDK changes. Run `npm test` and, for site changes, `npm run web:test`. Describe what changed and how you verified it.

@@ -325,8 +325,6 @@ kbd {
 .send { display: flex; align-items: center; height: 32px; border-radius: 9px; background: var(--fg); color: var(--bg-solid); margin-left: 2px; }
 .send > button { height: 32px; display: flex; align-items: center; gap: 6px; color: inherit; border-radius: 9px; transition: opacity 120ms ease, transform 160ms var(--ease-out); }
 .send .go { padding: 0 8px 0 10px; font-size: 12px; font-weight: 500; white-space: nowrap; border-radius: 9px 0 0 9px; }
-:host([data-review-idle]) { display: none !important; }
-.send[data-guest] .go { border-radius: 9px; }
 .send .go .tname { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
 .send .more { width: 24px; justify-content: center; border-radius: 0 9px 9px 0; box-shadow: inset 1px 0 0 rgba(127,127,127,0.35); }
 @media (hover: hover) and (pointer: fine) { .send > button:hover { opacity: 0.86; } }
@@ -341,11 +339,6 @@ kbd {
 .toolbar[data-compact] :is(.sep, .tb[data-action="list"], .tb[data-action="eye"], .send .more, .send .go .tname) { display: none; }
 .toolbar[data-compact] .send { margin-left: 0; }
 .toolbar[data-compact] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
-@media (min-width: 352px) and (pointer: fine), (min-width: 400px) {
-  .toolbar[data-compact] .send[data-guest] .go { width: auto; padding-inline: 8px; }
-  .toolbar[data-compact] .send[data-guest] .go .tname { display: block; }
-  .toolbar[data-compact] .send[data-guest] .go .swap { display: none; }
-}
 .toolbar[data-compact] .tbar-clip, .toolbar[data-compact] .tbar-tools { gap: var(--hm-gap, 2px); }
 /* Coarse pointers: 44px hit areas. Visuals stay 32px; the gap makes room and an invisible ::before fills it
    (6px above/below reaches the 44px bar edges; half the gap each side). */

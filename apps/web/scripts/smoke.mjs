@@ -1,198 +1,127 @@
-// Headless smoke test for the built site (apps/web/dist). No windows open.
-//   npm run web:test            (from the repo root: builds the SDK + site, then runs this)
-//   SHOTS_DIR=/abs/dir node scripts/smoke.mjs   (also writes full-page screenshots there)
-//
-// Checks: every route answers 200 with its title; no console errors or page errors; no
-// horizontal overflow at 1440/375/320 in light and dark; the live hitmark overlay mounts;
-// a pin can be placed and shows up in getMarkdown(); "Ship a change" flags it; hostile CSS
-// leaves the toolbar untouched; guest review mounts on /review.
-import { mkdir, readFile } from 'node:fs/promises';
+// npm run web:test · set SHOTS_DIR for full-page render evidence.
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { chromium } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 import { serveDist } from './serve-dist.mjs';
 
-const SHOTS = process.env.SHOTS_DIR;
+const shots = process.env.SHOTS_DIR;
+if (shots) await mkdir(shots, { recursive: true });
 const server = await serveDist();
-const BASE = server.base;
-
-let failures = 0;
-const check = (ok, label, detail = '') => {
-  if (!ok) failures++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${detail ? ` · ${detail}` : ''}`);
-};
-
 const browser = await chromium.launch({ headless: true });
-if (SHOTS) await mkdir(SHOTS, { recursive: true });
+const url = server.base;
+const guide = await (await fetch(url + '/llms.txt')).text();
+assert.match(guide, /^# hitmark/);
+assert.match(guide, /npm install -D hitmark/);
 
-async function open(path, { width = 1440, height = 900, scheme = 'light' } = {}) {
-  const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, reducedMotion: 'reduce' });
-  const page = await context.newPage();
+async function run(width, colorScheme) {
+  const touch = width < 768;
+  const page = await browser.newPage({ viewport: { width, height: touch ? 844 : 900 }, colorScheme,
+    reducedMotion: touch ? 'reduce' : 'no-preference', hasTouch: touch, isMobile: touch,
+    permissions: ['clipboard-read', 'clipboard-write'] });
+  page.setDefaultTimeout(5000);
   const errors = [];
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  page.on('pageerror', (e) => errors.push(e.message));
-  page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
-  const response = await page.goto(BASE + path, { waitUntil: 'networkidle' });
-  return { context, page, errors, response };
-}
-
-const overlay = (page, sel) => page.locator(`hitmark-overlay ${sel}`);
-async function overlayReady(page) {
-  await page.waitForFunction(() => document.querySelector('hitmark-overlay')?.shadowRoot?.querySelector('[role="toolbar"]'), null, { timeout: 15_000 });
-}
-const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-
-async function checkHeader(page, width, label) {
-  const nav = page.getByRole('navigation', { name: 'Primary' });
-  const github = nav.getByRole('link', { name: 'GitHub', exact: true });
-  const visible = await github.count() === 1 && await github.isVisible();
-  check(visible && (await github.innerText()).trim() === 'GitHub' &&
-    await github.getAttribute('href') === 'https://github.com/digitallymarked/hitmark' &&
-    [null, '', '_self'].includes(await github.getAttribute('target')),
-    `${label}: visible GitHub link to the repository in the same tab`);
-
-  if (width > 640) return;
-  const items = [
-    page.getByRole('link', { name: 'hitmark home', exact: true }),
-    nav.getByRole('link', { name: 'Agent', exact: true }),
-    github,
-    page.getByRole('group', { name: 'Theme', exact: true }),
-  ];
-  const boxes = await Promise.all(items.map(async (item) => await item.isVisible() ? item.boundingBox() : null));
-  const fits = boxes.every((box, i) => box && box.x >= 0 && box.x + box.width <= width &&
-    boxes.slice(0, i).every((other) =>
-      box.x >= other.x + other.width || other.x >= box.x + box.width ||
-      box.y >= other.y + other.height || other.y >= box.y + box.height));
-  check(fits, `${label}: brand, Agent, GitHub and theme fit without overlap`, fits ? '' : JSON.stringify(boxes));
-}
-
-// 1. Routes and titles.
-for (const [path, title] of [['/', 'hitmark: point at your UI'], ['/agent', 'hitmark: agent guide'], ['/review', 'hitmark: guest review demo']]) {
-  const { context, page, response } = await open(path);
-  const t = await page.title();
-  check(response.status() === 200 && t.startsWith(title), `GET ${path}`, `${response.status()} "${t}"`);
-  await context.close();
-}
-{
-  const r = await fetch(`${BASE}/llms.txt`);
-  const body = await r.text();
-  check(r.status === 200 && body.startsWith('# hitmark'), 'GET /llms.txt', `${r.status} ${body.length} bytes`);
-}
-
-// 2. Layout, console and the live overlay at each width and scheme.
-for (const scheme of ['light', 'dark']) {
-  for (const width of [1440, 375, 320]) {
-    for (const path of ['/', '/agent', '/review']) {
-      const { context, page, errors } = await open(path, { width, height: width > 800 ? 900 : 812, scheme });
-      if (path === '/review') await page.waitForFunction(() => document.querySelector('hitmark-review')?.shadowRoot, null, { timeout: 15_000 });
-      else await overlayReady(page);
-      await checkHeader(page, width, `${path} ${width}px ${scheme}`);
-      const over = await overflow(page);
-      check(over <= 0, `${path} ${width}px ${scheme}: no horizontal overflow`, `${over}px`);
-      check(errors.length === 0, `${path} ${width}px ${scheme}: no console errors`, errors.join(' | '));
-      if (SHOTS && path === '/' && width !== 320) {
-        // Lazy images only load near the viewport: walk the page first, then shoot from the top.
-        await page.evaluate(async () => {
-          for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight / 2) {
-            scrollTo(0, y);
-            await new Promise((r) => setTimeout(r, 60));
-          }
-          await Promise.all([...document.images].filter((i) => i.checkVisibility()).map((i) => i.decode().catch(() => {})));
-          scrollTo(0, 0);
-        });
-        const file = join(SHOTS, `home-${width}-${scheme}.png`);
-        await page.screenshot({ path: file, fullPage: true });
-        console.log(`     screenshot ${file}`);
-      }
-      if (SHOTS && path !== '/' && width === 375 && scheme === 'light') {
-        const file = join(SHOTS, `${path.slice(1)}-${width}-${scheme}.png`);
-        await page.screenshot({ path: file, fullPage: true });
-        console.log(`     screenshot ${file}`);
-      }
-      await context.close();
-    }
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('response', r => { if (r.status() >= 400) errors.push(r.url()); });
+  const el = s => page.locator(s);
+  const act = s => touch ? el(s).tap() : el(s).click();
+  const clip = () => page.evaluate(() => navigator.clipboard.readText());
+  async function layout(view) {
+    await page.evaluate(() => document.fonts.ready);
+    assert(await page.evaluate(() => {
+      const a = document.querySelector('.brand').getBoundingClientRect();
+      const b = document.querySelector('.audience-switch').getBoundingClientRect();
+      return document.documentElement.scrollWidth <= innerWidth && a.right <= b.left && b.right <= innerWidth;
+    }));
+    if (shots && width !== 320) await page.screenshot({ fullPage: true, path: join(shots, `${view}-${width}-${colorScheme}.png`) });
   }
+  await page.goto(url + '/');
+  await expect(el('.site-header a')).toHaveCount(1);
+  await expect(el('.site-header input')).toHaveCount(2);
+  await expect(el('#examples article h3')).toHaveText(['Point', 'Area', 'Copy edit', 'History', 'Copy or export']);
+  await expect(el('#point .pin')).toBeVisible();
+  await expect(el('#area .box')).toBeVisible();
+  await expect(el('#rounds summary')).toContainText('Round 1');
+  const header = await el('#point header').boundingBox();
+  const demo = await el('#point .demo').boundingBox();
+  assert(touch ? demo.y >= header.y + header.height : demo.x >= header.x + header.width);
+  await layout('human');
+  // Export works before any other interaction.
+  await act('[data-format=json]');
+  await expect(el('#handoff [role=status]')).toHaveText('Copied');
+  const seed = JSON.parse(await clip());
+  assert.deepEqual(seed.annotations.map(n => n.kind), ['point', 'area', 'text']);
+  assert.equal(seed.annotations[1].targets.length, 2);
+  if (touch) await act('#point-2');
+  else await el('#point-2').press('Enter');
+  await expect(el('#point-2')).toHaveAttribute('aria-pressed', 'true');
+  await el('#point input').fill('Include tax');
+  await act('#area-2');
+  await expect(el('#area [aria-pressed=true]')).toHaveCount(3);
+  await el('#area-1').press('Space');
+  await expect(el('#area [aria-pressed=true]')).toHaveCount(1);
+  if (!touch) {
+    await el('#area-2').dragTo(el('#area-0'));
+    await expect(el('#area [aria-pressed=true]')).toHaveCount(3);
+  }
+  await el('#edit input').fill('Renews tomorrow');
+  await act('#complete');
+  await expect(el('#current')).toHaveText('Round 3');
+  await el('#edit input').fill('Renews next week');
+  await el('summary').first().press('Enter');
+  await expect(el('details').first()).toContainText('Renews tomorrow');
+  await act('details[open] button');
+  await expect.poll(clip).toContain('+ Renews tomorrow');
+  await act('[data-format=md]');
+  await expect.poll(clip).toContain('+ Renews next week');
+  assert.match(await clip(), /Include tax/);
+  const download = page.waitForEvent('download');
+  await act('[data-format=zip]');
+  const path = await (await download).path();
+  const file = name => execFileSync('unzip', ['-p', path, name], { encoding: 'utf8' });
+  assert.match(file('notes.md'), /Renews next week/);
+  const notes = JSON.parse(file('batch.json')).annotations;
+  assert.equal(notes[0].targets[0].selector, '#point-2');
+  assert.equal(notes[1].targets.length, touch ? 1 : 3);
+  assert.equal(notes[2].edit.after, 'Renews next week');
+  await el('[role=tab]').first().press('End');
+  await expect(el('[role=tabpanel]:visible')).toContainText('npx hitmark serve');
+  await page.keyboard.press('Home');
+  await expect(el('[role=tabpanel]:visible')).toContainText('import.meta.env.DEV');
+  await el('[value=human]').press('ArrowRight');
+  await expect(page).toHaveURL(url + '/agent');
+  await expect(el('#examples')).toBeHidden();
+  await page.keyboard.press('Home');
+  await expect(el('#examples')).toBeVisible();
+  await page.goBack();
+  await expect(el('.agent')).toBeVisible();
+  for (const route of ['/agent', '/#agent']) {
+    assert.equal((await page.goto(url + route)).status(), 200);
+    await expect(el('[value=agent]')).toBeChecked();
+    await expect(el('.agent pre')).toBeVisible();
+    assert.equal(await el('.agent code').textContent(), guide);
+  }
+  await layout('agent');
+  await act('.agent [data-copy]');
+  await expect.poll(clip).toBe(guide);
+  await act('[value=human]');
+  await expect(el('#rounds summary').first()).toContainText('Round 2');
+  await expect(el('#rounds summary')).toHaveCount(2);
+  await el('summary').first().press('Enter');
+  await expect(el('details').first()).toContainText('Renews tomorrow');
+  await page.evaluate(() => { document.documentElement.style.zoom = '200%'; });
+  if (!touch) assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.evaluate(() => { document.documentElement.style.zoom = ''; document.documentElement.dir = 'rtl'; });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log(`PASS ${width} ${colorScheme}: layout, five examples, clipboard, ZIP contents, tabs, routing, guide`);
 }
-
-// 3. Dogfooding: place a pin on the fake product, read it back, ship a change.
-{
-  const { context, page, errors } = await open('/#try');
-  await overlayReady(page);
-  const target = page.locator('#plan h3');
-  await target.scrollIntoViewIfNeeded();
-  await page.keyboard.press('c');
-  const box = await target.boundingBox();
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await overlay(page, '.pop[data-open] textarea').fill('Say the billing period up front.');
-  await overlay(page, '.pop textarea').press('ControlOrMeta+Enter');
-  await page.waitForFunction(() => document.querySelector('hitmark-overlay').shadowRoot.querySelectorAll('.pin').length === 1, null, { timeout: 5000 });
-  check(true, 'pin placed on the fake product (1 .pin in the overlay)');
-  await page.keyboard.press('Escape');
-
-  await page.locator('[data-preview]').click();
-  const md = await page.locator('[data-preview-code]').textContent();
-  check(md.includes('Say the billing period up front.') && md.includes('Team plan'), 'getMarkdown() shows the note and its target', md.split('\n').find((l) => l.startsWith('## ')) ?? '');
-
-  await page.locator('[data-ship]').click();
-  let flagged = false;
-  try {
-    await page.waitForFunction(() => document.querySelector('hitmark-overlay').shadowRoot.querySelectorAll('.pin[data-changed]').length === 1, null, { timeout: 5000 });
-    flagged = true;
-  } catch {}
-  check(flagged, 'Ship a change flags the pin as changed');
-
-  // Hostile CSS: the toolbar must not move or restyle.
-  const bar = overlay(page, '[role="toolbar"]');
-  const before = await bar.evaluate((el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return JSON.stringify([r.x, r.y, r.width, r.height, s.fontFamily, s.backgroundColor]); });
-  await page.locator('[data-hostile]').click();
-  await page.waitForTimeout(300);
-  const visible = await page.evaluate(() => getComputedStyle(document.querySelector('hitmark-overlay')).display !== 'none');
-  const after = await bar.evaluate((el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return JSON.stringify([r.x, r.y, r.width, r.height, s.fontFamily, s.backgroundColor]); });
-  check(before === after && visible, 'hostile page CSS leaves the toolbar unchanged', after);
-  await page.locator('[data-hostile]').click();
-
-  // Theme flip: the chrome inverts with the page.
-  const chrome = () => overlay(page, '[data-chrome]').first().getAttribute('data-chrome');
-  const first = await chrome();
-  await page.locator('[data-flip-theme]').click();
-  await page.waitForTimeout(900);
-  const second = await chrome();
-  check(first === 'dark' && second === 'light', 'flipping the site theme flips the toolbar chrome', `${first} -> ${second}`);
-  check(errors.length === 0, 'interaction run: no console errors', errors.join(' | '));
-  await context.close();
+try {
+  for (const scheme of ['light', 'dark']) for (const width of [1440, 390, 320]) await run(width, scheme);
+} finally {
+  await browser.close();
+  server.close();
 }
-
-// 4. Guest review: a reviewer's .hitmark file opens in the owner inbox on the same page.
-{
-  const { context, page, errors } = await open('/review');
-  await page.getByRole('button', { name: 'Add feedback' }).click();
-  await page.keyboard.press('c');
-  const box = await page.locator('#plan .mock-price strong').boundingBox();
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await overlay(page, '.pop[data-open] textarea').fill('Show the yearly price too.');
-  await overlay(page, '.pop textarea').press('ControlOrMeta+Enter');
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Share feedback' }).click();
-  const pending = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download feedback' }).click();
-  const file = await (await pending).path();
-  const packet = JSON.parse(await readFile(file, 'utf8'));
-  check(packet.notes?.length === 1 && packet.notes[0].route === '/review', 'guest review: Download feedback writes a .hitmark packet', `${packet.notes?.length} note on ${packet.notes?.[0]?.route}`);
-
-  await page.goto(`${BASE}/review?as=owner`, { waitUntil: 'networkidle' });
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Open feedback file' }).click();
-  await (await chooser).setFiles({ name: 'feedback.hitmark', mimeType: 'application/json', buffer: await readFile(file) });
-  let shown = false;
-  try {
-    await page.getByText('Show the yearly price too.').first().waitFor({ timeout: 5000 });
-    shown = true;
-  } catch {}
-  check(shown, 'guest review: the owner inbox opens the file and lists the note');
-  check(errors.length === 0, 'guest review run: no console errors', errors.join(' | '));
-  await context.close();
-}
-
-await browser.close();
-server.close();
-console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
-process.exit(failures ? 1 : 0);
