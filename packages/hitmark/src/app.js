@@ -116,6 +116,7 @@ export class Hitmark {
     if (this.destroyed) return;
     this.loaded = true;
     this.host.inert = false;
+    this.retryRefresh();
     this.persist(false);
     this.applyEdits();
     this.schedule();
@@ -1296,6 +1297,7 @@ export class Hitmark {
     this.moving.pin.removeAttribute('data-dragging');
     this.root.removeAttribute('data-dragging');
     this.moving = null;
+    this.retryRefresh();
     this.schedule();
   }
 
@@ -1718,10 +1720,21 @@ export class Hitmark {
     }
   }
 
+  retryRefresh() {
+    // Finishing a copy, edit or move can start a save in the same turn.
+    if (this.refreshPending) queueMicrotask(() => this.refreshNotes());
+  }
+
   async refreshNotes() {
-    const clean = () => this.loaded && !this.destroyed && !this.saving && !this.saveFailed && !this.saveT &&
-      !this.archiving && !this.active && !this.editing && !this.moving && !this.busy;
+    // The store checks again after reading IndexedDB. Defer at either guard.
+    const clean = () => {
+      if (this.loaded && !this.destroyed && !this.saving && !this.saveFailed && !this.saveT &&
+          !this.archiving && !this.active && !this.editing && !this.moving && !this.busy) return true;
+      this.refreshPending = true;
+      return false;
+    };
     if (!clean()) return;
+    this.refreshPending = false;
     try {
       const latest = await this.store.refresh(clean);
       if (latest) this.adoptNotes(latest);
@@ -1802,6 +1815,7 @@ export class Hitmark {
       if (!this.destroyed) this.showToast({ msg: 'Could not save notes — your changes are still open', error: true });
     }).finally(() => {
       if (this.saving === save) this.saving = null;
+      this.retryRefresh();
     });
     this.saving = this.lastSave = save;
     return save;
@@ -2129,6 +2143,7 @@ export class Hitmark {
       return false;
     } finally {
       this.archiving = false;
+      this.retryRefresh();
       this.updateBatchActions();
       this.host.inert = false;
       focused?.focus({ preventScroll: true });
@@ -2764,6 +2779,7 @@ export class Hitmark {
   // Put the page back together (one original text node) and return the edited raw text.
   endEditDom(ed, keep) {
     this.editing = null;
+    this.retryRefresh();
     this.root.removeAttribute('data-editing');
     this.syncCatcher();
     if (ed.field) {
@@ -3988,6 +4004,7 @@ export class Hitmark {
     } finally {
       this.busy = false;
       this.send.removeAttribute('data-busy');
+      this.retryRefresh();
     }
     if (this.destroyed) return;
     const entry = { target: target.id, label: target.label, at: Date.now(), detail: res?.detail || '', scope: payload.scope, n: payload.annotations.length };
