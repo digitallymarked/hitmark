@@ -39,6 +39,32 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
   });
 }
 
+// Copy icons on highlighted code: copy the snippet in the visible panel, confirm or explain a failure.
+const pasteKey = /mac|iphone|ipad/i.test(navigator.platform) ? '⌘C' : 'Ctrl+C';
+for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-copy-code]')) {
+  const card = btn.closest('.code-card')!;
+  const note = card.querySelector<HTMLElement>('[data-copy-note]')!;
+  let timer = 0;
+  btn.addEventListener('click', async () => {
+    const node = card.querySelector('pre code');
+    const text = [...(node?.querySelectorAll('.line') ?? [])].map((line) => line.textContent).join('\n');
+    clearTimeout(timer);
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.dataset.state = 'done';
+      note.textContent = 'Copied';
+    } catch {
+      btn.dataset.state = 'fail';
+      note.textContent = `Couldn’t copy. Press ${pasteKey}.`;
+      if (node) getSelection()?.selectAllChildren(node);
+    }
+    timer = window.setTimeout(() => {
+      delete btn.dataset.state;
+      note.textContent = '';
+    }, btn.dataset.state === 'fail' ? 4000 : 1600);
+  });
+}
+
 // Tabs, following the WAI-ARIA APG pattern: arrows move and select, Home/End jump.
 for (const root of document.querySelectorAll<HTMLElement>('[data-tabs]')) {
   const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')];

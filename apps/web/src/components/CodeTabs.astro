@@ -1,0 +1,48 @@
+---
+// Tabbed, highlighted code. Shiki (Astro's built-in <Code>) runs at build time; token colours are
+// CSS variables so the light and dark palettes live in global.css. Each panel has its own copy
+// button, so Copy always takes the visible snippet exactly as written.
+import { Code } from 'astro:components';
+
+interface Item { id: string; name: string; code: string; lang: string; hint?: string; copyLabel: string }
+interface Props { id: string; label: string; items: Item[] }
+const { id, label, items } = Astro.props;
+
+const token = (scope: string | string[], name: string) => ({ scope, settings: { foreground: `var(--code-${name})` } });
+const theme = {
+  name: 'hitmark',
+  type: 'dark',
+  colors: { 'editor.foreground': 'var(--code-fg)', 'editor.background': 'transparent' },
+  tokenColors: [
+    token(['comment', 'punctuation.definition.comment'], 'comment'),
+    token(['keyword', 'storage', 'storage.type', 'storage.modifier', 'keyword.operator.new', 'keyword.operator.expression', 'entity.name.command', 'support.function.builtin.shell', 'entity.name.function.call.shell'], 'keyword'),
+    token(['string', 'string.quoted', 'string.template', 'punctuation.definition.string'], 'string'),
+    token('string.unquoted.argument.shell', 'fg'),
+    token(['entity.name.tag', 'support.class.component', 'entity.name.type', 'support.type', 'entity.name.type.module'], 'tag'),
+    token(['entity.other.attribute-name', 'constant.other.option'], 'attr'),
+    token(['constant.numeric', 'constant.language', 'support.constant'], 'constant'),
+    token(['punctuation', 'meta.brace', 'keyword.operator', 'punctuation.definition.tag'], 'punct'),
+  ],
+};
+---
+<div class="code-tabs" data-tabs>
+  <div class="code-tablist" role="tablist" aria-label={label}>
+    {items.map((item, i) => (
+      <button type="button" role="tab" id={`${id}-tab-${item.id}`} aria-controls={`${id}-panel-${item.id}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i ? -1 : 0}>{item.name}</button>
+    ))}
+  </div>
+  {items.map((item, i) => (
+    <div role="tabpanel" class="code-panel" id={`${id}-panel-${item.id}`} aria-labelledby={`${id}-tab-${item.id}`} hidden={i !== 0}>
+      {item.hint && <p class="code-hint" set:html={item.hint} />}
+      <div class="code-card">
+        <Code code={item.code.trim()} lang={item.lang} theme={theme} />
+        <button type="button" class="code-copy" data-copy-code aria-label={item.copyLabel}>
+          <svg class="i-copy" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="2" /><path d="M10.75 3.25V2.75a1.5 1.5 0 0 0-1.5-1.5h-6a1.5 1.5 0 0 0-1.5 1.5v6a1.5 1.5 0 0 0 1.5 1.5h.5" /></svg>
+          <svg class="i-done" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.25 8.5 3 3 6.5-7" /></svg>
+          <svg class="i-fail" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4.5v4M8 11.25v.25" /><circle cx="8" cy="8" r="6.25" /></svg>
+        </button>
+        <span class="code-copy-note" data-copy-note role="status"></span>
+      </div>
+    </div>
+  ))}
+</div>

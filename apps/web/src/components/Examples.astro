@@ -43,19 +43,12 @@ const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     </div>
   </article>
   <article id="history">
-    <header><h3>History</h3><p>Finish a round to keep a copy in this browser. You can carry open notes into the next round.</p></header>
-    <div class="shortcuts">
-      <button class="btn" id="complete" disabled>Complete round</button>
-      <button class="btn" id="rounds" disabled>Open history</button>
-    </div>
+    <header><h3>Batch and history</h3><p>This is the panel the toolbar opens, live. Complete the round to keep a copy in this browser. You can carry open notes into the next round.</p></header>
+    <div class="sdk-dock" data-dock="list"></div>
   </article>
   <article id="handoff">
     <header><h3>Copy or export</h3><p>Paste open notes into your agent as Markdown or JSON. The ZIP includes both formats and your attachments.</p></header>
-    <div class="shortcuts">
-      <button class="btn" data-format="chat" disabled>Copy for chat</button>
-      <button class="btn" data-format="json" disabled>Copy JSON</button>
-      <button class="btn" data-format="zip" disabled>Export ZIP</button>
-    </div>
+    <div class="sdk-dock" data-dock="menu"></div>
   </article>
 </section>
 <script src="../scripts/tour.js"></script>

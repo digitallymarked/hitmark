@@ -108,18 +108,18 @@ body:has([name=audience][value=agent]:checked) [data-audience=human] { display: 
 
 .hero { padding-block: clamp(3rem, 7vw, 6rem); }
 .h-display { font-size: clamp(2.5rem, 7vw, 4.5rem); line-height: 1.05; font-weight: 600; letter-spacing: -.03em; }
+/* The period flies to the toolbar on first load (scripts/entrance.js); inline-block so it can scale back in. */
+.hero-period { display: inline-block; transform-origin: 50% 85%; }
 .lede { max-width: 38rem; margin-top: 1.25rem; font-size: clamp(1.0625rem, 2vw, 1.25rem); color: var(--fg-muted); }
 strong { font-weight: 500; color: var(--fg); }
 .h-section { font-weight: 500; font-size: 1.625rem; letter-spacing: -.02em; padding-block-end: 1.75rem; }
 h3 { font-weight: 500; font-size: 1.1875rem; letter-spacing: -.01em; margin-block-end: .625rem; }
-header p, .flow p { color: var(--fg-muted); max-width: 40ch; text-wrap: pretty; }
-article, .flow-step { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; padding-block: 2.25rem; border-block-start: 1px solid var(--border); align-items: start; }
+header p, .setup p { color: var(--fg-muted); max-width: 40ch; text-wrap: pretty; }
+article { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; padding-block: 2.25rem; border-block-start: 1px solid var(--border); align-items: start; }
 @media (min-width: 48rem) {
   article { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 3rem; }
-  .flow-step { grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr); gap: 3rem; }
 }
-.example-heading, .shortcuts { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem; }
-.example-heading { justify-content: space-between; padding-block-end: 1.75rem; }
+.example-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem; justify-content: space-between; padding-block-end: 1.75rem; }
 .example-heading h2 { padding: 0; }
 .demo { min-width: 0; padding: 1.375rem; border-radius: 16px; border: 1px solid var(--border); background: var(--sheet); box-shadow: 0 2px 4px #00000008, 0 8px 24px #00000008; overflow-wrap: anywhere; }
 .demo p { font-size: .875rem; color: var(--fg-muted); }
@@ -134,16 +134,77 @@ article, .flow-step { display: grid; grid-template-columns: minmax(0, 1fr); gap:
 .invite { background: light-dark(#fff3d9, #342c23); border-color: transparent; }
 .invite small { font-size: .75rem; text-transform: uppercase; letter-spacing: .075em; }
 .invite h4 { margin-block: 1.875rem .25rem; font-size: clamp(1.375rem, 3vw, 1.875rem); letter-spacing: -.04em; font-weight: 550; line-height: 1.2; }
+/* Docked SDK panels (scripts/tour.js). Sizes reserved up front from measured content, so loading or
+   changing a panel never moves the page: the list has a fixed height and scrolls inside; the menu
+   keeps a minimum that fits its tallest state at each width. */
+.sdk-dock { display: block; min-width: 0; max-width: 26rem; height: var(--dock-height, auto); min-height: var(--dock-min-height, 0); }
+.sdk-dock[data-dock=list] { --dock-height: 23.25rem; }
+.sdk-dock[data-dock=menu] { --dock-min-height: 25rem; }
+@media (min-width: 22.5rem) { .sdk-dock[data-dock=menu] { --dock-min-height: 22.75rem; } }
+@media (min-width: 48rem) { .sdk-dock[data-dock=menu] { --dock-min-height: 23.5rem; } }
+@media (min-width: 64rem) {
+  .sdk-dock[data-dock=list] { --dock-height: 20.25rem; }
+  .sdk-dock[data-dock=menu] { --dock-min-height: 21.75rem; }
+}
 .btn { border: 1px solid var(--border-strong); border-radius: 7px; padding: .375rem .625rem; font: 500 .8125rem/1.5 Geist, sans-serif; }
 @media (hover: hover) { .btn:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); } }
 @media (pointer: coarse) { .btn { min-height: 44px; } }
 #install { border-block-start: 1px solid var(--border); padding-top: 4rem; }
-.flow { padding: 0; list-style: none; counter-reset: step; }
-.flow-step h3::before { counter-increment: step; content: counter(step) '. '; color: var(--fg-muted); }
-.tabs, [role=tabpanel]:not([hidden]) { display: grid; gap: .875rem; min-width: 0; }
-.tablist { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
-[role=tab] { padding: .5rem .625rem; font-size: .875rem; color: var(--fg-muted); border-bottom: 2px solid transparent; }
-[aria-selected=true] { border-color: currentColor; color: var(--fg); }
+
+.setup { display: grid; gap: 3.5rem; max-width: 46rem; }
+.setup > section { display: grid; gap: .75rem; min-width: 0; }
+.setup h3 { margin: 0; }
+
+/* Code tabs (components/CodeTabs.astro) */
+:root {
+  --code-bg: #f5f5f5;
+  --code-fg: #171717;
+  --code-punct: #666;
+  --code-comment: #6b6b6b;
+  --code-keyword: #c2185b;
+  --code-string: #0b7a52;
+  --code-tag: #0a62b5;
+  --code-attr: #7b3fd0;
+  --code-constant: #a3480c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --code-bg: #191919;
+    --code-fg: #ededed;
+    --code-punct: #8f8f8f;
+    --code-comment: #8f8f8f;
+    --code-keyword: #ff6b9d;
+    --code-string: #4ade9f;
+    --code-tag: #5ec4ff;
+    --code-attr: #c79bff;
+    --code-constant: #ffa36b;
+  }
+}
+.code-tabs { display: grid; gap: 1rem; min-width: 0; margin-block-start: .5rem; }
+.code-tablist { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; }
+.code-tablist [role=tab] { padding: .25rem 0; font-size: 1rem; font-weight: 450; color: var(--fg-muted); border: 0; border-radius: 4px; transition: color 150ms ease; }
+.code-tablist [aria-selected=true] { color: var(--fg); }
+@media (hover: hover) and (pointer: fine) { .code-tablist [role=tab]:hover { color: var(--fg); } }
+.code-panel:not([hidden]) { display: grid; gap: .75rem; min-width: 0; }
+.setup .code-hint { max-width: none; font-size: .875rem; }
+.code-card { position: relative; min-width: 0; border-radius: 14px; background: var(--code-bg); }
+.code-card pre.astro-code { margin: 0; padding: 1.125rem 3.75rem 1.125rem 1.375rem; font: .8125rem/1.7 var(--mono); border-radius: inherit; background: none !important; overflow-x: auto; }
+.code-card pre.astro-code:focus-visible { outline-offset: -2px; }
+.code-copy { position: absolute; top: .5625rem; right: .5625rem; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 9px; color: var(--fg-muted); background: color-mix(in srgb, var(--fg) 6%, transparent); transition: background-color 150ms ease, color 150ms ease; }
+@media (hover: hover) and (pointer: fine) { .code-copy:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 11%, transparent); } }
+.code-copy:active { transform: scale(.96); }
+.code-copy svg { grid-area: 1 / 1; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: opacity 150ms ease, scale 200ms cubic-bezier(0.23, 1, 0.32, 1); }
+.code-copy :is(.i-done, .i-fail), .code-copy[data-state] .i-copy { opacity: 0; scale: .6; }
+.code-copy[data-state=done] .i-done, .code-copy[data-state=fail] .i-fail { opacity: 1; scale: 1; }
+.code-copy[data-state=done] { color: var(--fg); }
+.code-copy[data-state=fail] { color: var(--annotation); }
+@media (pointer: coarse) { .code-copy::after { content: ''; position: absolute; inset: -4px; } }
+.code-copy-note { position: absolute; top: 1rem; right: 3.375rem; padding: .0625rem .5rem; border-radius: 6px; font: 500 .75rem/1.4 Geist, sans-serif; background: var(--bg); color: var(--fg); box-shadow: 0 0 0 1px var(--border); opacity: 0; transition: opacity 150ms ease; pointer-events: none; white-space: nowrap; }
+.code-copy-note:not(:empty) { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .code-copy svg, .code-copy-note, .code-tablist [role=tab] { transition: none; }
+  .code-copy:active { transform: none; }
+}
 .code { min-width: 0; border: 1px solid var(--border); border-radius: 10px; }
 .code-head { padding: .5rem .625rem .5rem 1rem; font-size: .8125rem; color: var(--fg-muted); border-bottom: 1px solid var(--border); }
 .code-head a { margin-inline-start: auto; }

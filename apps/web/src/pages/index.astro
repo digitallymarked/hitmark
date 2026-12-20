@@ -1,6 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
-import Code from '../components/Code.astro';
+import CodeTabs from '../components/CodeTabs.astro';
 import Examples from '../components/Examples.astro';
 import guide from '../content/agent.md?raw';
 
@@ -13,46 +13,40 @@ function snippet(lang: string) {
   if (!block) throw new Error(`Missing ${lang} example in agent guide`);
   return block.trim();
 }
-const methods = [
-  ['js', 'Vite', 'main.js', 'Add this to your browser entry after the body exists.'],
-  ['tsx', 'Next.js', 'app/dev-hitmark.tsx', 'Render this client component once from the root layout.'],
-  ['html', 'Script tag', 'index.html', 'Run the local companion and load its script on your development page only.'],
-];
+const install = snippet('sh');
+const managers = [
+  ['npm', install],
+  ['pnpm', install.replace('npm install', 'pnpm add')],
+  ['yarn', install.replace('npm install', 'yarn add')],
+  ['bun', install.replace('npm install -D', 'bun add -d')],
+].map(([id, code]) => ({ id, name: id, code, lang: 'sh', copyLabel: `Copy ${id} command` }));
+const usage = [
+  ['js', 'Vite', 'js', '<code>main.js</code>: add this to your browser entry after the body exists.'],
+  ['tsx', 'Next.js', 'tsx', '<code>app/dev-hitmark.tsx</code>: render this client component once from the root layout.'],
+  ['html', 'Script tag', 'html', 'Run <code>npx hitmark serve</code>, then load its script on your development page only.'],
+].map(([id, name, lang, hint]) => ({ id, name, lang, hint, code: snippet(id), copyLabel: `Copy ${name} code` }));
 ---
 <Base title={title} description={description} path={agent ? '/agent' : '/'}>
   <div data-audience="human" class="wrap">
     <section class="hero">
-      <h1 class="h-display">Hit your mark.</h1>
+      <h1 class="h-display">Hit your mark<span class="hero-period">.</span></h1>
       <p class="lede"><strong>Point at your running UI, annotate it, and hand the round to your coding agent.</strong> A drop-in overlay for any page. Zero runtime dependencies.</p>
     </section>
     <Examples />
     <section id="install" aria-labelledby="install-title">
       <h2 id="install-title" class="h-section">Add it to your app.</h2>
-      <ol class="flow">
-        <li class="flow-step">
-          <header><h3>Install</h3><p>Use npm or your project’s package manager. Keep hitmark a dev dependency.</p></header>
-          <Code code={snippet('sh')} label="Terminal" lang="bash" />
-        </li>
-        <li class="flow-step">
-          <header><h3>Mount in development</h3><p>Mount once near the app root. Use a stable <code>projectKey</code> across routes and keep the overlay out of production builds.</p></header>
-          <div class="tabs" data-tabs>
-            <div class="tablist" role="tablist" aria-label="How to load hitmark">
-              {methods.map(([id, name], i) => <button role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i ? -1 : 0}>{name}</button>)}
-            </div>
-            {methods.map(([id, , file, hint], i) => (
-              <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={i !== 0}>
-                <p>{hint}</p>
-                {id === 'html' && <Code code="npx hitmark serve" label="Terminal" lang="bash" />}
-                <Code code={snippet(id)} label={file} lang={id} />
-              </div>
-            ))}
-          </div>
-        </li>
-        <li class="flow-step">
-          <header><h3>Run a round</h3><p>Open your dev server. Press <kbd>C</kbd> to mark a point or area, <kbd>S</kbd> to pick an element or <kbd>T</kbd> to edit text.</p></header>
-          <p>Save your notes, press <kbd>Shift+C</kbd> and paste into your coding agent. Check the changes in the app before resolving the pins. For local file paths, run <code>npx hitmark serve</code> and pass <code>companion: true</code> to <code>mountHitmark</code>.</p>
-        </li>
-      </ol>
+      <div class="setup">
+        <section aria-labelledby="install-step">
+          <h3 id="install-step">Install</h3>
+          <p>Use your project’s package manager. Keep hitmark a dev dependency.</p>
+          <CodeTabs id="pm" label="Package manager" items={managers} />
+        </section>
+        <section aria-labelledby="usage-step">
+          <h3 id="usage-step">Usage</h3>
+          <p>Mount once near the app root. Use a stable <code>projectKey</code> across routes and keep the overlay out of production builds.</p>
+          <CodeTabs id="usage" label="How to load hitmark" items={usage} />
+        </section>
+      </div>
     </section>
   </div>
   <section data-audience="agent" class="wrap agent">
