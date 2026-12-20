@@ -60,3 +60,33 @@ for (const fails of [true, false]) {
     await expect(ui(page, '.pin')).toHaveText(['1', '2']);
   });
 }
+
+for (const touch of [false, true]) test.describe(touch ? '390px touch' : 'desktop', () => {
+  test.use({ hasTouch: touch, viewport: touch ? { width: 390, height: 844 } : { width: 1280, height: 800 } });
+
+  for (const tab of ['History', 'Batch']) {
+    test(`empty ${tab} stays in the viewport when the first row syncs`, async ({ page, context }) => {
+      await openDemo(page);
+      const other = await context.newPage();
+      await openDemo(other);
+      if (touch) {
+        await ui(page, '.tb-more').tap();
+        await ui(page, '[data-more=history]').tap();
+      } else await ui(page, '[data-action=history]').click();
+      if (tab === 'Batch') await page.getByRole('tab', { name: 'Batch' }).click();
+      await expect(page.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true');
+      const panel = ui(page, '.panel');
+      await expect(panel.locator('.empty')).toBeVisible();
+      await panel.evaluate(el => Promise.all(el.getAnimations().map(anim => anim.finished)));
+      await expect(panel).toBeInViewport({ ratio: 1 });
+      const before = await panel.boundingBox();
+
+      await addPoint(other, 'First synced note');
+      if (tab === 'History') await resolveBatch(other);
+      await expect(panel.locator(tab === 'History' ? '.history-note' : '.item')).toContainText('First synced note');
+      await expect(panel).toBeInViewport({ ratio: 1 });
+      const after = await panel.boundingBox();
+      expect(Math.abs(after.y + after.height - (before.y + before.height))).toBeLessThan(1);
+    });
+  }
+});

@@ -1715,8 +1715,9 @@ export class Hitmark {
     this.updateBatchActions(n);
     this.dot.dataset.tip = this.dotTip();
     if (this.panel === 'list') {
+      const hadHistoryRows = this.list.hasAttribute('data-history');
       this.renderList();
-      if (this.tab === 'batch') this.placeNear(this.list);
+      if (this.tab === 'batch' || hadHistoryRows !== this.list.hasAttribute('data-history')) this.placeNear(this.list);
     }
   }
 
