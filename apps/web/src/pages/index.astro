@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Code from '../components/Code.astro';
-import Mock from '../components/Mock.astro';
+import Examples from '../components/Examples.astro';
 import guide from '../content/agent.md?raw';
 
 const agent = Astro.url.pathname.startsWith('/agent');
@@ -25,7 +25,7 @@ const methods = [
       <h1 class="h-display">Hit your mark.</h1>
       <p class="lede"><strong>Point at your running UI, annotate it, and hand the round to your coding agent.</strong> A drop-in overlay for any page. Zero runtime dependencies.</p>
     </section>
-    <Mock />
+    <Examples />
     <section id="install" aria-labelledby="install-title">
       <h2 id="install-title" class="h-section">Add it to your app.</h2>
       <ol class="flow">

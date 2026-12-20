@@ -1,0 +1,61 @@
+---
+const plays = [183, 259, 152, 306, 422, 350, 238];
+const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+---
+<section id="examples" aria-labelledby="examples-title">
+  <div class="example-heading">
+    <h2 class="h-section" id="examples-title">Live examples</h2>
+    <button class="btn" id="reset" disabled>Reset examples</button>
+  </div>
+  <article id="point">
+    <header><h3>Point</h3><p>Open the pin on the track length. Change the note or attach a file, then save it.</p></header>
+    <div class="demo track">
+      <svg class="cover" aria-hidden="true" viewBox="0 0 96 96">
+        <rect width="96" height="96" fill="#30224e" />
+        <circle cx="48" cy="42" r="32" fill="#ffb062" />
+        {Array.from({ length: 10 }, (_, i) => <path d={`M0 ${38+i*5} Q24 ${15+i*8} 48 ${42+i*5} T96 ${43+i*5} V96 H0Z`} fill={i % 2 ? '#30224e' : '#f07465'} />)}
+      </svg>
+      <div><strong>Low Tide</strong><p>Mira Sol</p></div>
+      <span id="duration">3:42</span>
+      <svg class="wave" aria-hidden="true" viewBox="0 0 288 32" preserveAspectRatio="none">
+        {Array.from({length: 72}, (_, i) => {
+          const h = 2 + Math.abs(Math.sin(i * .15) * Math.cos(i * 1.2)) * 13;
+          return <path d={`M${2+4*i} ${16-h}v${2*h}`} stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity={i < 29 ? 1 : .24} />;
+        })}
+      </svg>
+    </div>
+  </article>
+  <article id="area">
+    <header><h3>Area</h3><p>One note can cover a whole chart. Select the bars or the pin to see which elements Hitmark captured.</p></header>
+    <div class="demo stats">
+      <p>Plays this week</p><strong>{plays.reduce((sum, n) => sum + n, 0).toLocaleString('en-US')}</strong>
+      <div id="week">
+        {plays.map((n, i) => <div style={`--plays:${100*n/Math.max(...plays)}%`}><span class="sr-only">{n} plays on </span>{days[i]}</div>)}
+      </div>
+    </div>
+  </article>
+  <article id="edit">
+    <header><h3>Copy edit</h3><p>The headline is already edited on the page. Open its pin to compare the wording or revert the change.</p></header>
+    <div class="demo invite">
+      <small>Studio session &nbsp; / &nbsp; 08</small>
+      <h4 id="headline">New event</h4>
+      <p>Friday, 8 pm · The Loft</p>
+    </div>
+  </article>
+  <article id="history">
+    <header><h3>History</h3><p>Finish a round to keep a copy in this browser. You can carry open notes into the next round.</p></header>
+    <div class="shortcuts">
+      <button class="btn" id="complete" disabled>Complete round</button>
+      <button class="btn" id="rounds" disabled>Open history</button>
+    </div>
+  </article>
+  <article id="handoff">
+    <header><h3>Copy or export</h3><p>Paste open notes into your agent as Markdown or JSON. The ZIP includes both formats and your attachments.</p></header>
+    <div class="shortcuts">
+      <button class="btn" data-format="chat" disabled>Copy for chat</button>
+      <button class="btn" data-format="json" disabled>Copy JSON</button>
+      <button class="btn" data-format="zip" disabled>Export ZIP</button>
+    </div>
+  </article>
+</section>
+<script src="../scripts/tour.js"></script>
