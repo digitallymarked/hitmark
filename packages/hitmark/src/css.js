@@ -26,11 +26,17 @@ const CHROME_LIGHT = /* css */ `
   --bg-bar: rgba(255, 255, 255, 0.8);      /* toolbar shell: icons only, glassiest */
   --bg-solid: #ffffff;
   --bg-raised: #ffffff;                    /* tooltip (solid), selected seg/tab, no-blur fallback */
+  --pop-bg: rgba(247, 247, 247, 0.96);     /* keep the card below white, even on a white page */
+  --pop-raised: #f7f7f7;
+  --field: #ffffff;                        /* --fg 17.93:1 */
+  --field-edge: rgba(0, 0, 0, 0.09);
+  --field-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --field-muted: #707070;                  /* placeholder and clip 4.95:1 on the field */
   /* Tone-pin the backdrop: black page -> #606060 before compositing, so 0.9 alpha lands at #efefef. */
   --backdrop: blur(24px) saturate(1.8) contrast(0.5) brightness(1.5);
   --fg: #171717;
   --fg2: #3d3d3d;                          /* >= 8.38:1 worst (row-hover over black) */
-  --fg3: #5c5c5c;                          /* >= 5.16:1 worst; placeholder too */
+  --fg3: #5c5c5c;                          /* >= 5.16:1 worst */
   --line: rgba(0, 0, 0, 0.08);
   --line2: rgba(0, 0, 0, 0.14);
   --row: rgba(0, 0, 0, 0.04);
@@ -56,11 +62,17 @@ const CHROME_DARK = /* css */ `
   --bg-bar: rgba(23, 23, 23, 0.72);
   --bg-solid: #0a0a0a;
   --bg-raised: #1f1f1f;
+  --pop-bg: rgba(20, 20, 20, 0.97);        /* stays below the field even without tone filtering */
+  --pop-raised: #141414;
+  --field: #1d1d1d;                        /* --fg 14.40:1 */
+  --field-edge: rgba(255, 255, 255, 0.08);
+  --field-shadow: none;
+  --field-muted: #939393;                  /* placeholder and clip 5.49:1 on the field */
   /* Tone-pin the backdrop: white page -> #666 before compositing, so 0.84 alpha lands at #242424. */
   --backdrop: blur(24px) saturate(1.8) brightness(0.4);
   --fg: #ededed;
   --fg2: #c2c2c2;                          /* >= 7.09:1 worst (row-hover over white) */
-  --fg3: #a1a1a1;                          /* >= 4.89:1 worst; placeholder too */
+  --fg3: #a1a1a1;                          /* >= 4.89:1 worst */
   --line: rgba(255, 255, 255, 0.1);
   --line2: rgba(255, 255, 255, 0.16);
   --row: rgba(255, 255, 255, 0.05);
@@ -589,18 +601,28 @@ kbd {
 .act:active { transform: scale(0.97); }
 .act:focus-visible { box-shadow: var(--ring); }
 
-/* Note composer */
-.composer { position: relative; display: flex; flex-direction: column; background: var(--row); border-radius: 8px; }
-.composer:focus-within { box-shadow: inset 0 0 0 1px var(--ring-color); }
+/* Note composer. Only the caret signals typing. Buttons retain their own focus rings. */
+.composer {
+  --text-inset: 12px;
+  position: relative; display: flex; flex-direction: column; cursor: text;
+  background: var(--field); border: 1px solid var(--field-edge); border-radius: 8px; box-shadow: var(--field-shadow);
+}
 .note {
   display: block; width: 100%; min-height: 48px; max-height: 180px; resize: none;
-  padding: 8px 10px 2px; border-radius: 0; border: 0; box-shadow: none;
-  background: transparent; color: var(--fg); font-size: 13px; line-height: 18px;
+  padding: 10px var(--text-inset) 2px; border-radius: 0; border: 0; box-shadow: none;
+  background: transparent; color: var(--fg); caret-color: var(--fg); font-size: 13px; line-height: 18px;
 }
-.note::placeholder { color: var(--fg3); }
-.composer-bar { display: flex; align-items: center; padding: 2px 4px 4px; gap: 4px; }
-.attach { width: 28px; height: 28px; padding: 0; background: transparent; }
-@media (pointer: coarse) { .attach { width: 36px; height: 36px; } }
+.note::placeholder { color: var(--field-muted); opacity: 1; }
+.composer-bar { display: flex; align-items: center; padding: 4px 6px 6px; gap: 4px; }
+.attach { width: 28px; height: 28px; padding: 0; background: transparent; color: var(--field-muted); }
+.attach .ic { color: inherit; }
+@media (hover: hover) and (pointer: fine) { .attach:hover { color: var(--fg); } }
+@media (pointer: coarse) {
+  .composer { --text-inset: 14px; }
+  .composer-bar { padding: 4px; }
+  .attach { width: 36px; height: 36px; }
+}
+@media (prefers-contrast: more) { .composer { --field-muted: var(--fg2); } }
 
 /* Attachments */
 .thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -626,8 +648,12 @@ kbd {
 .thumb[data-file] .fsub { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .thumbs.sm .thumb[data-file] { width: auto; min-width: 0; max-width: 132px; padding: 0 6px; gap: 4px; }
 .thumbs.sm .thumb[data-file] .fname { font-size: 11px; line-height: 14px; }
-.composer .thumbs { padding: 4px 8px 0; max-height: 160px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.composer .thumb[data-file] { max-width: min(248px, 100%); min-width: 0; }
+.composer .thumbs { padding: 6px var(--text-inset) 2px; max-height: 164px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.composer .thumb { cursor: default; }
+.composer .thumb .tools { top: 4px; right: 4px; gap: 4px; }
+/* Let a document share a row with a preview. Reserve space for Remove even before hover. */
+.composer .thumb[data-file] { flex: 1 1 168px; min-width: 0; max-width: 100%; padding-inline-end: 30px; }
+.composer .thumb[data-file] .tools { bottom: 4px; align-items: center; }
 @media (hover: none) {
   .composer .thumb .tools { opacity: 1; }
   .composer .thumb[data-file] { padding-inline-end: 34px; }
@@ -640,16 +666,25 @@ kbd {
 }
 
 /* ---------- Popover ---------- */
-.pop { width: 340px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
-.pop-head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-left: 2px; }
+.pop {
+  --bg: var(--pop-bg); --bg-raised: var(--pop-raised);
+  width: 340px; max-width: calc(100vw - 16px); border-radius: 16px; padding: 8px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+/* Keep the controls reachable where a tall note meets the toolbar. Preserve other open dialogs and toasts. */
+.pop[data-open]:not(:has(~ .float[data-open])) { z-index: 1; }
+.pop-head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-left: 4px; }
 .num {
   min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--primary); color: var(--primary-fg);
   font-size: 11px; font-weight: 600; line-height: 20px; text-align: center; flex: none; font-variant-numeric: tabular-nums;
 }
-.target { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.target { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .target b { font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .target span { font: 11px/14px var(--mono); color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pop-foot { display: flex; align-items: center; gap: 4px; padding-top: 2px; }
+.pop .rev .rev-l { white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
+.pop-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.pop-foot .primary { margin-left: auto; }
+.pop-foot .primary kbd { padding: 0; font-weight: 400; box-shadow: none; }
 /* Text edit: before/after of the changed segment. Neutral, like a code diff in the chrome. */
 .pdiff { display: flex; flex-direction: column; gap: 1px; border-radius: 8px; overflow: hidden; font: 12px/17px var(--mono); }
 .pdiff:empty { display: none; }
@@ -659,7 +694,6 @@ kbd {
 .pdiff .del .tx { color: var(--fg2); text-decoration: line-through; text-decoration-color: var(--fg3); }
 .pdiff .dattr { padding: 3px 10px 5px; background: var(--row); color: var(--fg3); font: 11px/14px var(--font); }
 .item .meta .n.edit { font-family: var(--mono); font-size: 11px; line-height: 16px; -webkit-line-clamp: 2; }
-.pop-foot .grow { flex: 1; }
 
 /* ---------- List / history ---------- */
 .tabs { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--row); margin: 0 0 4px; }

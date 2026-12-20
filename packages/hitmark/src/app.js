@@ -295,12 +295,12 @@ export class Hitmark {
         { class: 'pop-head' },
         this.popNum,
         h('div', { class: 'target' }, this.popTitle, this.popSub),
-        h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Close', 'data-close': '' }, icon('close')),
+        h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', 'data-close': '' }, icon('close')),
       ),
       this.popReview,
       this.popDiff,
       this.popDrop,
-      h('div', { class: 'pop-foot' }, this.popDelete, this.popRevert, this.popResolve, h('span', { class: 'grow' }), this.popSave),
+      h('div', { class: 'pop-foot' }, this.popDelete, this.popRevert, this.popResolve, this.popSave),
     );
 
     // ---- List panel (batch + history)
