@@ -1959,6 +1959,16 @@ kbd {
   });
   var copySignature = (a) => JSON.stringify(a, (k, v) => k.startsWith("_") || ["copiedAt", "fp", "changed", "fixed"].includes(k) ? void 0 : v);
   var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function mergeSignature(a) {
+    if (!a) return;
+    const { v, legacy, detached, nearest, insertion, overlaps, common, contained, targets, ...note } = a;
+    if (a.kind === "element" || a.kind === "text") note.targets = targets?.map((t) => t.selector);
+    if (a.edit) {
+      const { html, parent, occurrences, landed, ...edit } = a.edit;
+      note.edit = edit;
+    }
+    return copySignature(note);
+  }
   function mergeDrafts(base, mine, theirs) {
     const draft = { ...theirs };
     for (const key of /* @__PURE__ */ new Set([...Object.keys(base), ...Object.keys(mine)])) {
@@ -1977,7 +1987,7 @@ kbd {
     for (const id of /* @__PURE__ */ new Set([...before.keys(), ...local.keys()])) {
       const a = local.get(id);
       if (same(a, before.get(id))) continue;
-      if (!same(stored.get(id), before.get(id)) && copySignature(a) === copySignature(before.get(id))) continue;
+      if (!same(stored.get(id), before.get(id)) && mergeSignature(a) === mergeSignature(before.get(id))) continue;
       if (!a) {
         merged.delete(id);
         continue;
