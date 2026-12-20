@@ -182,8 +182,9 @@ export function mergeDrafts(base, mine, theirs) {
   for (const id of new Set([...before.keys(), ...local.keys()])) {
     const a = local.get(id);
     if (same(a, before.get(id))) continue;
-    // A copy finishing after a remote resolve only changes bookkeeping.
-    if (!stored.has(id) && copySignature(a) === copySignature(before.get(id))) continue;
+    // A stale copy changes only bookkeeping. Never let it replace a newer
+    // version of the note or bring back a note another tab resolved.
+    if (!same(stored.get(id), before.get(id)) && copySignature(a) === copySignature(before.get(id))) continue;
     if (!a) {
       merged.delete(id);
       continue;

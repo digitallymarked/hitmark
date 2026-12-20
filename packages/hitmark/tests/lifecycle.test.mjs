@@ -44,6 +44,18 @@ test('three-way merge respects deletions, local edits, remote metadata and occup
   assert.equal(mine.annotations.at(-1).number, 5);
 });
 
+test('stale copy marks only surviving notes that the other tab left unchanged', () => {
+  const base = { ...newDraft(1, 'https://test'), nextNumber: 4,
+    annotations: ['edited', 'resolved', 'unchanged'].map((id, i) => ({ id, number: i + 1, note: id })) };
+  const mine = { ...base, copiedAt: 12, copies: [{ at: 12, scope: 'all', n: 3 }],
+    annotations: base.annotations.map(a => ({ ...a, copiedAt: 12, fp: { text: 'old' } })) };
+  const theirs = { ...base, annotations: [{ ...base.annotations[0], note: 'new version' }, base.annotations[2]] };
+  const { draft } = mergeDrafts(base, mine, theirs);
+  assert.deepEqual(draft.annotations, [theirs.annotations[0], mine.annotations[2]]);
+  assert.deepEqual(draft.copies, mine.copies);
+  assert.equal(draft.nextNumber, 4);
+});
+
 test('local additions follow a remote rollover and start at its counter', () => {
   const base = { ...newDraft(1, 'https://test'), nextNumber: 7, annotations: [{ id: 'old', number: 6 }] };
   const mine = { ...base, nextNumber: 8, annotations: [...base.annotations, { id: 'local', number: 7 }] };

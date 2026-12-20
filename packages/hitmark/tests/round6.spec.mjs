@@ -87,7 +87,7 @@ test('any file type attaches: PDF and Markdown as file cards (reference), inline
   expect(m).toContain('- [ ] Icons for the feature list (green check, 16px)\n```');
   expect(m).not.toMatch(/```pdf/);
 
-  await test.step('Copy for chat with the companion saves every file and lists absolute paths', async () => {
+  await test.step('Copy with the companion saves every file and lists absolute paths', async () => {
     await page.evaluate(() => window.__hitmark.copy('chat'));
     await toastMessage(page, 'Copied 1 note');
     const text = (await clipboard(page))['text/plain'];

@@ -7,7 +7,7 @@
 
 Point at UI, describe it, attach images, then copy the notes for an LLM. Pins stay on the page until you resolve them.
 
-hitmark is a drop-in overlay for any localhost page or static HTML file. You drop numbered pins on exact points, drag rectangles over areas, or edit text in place. In the regular overlay, notes can include pasted, dropped or picked files: images, videos, PDFs, Markdown, anything up to 50 MB. **Copy** puts the notes on your clipboard in the shape the target needs. Regular Copy leaves pins in place and flags them when the code under them changes. There is no automatic sending.
+hitmark is a drop-in overlay for any localhost page or static HTML file. You drop numbered pins on exact points, drag rectangles over areas, or edit text in place. In the regular overlay, notes can include pasted, dropped or picked files: images, videos, PDFs, Markdown, anything up to 50 MB. **Copy** puts all open notes across the project’s routes on your clipboard as Markdown, with inline images for rich text. It leaves pins in place and flags them when the code under them changes. There is no automatic sending.
 
 - A typed ESM package for app integration and a self-contained `dist/hitmark.js` for script tags and bookmarklets. Zero runtime dependencies.
 - All UI lives in an open Shadow DOM with a `!important` `:host` reset. Host CSS can't get in and our CSS can't get out. The tests check both directions.
@@ -155,7 +155,7 @@ For a Next.js preview, set `NEXT_PUBLIC_HITMARK_PREVIEW=1` for `next build`, the
 ### Storage and the companion
 
 - A `projectKey` isolates drafts, history, attachments, toolbar preferences and pending navigation state **within one browser origin**. Use different keys for different repos running at the same `localhost` port. Omitting it uses the original (including migrated) data; setting one starts a separate workspace rather than moving existing notes. Keys are not an access-control boundary. `localhost`, `127.0.0.1`, a different port, or another browser profile have separate storage. Idle tabs for the same key refresh when another tab saves. Concurrent saves merge by note ID. If both tabs edit the same note, the tab saving last keeps its edit. A toast identifies any renumbered notes.
-- The SDK never contacts a companion by default, even with legacy window config set. Add `companion: true` to opt in to `http://127.0.0.1:4999`, or pass a base URL such as `companion: 'http://127.0.0.1:4997'`. Start it separately with `npm exec -- hitmark serve`; if it's already running, reuse it. With the companion off, Copy for chat and ZIP export still work. With it on, explicit copy actions can write to the companion's inbox; browser project isolation does not partition that inbox.
+- The SDK never contacts a companion by default, even with legacy window config set. Add `companion: true` to opt in to `http://127.0.0.1:4999`, or pass a base URL such as `companion: 'http://127.0.0.1:4997'`. Start it separately with `npm exec -- hitmark serve`; if it's already running, reuse it. With the companion off, **Copy** and **Export** still work. With it on, explicit copy actions can write to the companion's inbox; browser project isolation does not partition that inbox.
 - Saved note metadata is recoverable across a quick reload or HMR while IndexedDB commits, using a localStorage recovery snapshot that is removed on commit. Attachment bytes remain in IndexedDB. This is not a guarantee against browser/process crashes, quota or storage restrictions, or closing the page before an attachment finishes saving. Export a ZIP for a portable backup.
 
 ## Classic script tag and bookmarklet
@@ -176,9 +176,9 @@ Clicking it again toggles the toolbar instead of mounting a second copy. Pages w
 
 If you self-host the file (e.g. `public/hitmark.js`), add `data-companion="http://127.0.0.1:4999"` so the companion targets still find the server.
 
-**Hosted pages with no companion.** On a deployed site that can never reach 127.0.0.1, load it with `data-companion="off"` (or set `window.HITMARK_COMPANION = 'off'` / `false` before the script runs). hitmark then sends no companion requests at all (no failed fetches in the console, and no request to 127.0.0.1 that a browser may block or ask local-network permission for on a public site). SDK calls to `copy('paths')` and `copy('files')` show an unavailable message. The image hint reads *use Export .zip*. Copy for chat and Export .zip work as usual.
+**Hosted pages with no companion.** On a deployed site that can never reach 127.0.0.1, load it with `data-companion="off"` (or set `window.HITMARK_COMPANION = 'off'` / `false` before the script runs). hitmark then sends no companion requests at all (no failed fetches in the console, and no request to 127.0.0.1 that a browser may block or ask local-network permission for on a public site). SDK calls to `copy('paths')` and `copy('files')` show an unavailable message. The image hint reads *use Export*. **Copy**, **Export** and **Copy & Resolve** work as usual.
 
-Opening the built-in Copy menu sends no request. With a companion configured, Copy for chat checks its health when run. Opening the menu also checks health if a listed custom target has `requires` set. Checks are cached for 5 s. hitmark never polls the companion (`tests/companion-off.spec.mjs`).
+Opening the built-in Copy menu sends no request. With a companion configured, **Copy** and **Copy & Resolve** check its health when run. Opening the menu also checks health if a listed custom target has `requires` set. Checks are cached for 5 s. hitmark never polls the companion (`tests/companion-off.spec.mjs`).
 
 ## Renamed from Dial Notes
 
@@ -197,7 +197,7 @@ hitmark was called Dial Notes. Nothing you set up for the old name breaks:
 | Open an area | Click anywhere inside a saved area (its fill or border) to open its note, in any mode or with no mode on; hovering it shows a solid border and a pointer. A drag that starts inside an area still draws a new one, so areas can nest (a click opens the innermost). **⌥-click** (Alt-click) inside an area drops a pin in Point mode or edits text in Edit text mode. Areas take no clicks while the toolbar is collapsed, and the page outside annotation shapes is never blocked. From the keyboard, Tab to the area's pin (the area highlights) and press Enter. |
 | Edit text | Press **T**. Hovering text shows a neutral outline and *Click to edit*. **Click** a word (it is selected), **drag** across text, or select text and press **Enter**; arrow keys + **Enter** work from the keyboard. The text becomes editable in place (`plaintext-only`, only that one text node, so child elements and markup are untouched; inputs edit their value or placeholder). **Enter** / **⌘↩ / Ctrl+Enter** saves, **Esc** cancels, clicking outside saves; **⇧Enter** adds a line only where the element renders newlines. Links and buttons don't navigate or fire while you edit. A change becomes a **Text edit** note: red pin, the edited text keeps a dashed red underline, and the popover shows the before/after with **Revert** (undo with ⌘Z / Ctrl+Z). Editing the same text again updates that note. Edits persist with their notes and are re-applied on reload while the page still shows the *before* text; if it already shows the *after* text the note is flagged *Likely fixed, check it*; a framework re-render that resets it flags *Changed, check it*. The copy has the element's HTML as it was before the edit (children collapsed, ~200 chars) and its parent, a `diff` block, the exact changed segment, and an instruction to replace the *before* string in that element only. When the *before* string appears more than once in the page's visible text (or in `<title>`), the copy says how many times and to change only the one matching the selector/snippet. |
 | Describe | Type in the note popover. **⌘V** pastes images, videos or any file (PDF, Markdown, …, max 50 MB each), or drag-drop them, or use **Attach**. Files show as compact cards; small text files (.md, .txt, .json, .css, .html, .csv) travel inline in the copy (first 16 KB), PDFs with their page count. **Copy** warns first when a note has no description (*Add* / *Copy anyway*). |
-| Copy | Use ▾ to choose **Copy for chat**, **Export .zip** or **Copy for chat & resolve**. Hitmark remembers your choice across reloads. Selecting an option never runs it. Click the main button or press **⌘↩ / Ctrl+Enter** (alias **⇧C**) to run it. **Copy for chat** marks copied notes and leaves them open. **Copy for chat & resolve** copies every open note across routes. Only after the clipboard write succeeds do unchanged notes move to **History**. Edited and newly added notes stay open. |
+| Copy | Use ▾ to set the default to **Copy**, **Export** or **Copy & Resolve**. On a compact toolbar, use **More → Copy or export**. Selecting a target saves it across reloads without running it. Click the main button or press **⌘↩ / Ctrl+Enter** (alias **⇧C**) to run it. Each action includes every open note across all routes, even on repeat runs. **Copy & Resolve** moves unchanged notes to **History** after a successful copy. Notes edited or added during the copy stay open. |
 
 Pins re-anchor to the element under them, so they follow scroll, resize and layout changes. If that element is gone, the pin falls back to its recorded page coordinates.
 
@@ -209,15 +209,15 @@ Pins re-anchor to the element under them, so they follow scroll, resize and layo
 
 Each open note keeps its number. If you resolve or delete #2 of three, the others stay #1 and #3. The next note is #4. The open notes, number counter and History persist in IndexedDB across reloads.
 
-1. **Copy for chat** or **Export .zip** leaves every pin and area in place and marks the included notes **Copied**. Pins switch to a white fill with a red ring and arrow. The toast shows the note count, such as *Copied 2 notes*, or the exported filename. You can keep adding notes; they are tagged **New since copy**, and the next copy asks **Copy only new** (default) or **Copy all**. Copies keep the pin numbers, so "note 5" means the same thing in chat and on the page.
+1. **Copy** and **Export** leave every pin and area in place and mark the included notes **Copied**. Pins switch to a white fill with a red ring and arrow. The toast shows the note count, such as *Copied 2 notes*, or the exported filename. New notes are tagged **New since copy**. The next copy includes them alongside the previously copied notes, with their original pin numbers. Only open notes are included.
 2. **Code changes come in.** On a page reload and on DOM mutations (HMR, re-renders; debounced 250ms), each note's anchor is compared with its fingerprint (selector + visible text + size; areas compare the text of the covered elements). Nothing is ever cleared automatically. A changed target gets a small amber **changed, check it** dot on its pin and a tag in the list; opening the note clears the dot. A target that can no longer be found moves to the list's **Detached** section with its note and attachments, and comes back if the element reappears.
    **Clear fixed items.** When copied notes are flagged, one calm prompt appears above the toolbar (neutral, non-modal, never takes focus): *3 notes look fixed · 2 fixed · 1 changed*. **Fixed** = a text edit whose *after* text the page now shows (high confidence); **changed** = any other copied note whose target changed. **Review** steps through them by number: each opens at its pin with **Resolve** / **Not fixed** (Not fixed clears the flag and keeps the note). **Resolve all** resolves only the fixed ones, with Undo. The prompt closes when you finish reviewing. **×** dismisses it until something else changes. Resolving a text edit only puts back text that hitmark wrote itself.
 3. **Resolve** a note with the check button in its popover or list row, or press **R** on a focused pin. The note moves to **History** immediately. The toolbar check button, **Resolve comments**, moves all open notes to History without copying. It is disabled when there are no open notes and hidden in guest review. Its pin, area and list row disappear and the open count drops. When you resolve the last open note across all routes, numbering restarts at #1.
 4. **History** groups snapshots by note. Hover or focus a note to preview its location. Open it to see details, choose a version and **Restore** it. Restoring a note before numbering restarts keeps its number. Older entries show the original group and number, such as *Round 1 · #3*. Restoring one assigns the next available number. If it is already open, **Focus note** takes you to the existing note.
 
-**Undo** reopens resolved notes and removes the corresponding snapshots. After numbering restarts, Undo can restore the previous numbering until you make another change. If you’ve made changes since then, use **Restore** in **History** to keep your newer work. After **Copy for chat & resolve**, Undo keeps the copy record. **Redo** archives the notes again.
+**Undo** reopens resolved notes and removes the corresponding snapshots. After numbering restarts, Undo can restore the previous numbering until you make another change. If you’ve made changes since then, use **Restore** in **History** to keep your newer work. After **Copy & Resolve**, Undo keeps the copy record. **Redo** archives the notes again.
 
-To remove a single note, open its pin and choose **Delete**. To remove all open notes, press **L** and choose **Clear open notes**. Both actions support Undo. When you remove the last open note, numbering restarts at #1 only if History already contains a note resolved since numbering last restarted. Otherwise the counter continues. Copying with no open notes asks for confirmation.
+To remove a single note, open its pin and choose **Delete**. To remove all open notes, press **L** and choose **Clear open notes**. Both actions support Undo. When you remove the last open note, numbering restarts at #1 only if History already contains a note resolved since numbering last restarted. Otherwise the counter continues. With no open notes, the message reads *No notes to copy.*
 
 ### Keyboard
 
@@ -232,8 +232,8 @@ To remove a single note, open its pin and choose **Delete**. To remove all open 
 | L | Open **Batch** or switch to it from **History** |
 | Tab / Enter (on a pin) | Focus a note's pin (an area's rectangle highlights with it) / open the note |
 | R (on a focused pin) | Resolve that note |
-| ⌘↩ / Ctrl+Enter | Run the chosen Copy target (alias ⇧C). |
-| E (⌘E on Mac) | Export .zip |
+| ⌘↩ / Ctrl+Enter | Run the selected target (alias ⇧C). |
+| E (⌘E on Mac) | **Export** all open notes as a ZIP file |
 | ⌘↩ / Ctrl+Enter / Esc | Save / cancel the note |
 | ⌘Z / ⇧⌘Z (macOS) · Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z (Windows, Linux) | Undo / redo the last change to your notes: adding a note or text edit, editing a saved note, move, delete, resolve, Resolve all, reopen, revert a text edit, clear. A short toast says what was undone (*Undid: Delete note 3*). The last 50 steps stay in memory until reload or unmount. Ctrl+Z does nothing on macOS. Inside a text field, the note box, a page input or an Edit text session the browser's own undo runs instead, and focus on a page control leaves the key to the page. |
 | Esc | Close panel → close note → leave mode |
@@ -273,21 +273,23 @@ It re-checks live: a MutationObserver on html/body `class`, `style` and `data-*`
 
 ## Copy targets
 
-The built-in menu offers **Copy for chat**, **Export .zip** and **Copy for chat & resolve**. The two companion targets are no longer in the menu. Both remain in `targets()` and work through the SDK. A saved choice of `paths` or `files` falls back to **Copy for chat**.
+The built-in menu offers **Copy**, **Export** and **Copy & Resolve**. The companion targets remain available through the SDK. A saved choice of `paths` or `files` falls back to **Copy**.
 
 | Target | Needs | What lands where |
 | --- | --- | --- |
-| **Copy for chat** (default) | nothing (companion optional) | One clipboard item with `text/plain` (Markdown) and `text/html` (the same content with every image inlined as a `data:` URI). Plain text cannot include images, so when the companion is reachable the notes are also saved to `~/.hitmark/inbox/<stamp>-<slug>/` and the plain text points at the files by **absolute** path. Offline, the plain text keeps `attachments/NN-x.png` names, says in one line that the attachments were not included, and the toast hints *Image not included in plain-text paste - start companion or use Export .zip*. |
-| **Copy for chat & resolve** | same as **Copy for chat** | Copies all open notes in the chat format. After a successful clipboard write, unchanged notes move to **History**. A failed write leaves every note open. |
+| **Copy** (default, `chat`) | nothing (companion optional) | Writes Markdown as `text/plain` and rich text with inline images as `text/html`. When the companion is reachable, it saves the notes and attachments to `~/.hitmark/inbox/<stamp>-<slug>/` and the plain text points to the files by absolute path. Offline, the text keeps relative names such as `attachments/01-a.png` and explains how to include the files with **Export**. |
+| **Export** (`zip`) | nothing | Downloads `hitmark-<slug>-<stamp>.zip` with `notes.md`, `batch.json` and `attachments/`. It uses a store-only zip writer with no dependencies (`src/zip.js`). |
+| **Copy & Resolve** (menu choice `chat-resolve`) | same as the registered `chat` target | Runs whichever target is registered as `chat`, including overrides. Unchanged notes move to **History** only after that target completes without throwing, rejecting or returning `ok: false`. A target with `finishes: false` leaves notes open. |
 | **Copy with file paths** (`copy('paths')`) | companion | Saves the batch to `~/.hitmark/inbox/<stamp>-<slug>/` (`notes.md`, `batch.json`, `attachments/`) and copies Markdown with **absolute** paths, for local agents that read files. |
 | **Copy files** (`copy('files')`) | companion on macOS | Saves the batch, then puts `notes.md` and every attachment on the system pasteboard as file URLs (`NSPasteboard writeObjects` via `osascript -l JavaScript`). The companion reads the pasteboard back to confirm. ⌘V in Finder or a chat app pastes the files. |
-| **Export .zip** | nothing | Downloads `hitmark-<slug>-<stamp>.zip` with `notes.md`, `batch.json` and `attachments/`. It uses a store-only zip writer with no dependencies (`src/zip.js`). |
+
+A copy starts from the open notes loaded in the current tab. If that tab missed an update, the clipboard or ZIP can contain an older snapshot. When Hitmark saves the copy record, it keeps edits and resolutions made in another tab. A newer version of a note stays open and does not receive the older version’s copy mark.
 
 Calling a companion target while the companion is down shows a toast: *"Companion not running at http://127.0.0.1:4999. Start it with: npm run serve"*.
 
 ### Writing a target
 
-Pass targets as `mountHitmark({ targets: [...] })` if a saved target choice should be restored, or register them on the handle at runtime:
+Pass targets as `mountHitmark({ targets: [...] })` to restore a saved choice at startup. You can also register them on the handle at runtime.
 
 ```js
 const unregister = hitmark.registerTarget({
@@ -307,9 +309,13 @@ const unregister = hitmark.registerTarget({
 
 `ctx` gives you `batch` (the notes being copied; each has its pin `number`), `names` (attachment id → file name), `markdown(opts)`, `html(opts)`, `json(opts)`, `files()` (→ `[{ name, type, blob, att }]`), `getBlob(att)`, `clipboard.write(map)`, `companion.check()`, `companion.save({ pasteboard })`, `download(blob, name)`, `slug`, `stamp` and `signal` (aborted on destroy). `unregister()` removes the registration from this mount only. The classic script exposes the same registration method via `window.__hitmark`. For a built-in target, add a file next to `chat.js` and list it in `src/targets/index.js`.
 
+Await delivery in `run(ctx)`. On failure, throw, reject or return a `CopyResult` such as `{ ok: false, message: 'Delivery failed' }`. Hitmark shows `detail` as the error when available, otherwise `message`. It does not mark notes copied or resolve them.
+
+The `ok` field is optional. Returning `undefined` or just `{ message }` signals success. Hitmark relies on the target to confirm delivery because it cannot independently verify a clipboard write or other delivery. By default, success marks notes copied. **Copy & Resolve** runs the registered `chat` target, including any override, and resolves unchanged notes on success. For previews, use `finishes: false` to skip both marking and resolving.
+
 ## Example: copied Markdown
 
-The exact `text/plain` from **Copy for chat** for `node scripts/repro-mark-round.mjs`: a replay of real feedback on the frozen demo at 1920×963 (two text edits, a point in `#plan`'s gap, an area over the Amount column, an area with only a dropped reference video, and a note with a PDF brief and a Markdown spec attached). The script starts its own companion on 4998; this run used `HITMARK_HOME=$TMPDIR/hm-repro-home`, which is why the absolute attachment paths point there. The e2e suite writes its own copy to `$TMPDIR/hitmark-test-home/test-output/copied-for-chat.md` on every run.
+The exact `text/plain` from **Copy** for `node scripts/repro-mark-round.mjs`: a replay of real feedback on the frozen demo at 1920×963 (two text edits, a point in `#plan`'s gap, an area over the Amount column, an area with only a dropped reference video, and a note with a PDF brief and a Markdown spec attached). The script starts its own companion on 4998; this run used `HITMARK_HOME=$TMPDIR/hm-repro-home`, which is why the absolute attachment paths point there. The e2e suite writes its own copy to `$TMPDIR/hitmark-test-home/test-output/copied-for-chat.md` on every run.
 
 ````markdown
 # UI feedback (hitmark)
@@ -457,7 +463,11 @@ Saved batch: `/var/folders/_9/p53fdv7176vc017q452xqw_m0000gn/T/hm-repro-home/inb
 
 `mountHitmark(options)` is safe to import during SSR but must be called in a browser after `document.body` exists. It returns a `HitmarkHandle` without adding a window alias. `ready` is a promise for the initial storage load; await it before reading notes or copying. Repeated mounts return the same live handle, so the first mount's options win. To switch projects or companion settings, destroy the current handle, then mount with new options. Use one lifecycle owner: duplicate mounts are not separate leases. `destroy()` is synchronous, safe before `ready`, and safe to repeat on a stale handle. It removes the overlay and releases route hooks, restores text owned by the overlay and retains saved notes.
 
-The handle exposes `open()`, `close()`, `toggle()`, `show()`, `hide()`, `setAnnotationsHidden()`, `batch()`, `history()`, `getMarkdown()`, `getJSON()` (a JSON string), `copy(targetId, { scope: 'new' | 'all' })`, `round()`, `resolve(n)`, `resolveAll()`, `resolveCopied(signatures)`, `copySignature(note)`, `checkTargets()`, `selectorFor(el)`, `getBlob(id)`, `targets()`, `registerTarget(t)` and `lastResult`. Call `copy()` directly from a click if the target writes to the clipboard. The classic script publishes the handle as `window.__hitmark` and keeps the `window.__dialNotes` alias.
+The handle exposes `open()`, `close()`, `toggle()`, `show()`, `hide()`, `setAnnotationsHidden()`, `batch()`, `history()`, `getMarkdown()`, `getJSON()` (a JSON string), `copy(targetId?, options?)`, `round()`, `resolve(n)`, `resolveAll()`, `resolveCopied(signatures)`, `copySignature(note)`, `checkTargets()`, `selectorFor(el)`, `getBlob(id)`, `targets()`, `registerTarget(t)` and `lastResult`. Call `copy()` directly from a click if the target writes to the clipboard. The classic script publishes the handle as `window.__hitmark` and keeps the `window.__dialNotes` alias.
+
+The `chat-resolve` menu choice runs `chat` and then checks which notes can be resolved. For the equivalent SDK flow, see [Resolving from a host](#resolving-from-a-host).
+
+The legacy `scope` option is still accepted. Both `'new'` and `'all'` now copy every open note. New target payloads and copy records use `scope: 'all'`. Older records keep their original scope.
 
 ### Resolving from a host
 
@@ -505,9 +515,9 @@ Set `HITMARK_SCREENSHOTS_DIR` to write fresh screenshots elsewhere without chang
   - pasted and dropped images (and the per-thumbnail image copy), no capture controls anywhere;
   - IndexedDB contents (draft batch and 3 blobs) and restore after a reload;
   - the three menu choices and both SDK-only companion targets, including `unzip -l` / `unzip -t` on the zip, path resolution in the inbox, and an independent JXA read-back of the pasteboard;
-  - Copy for chat with the companion (absolute paths that exist) and offline (relative paths, the not-included line and toast hint);
+  - Copy with the companion (absolute paths that exist) and offline (relative paths, the not-included line and toast hint);
   - Mark's first set of notes: area over `#usage`, area over the footer links (parallel `footer > a:nth-of-type(n)` selectors), a point on the page background (container text, nearest element, computed style), and `querySelectorAll(selector).length === 1` for every selector;
-  - the note lifecycle: pins persist after copy, new-since-copy and *Copy only new*, the changed flag after a DOM mutation, Detached, resolve + undo + R on a pin, numbering restarting at #1, and notes across reloads;
+  - the note lifecycle: pins persist after copy, repeat copies include old and new notes, the changed flag after a DOM mutation, Detached, resolve + undo + R on a pin, numbering restarting at #1, and notes across reloads;
   - Resolve comments, History and the prompt for copying with no notes, plus the offline-companion error;
   - bookmarklet injection into a different localhost origin (CORS);
   - 403 for non-localhost origins.
@@ -515,6 +525,7 @@ Set `HITMARK_SCREENSHOTS_DIR` to write fresh screenshots elsewhere without chang
 - `tests/copyfix.spec.mjs`: Mark's two boxes at 1920×963 (Amount column → `td:nth-child(3)` ×3 with sample texts; bullets → `ul.features > li` ×4 with a leading-edge / bullet hint; nearest common container), saving an area attaches nothing and never asks for a tab share, text-edit HTML snippet / parent / occurrence warning, snippet truncation, attachments as references (no role chip) and older builds' capture/recording attachments and batch screenshot rendering, copying and being freed on clear.
 - `tests/areas.spec.mjs`: areas as click targets (no mode, Point and Edit text modes; hover border + cursor with no geometry change; Alt-click pins inside; a drag inside draws a nested area and a click opens the innermost; Tab/Enter; collapsed and outside-the-shape clicks reach the page), and exits that stay in place: every pin and area mark sampled per animation frame across Resolve, two resolved together, delete, Resolve all, undo re-entry and redo (centre within 1px), plus instant resolve under reduced motion.
 - `tests/undo.spec.mjs`: keyboard undo/redo with macOS and Windows emulated (`navigator.platform` / `userAgentData` overridden in an init script): undo/redo of add, delete (toast and tooltip show ⌘Z vs Ctrl+Z), resolve and a note edit, the alternate redo key, focus kept, Ctrl+Z ignored on macOS, the shortcut left alone while collapsed; native undo untouched in a page input, the note textarea and an Edit text session (no `preventDefault`, and on macOS the browser's own undo visibly runs); a text edit undone off the page and redone onto it, Clear open notes from Batch and Revert undone, the 50-step cap and undo after numbering restarts.
+- `tests/copy-default.spec.mjs` and `tests/copy-resolve.spec.mjs` cover target selection, repeated copies across routes, custom targets, stale tabs, clipboard failures and changes during a copy.
 - `tests/shortcuts.spec.mjs` covers Copy, saving a note, browser shortcuts and zip downloads.
 - `tests/toolbar.spec.mjs`: logo clicks, pointer jitter, mouse and touch dragging, corner snapping, keyboard movement, focus, shortcuts, accessible labels and collapse animations.
 - `tests/narrow.spec.mjs`: both sides at 320, 375, 414 and 768px, including 44px touch targets, compact menu actions, Clear open notes through Batch, popover placement and resizing.
@@ -534,7 +545,7 @@ Set `HITMARK_SCREENSHOTS_DIR` to write fresh screenshots elsewhere without chang
 ## Known limitations
 
 - **Pin placement** picks among four quadrants around the anchor (pushed outward along the diagonal, with a thin leader, when all of them would cover text). On dense text a body may still touch a neighbouring line; it never covers the line under the point unless every option does. Obstacles are measured with `elementsFromPoint` + `Range.getClientRects` near the anchor and cached until the page's text or structure changes.
-- **Copy for chat** HTML flavour: whether images show up depends on the paste target's rich-text support. Videos are referenced by name only, never inlined. Images over 8 MB are not inlined.
+- **Copy** can show inline images only when the paste target supports rich text. Videos are referenced by name only, never inlined. Images over 8 MB are not inlined.
 - Change detection compares selector, visible text and size, not position (sticky and scroll-linked elements move without code changes). A style-only change that keeps the size (e.g. colour) is not flagged. HMR is detected through the DOM mutations it causes; there is no bundler hook.
 - **Copy files** is macOS-only and has only been verified headless through the companion. Pasting into specific chat apps was not tested.
 - React component names come from `__reactFiber$` (best effort, minified in production), `data-component` or `data-sentry-component`. Vue 3 and Svelte dev builds are detected; this was not exercised in the tests because the demo is vanilla.

@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { ready, toastMessage, toastText, ui } from './helpers.mjs';
 
-const item = (page) => page.getByRole('menuitemradio', { name: 'Copy for chat & resolve', exact: true });
+const item = (page) => page.getByRole('menuitemradio', { name: 'Copy & Resolve', exact: true });
 const menu = (page) => ui(page, '.send .more').click();
 const state = (page) => page.evaluate(() => {
   const app = window.__hitmark.instance;
@@ -39,30 +40,69 @@ test('keyboard menu action focuses Undo and keeps the selected target', async ({
   await add(page, 'Keyboard');
   await menu(page);
   await expect(item(page)).toHaveAttribute('data-action', 'copy-resolve');
-  await expect(item(page)).toContainText('Copies all open notes, then moves unchanged notes to History');
+  await expect(item(page)).toContainText('Copy, then move unchanged notes to History');
   await ui(page, '.menu .mi').first().focus();
   await page.keyboard.press('ArrowUp');
   await expect(item(page)).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(ui(page, '.send .go')).toHaveText('Copy for chat & resolve');
+  await expect(ui(page, '.send .go')).toHaveText('Copy & Resolve');
   await ui(page, '.send .go').press('Enter');
   await toastText(page, 'Copied and resolved 1 note');
   await expect(ui(page, '.toast .btn').first()).toBeFocused();
   expect((await state(page)).target).toBe('chat-resolve');
 });
 
-test('ordinary chat copy leaves the round and notes open', async ({ page }) => {
+test('repeating Copy keeps the round open and writes the same notes again without a prompt', async ({ page }) => {
   await add(page, 'Still here');
+  await add(page, 'Also here');
   await menu(page);
   await ui(page, '[data-target="chat"]').click();
-  await ui(page, '.send .go').click();
-  await toastMessage(page, 'Copied 1 note');
+  for (const n of [1, 2]) {
+    await page.evaluate(() => navigator.clipboard.writeText('untouched'));
+    await ui(page, '.send .go').click();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => window.__hitmark.round().copies)).toBe(n);
+    await toastMessage(page, 'Copied 2 notes');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/Still here[\s\S]*Also here/);
+  }
   const b = await state(page);
   expect(b.round).toBe(1);
-  expect(b.annotations[0].copiedAt).toBeTruthy();
-  expect(b.annotations[0].resolved).toBeFalsy();
+  expect(b.copies.map(c => [c.target, c.label, c.scope, c.n])).toEqual(Array(2).fill(['chat', 'Copy', 'all', 2]));
+  expect(b.annotations.map(a => a.number)).toEqual([1, 2]);
+  expect(b.annotations.every(a => a.copiedAt === b.copies[1].at && a.fp && !a.resolved)).toBe(true);
   expect(b.history).toEqual([]);
 });
+
+async function mixedRoutes(page) {
+  await add(page, 'Already copied');
+  await add(page, 'Archived');
+  await page.evaluate(() => window.__hitmark.copy('chat'));
+  await page.evaluate(() => window.__hitmark.resolve(2));
+  await page.evaluate(() => history.pushState({}, '', '?two'));
+  await add(page, 'Added later');
+}
+
+async function expectOpenNotes(page) {
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.__hitmark.round().copies)).toBe(2);
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toContain('Routes covered: `/demo/` (1 note) · `/demo/?two` (1 note)');
+  expect(text.match(/^## \d+\./gm)).toEqual(['## 1.', '## 3.']);
+  expect(text).toContain('Already copied');
+  expect(text).toContain('Added later');
+  expect(text).not.toContain('Archived');
+  const b = await state(page);
+  expect(b.copies[1]).toMatchObject({ scope: 'all', n: 2 });
+  expect(b.history[0].annotations.map(a => a.number)).toEqual([2]);
+}
+
+for (const key of ['ControlOrMeta+Enter', 'Shift+C']) {
+  test(`${key} copies previously copied and new open notes across routes`, async ({ page }) => {
+    await mixedRoutes(page);
+    await page.keyboard.press(key);
+    await expectOpenNotes(page);
+  });
+}
 
 test('all routes copy in order and Undo restores open notes with the copy record on disk', async ({ page }) => {
   await add(page, 'First route');
@@ -97,7 +137,7 @@ test('clipboard failure leaves the draft unmarked', async ({ page }) => {
     document.execCommand = () => false;
   });
   await copy(page);
-  await toastText(page, 'Copy for chat failed');
+  await toastText(page, 'Copy failed');
   const b = await state(page);
   expect(b).toMatchObject({ round: 1, history: [] });
   expect(b.copiedAt || b.annotations[0].copiedAt || b.annotations[0].resolved).toBeFalsy();
@@ -165,6 +205,27 @@ test('archive failure leaves copied notes open after reload', async ({ page }) =
   expect(b.copies).toHaveLength(1);
 });
 
+test('Copy & Resolve keeps an edit saved in another tab during the clipboard write', async ({ page, context }) => {
+  await add(page, 'Before');
+  await pending(page);
+  const other = await context.newPage();
+  await other.goto('/demo/');
+  await ready(other);
+  await other.evaluate(() => {
+    const app = window.__hitmark.instance;
+    app.batch.annotations[0].note = 'After';
+    return app.flush();
+  });
+  await page.bringToFront();
+  await page.evaluate(() => window.finishCopy());
+  await toastText(page, 'Notes changed in another tab');
+  await page.reload();
+  await ready(page);
+  const b = await state(page);
+  expect(b.annotations.map(a => [a.number, a.note, !!a.copiedAt])).toEqual([[1, 'After', false]]);
+  expect(b.history).toEqual([]);
+});
+
 test('another tab resolving all notes during copy prevents a second archive', async ({ page, context }) => {
   await add(page, 'Keep open');
   await pending(page);
@@ -187,6 +248,35 @@ test('another tab resolving all notes during copy prevents a second archive', as
 
 test.describe('compact toolbar', () => {
   test.use({ hasTouch: true, viewport: { width: 360, height: 720 } });
+  test('More → Copy or export → Copy waits for a tap and includes both routes', async ({ page }) => {
+    await mixedRoutes(page);
+    await ui(page, '[data-action="overflow"]').tap();
+    await ui(page, '[data-more="targets"]').tap();
+    await page.getByRole('menuitemradio', { name: 'Copy', exact: true }).tap();
+    expect((await state(page)).copies).toHaveLength(1);
+    await ui(page, '.send .go').tap();
+    await expectOpenNotes(page);
+  });
+
+  test('More → Copy or export → Export downloads both routes with stable numbers', async ({ page }) => {
+    await mixedRoutes(page);
+    await ui(page, '[data-action="overflow"]').tap();
+    await ui(page, '[data-more="targets"]').tap();
+    await page.getByRole('menuitemradio', { name: 'Export', exact: true }).tap();
+    expect((await state(page)).copies).toHaveLength(1);
+    const download = page.waitForEvent('download');
+    await ui(page, '.send .go').tap();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    const zip = await download;
+    await toastMessage(page, `Exported ${zip.suggestedFilename()}`);
+    const json = JSON.parse(execFileSync('unzip', ['-p', await zip.path(), 'batch.json'], { encoding: 'utf8' }));
+    expect(json.scope).toBe('all');
+    expect(json.annotations.map(a => [a.number, a.route, a.note])).toEqual([
+      [1, '/demo/', 'Already copied'], [3, '/demo/?two', 'Added later'],
+    ]);
+    expect((await state(page)).copies[1]).toMatchObject({ label: 'Export', target: 'zip', n: 2, scope: 'all' });
+  });
+
   test('tap through More and Copy or export', async ({ page }) => {
     await add(page, 'Mobile');
     await ui(page, '[data-action="overflow"]').tap();

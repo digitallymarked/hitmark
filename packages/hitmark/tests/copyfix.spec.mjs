@@ -249,7 +249,7 @@ test('attachments are all references (no role chip); attachments stored as captu
   expect(json.annotations[0].attachments.some((a) => 'role' in a)).toBe(false);
   expect('screenshot' in json).toBe(false);
 
-  await test.step('Copy for chat carries all four files; Clear keeps the blobs for undo, leaving the page frees them', async () => {
+  await test.step('Copy carries all four files; Clear keeps the blobs for undo, leaving the page frees them', async () => {
     await page.evaluate(() => (window.__hitmark.instance.companionUrl = 'http://127.0.0.1:9'));
     await page.evaluate(() => window.__hitmark.copy('chat'));
     const clip = await clipboard(page);

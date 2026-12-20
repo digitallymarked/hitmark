@@ -44,7 +44,7 @@ test('one click archives all open comments without copying or opening a menu, Un
     navigator.clipboard.writeText = navigator.clipboard.write = async () => window.calls.push('clipboard');
     document.execCommand = (cmd) => window.calls.push(cmd);
     const observer = new MutationObserver((records) => window.calls.push(...records.map((r) => r.target.className)));
-    for (const el of [app.menu, app.omenu, app.confirmEl]) observer.observe(el, { attributeFilter: ['data-open'] });
+    for (const el of app.shadow.querySelectorAll('.menu, .omenu, [role=alertdialog]')) observer.observe(el, { attributeFilter: ['data-open'] });
     return app.history.length;
   });
   await resolve(page).click();

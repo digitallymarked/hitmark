@@ -3,7 +3,7 @@
 //   node scripts/record-clear-fixed.mjs        (needs dist/ built: npm run build)
 //
 // Serves a TEMPORARY COPY of the frozen fixture tests/fixtures/demo/index.html on 127.0.0.1:4995 (demo/index.html is never touched).
-// Three text edits + one area over the Amount column, Copy for chat. Then the temp source
+// Three text edits + one area over the Amount column, then Copy. The temp source
 // file is edited on disk the way an LLM would apply the feedback (2 of the 3 text edits, and the
 // Amount column), the page reloads, and the prompt appears: Review and Resolve all fixed.
 //
@@ -238,7 +238,7 @@ async function scenario(page, film) {
   await press('ControlOrMeta+Enter', 350);
   await press('Escape', 200);
   await film.hold(500);
-  await film.caption('Copy for chat, paste it to the LLM');
+  await film.caption('Choose Copy, then paste the notes into chat');
   await film.click(...(await centerOf('hm:.send .go')), 500);
   await film.hold(1600);
 

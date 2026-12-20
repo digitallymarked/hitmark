@@ -22,7 +22,7 @@ const SPRING_POP =
 // red is reserved for annotations.
 const CHROME_LIGHT = /* css */ `
   /* Spec: chrome-tokens-spec.md (product designer). Light chrome, normally over a dark page. */
-  --bg: rgba(255, 255, 255, 0.9);          /* panels, popover, menu, toast, confirm, fixp */
+  --bg: rgba(255, 255, 255, 0.9);          /* panels, popover, menu, toast, fixp */
   --bg-bar: rgba(255, 255, 255, 0.8);      /* toolbar shell: icons only, glassiest */
   --bg-solid: #ffffff;
   --bg-raised: #ffffff;                    /* tooltip (solid), selected seg/tab, no-blur fallback */
@@ -316,6 +316,8 @@ kbd {
 .send { display: flex; align-items: center; height: 32px; border-radius: 9px; background: var(--fg); color: var(--bg-solid); margin-left: 2px; }
 .send > button { height: 32px; display: flex; align-items: center; gap: 6px; color: inherit; border-radius: 9px; transition: opacity 120ms ease, transform 160ms var(--ease-out); }
 .send .go { padding: 0 8px 0 10px; font-size: 12px; font-weight: 500; white-space: nowrap; border-radius: 9px 0 0 9px; }
+/* Keep the full toolbar's original hit area and compact breakpoint for short labels. */
+.toolbar:not([data-compact]) .send:not([data-guest]) .go { min-width: 118px; justify-content: center; }
 :host([data-review-idle]) { display: none !important; }
 .send[data-guest] .go { border-radius: 9px; }
 .send .go .tname { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
@@ -659,7 +661,7 @@ kbd {
 .mi { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 9px; color: var(--fg); text-align: left; }
 .mi > .ic { color: var(--fg2); align-self: flex-start; margin-top: 1px; }
 .mi .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.mi .t, .mi .action-title { font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.mi .t { font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
 .mi .d { color: var(--fg3); font-size: 11px; line-height: 14px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .mi .ck { width: 16px; height: 16px; flex: none; color: var(--fg); }
 .mi:focus-visible, .mi:hover { background: var(--row-hover); }
@@ -675,7 +677,7 @@ kbd {
 .seg button[aria-checked="true"] { background: var(--bg-raised); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,0.08), inset 0 0 0 1px var(--line); }
 .seg button:focus-visible { box-shadow: var(--ring); }
 
-/* Round state: tags in the list, section headings, confirm dialog. */
+/* Round state: tags in the list and section headings. */
 .tag { display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border-radius: 5px; font-size: 10px; line-height: 16px; font-weight: 500; background: var(--row-on); color: var(--fg2); white-space: nowrap; }
 .tag[data-tone="changed"] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--hm-changed); }
 .tag[data-tone="changed"]::before { content: ""; width: 6px; height: 6px; border-radius: 9px; background: var(--hm-changed); }
@@ -690,11 +692,6 @@ kbd {
 .irow { display: flex; align-items: flex-start; gap: 4px; }
 .irow > .item { flex: 1; min-width: 0; }
 .irow > .ib { margin-top: 6px; flex: none; }
-.confirm { width: 320px; max-width: calc(100vw - 16px); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
-.confirm b { font-size: 13px; line-height: 18px; font-weight: 600; }
-.confirm p { margin: 0; font-size: 12px; line-height: 17px; color: var(--fg2); }
-.confirm .opts { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
-.confirm .opts .btn { justify-content: center; }
 
 /* ---------- Clear fixed items prompt ----------
    Neutral chrome (never annotation red). Positioned instantly with the untransitioned translate of
