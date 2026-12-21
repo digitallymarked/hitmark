@@ -6040,13 +6040,13 @@ kbd {
             { class: "empty" },
             h("b", null, this.guest ? "Point, describe, share" : "Point, describe, copy"),
             this.guest ? "Notes stay here until you choose to share them." : "Open notes appear here. Resolved notes move to History.",
-            h(
+            this.guest ? h(
               "div",
               { class: "steps" },
               h("div", { class: "row" }, h("span", { class: "n" }, "1"), "Point at a spot or drag an area", h("kbd", null, "C")),
-              h("div", { class: "row" }, h("span", { class: "n" }, "2"), this.guest ? "Describe it, optionally attach an image" : "Describe it, paste or drop files", h("kbd", null, `${modKey}V`)),
-              h("div", { class: "row" }, h("span", { class: "n" }, "3"), this.guest ? "Preview and share feedback" : this.defaultChoice().label, h("kbd", null, modEnter))
-            )
+              h("div", { class: "row" }, h("span", { class: "n" }, "2"), "Describe it, optionally attach an image", h("kbd", null, `${modKey}V`)),
+              h("div", { class: "row" }, h("span", { class: "n" }, "3"), "Preview and share feedback", h("kbd", null, modEnter))
+            ) : null
           )
         );
       } else {
