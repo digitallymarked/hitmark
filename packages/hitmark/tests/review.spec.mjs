@@ -457,3 +457,26 @@ test('guest resolves locally and shares only notes still open after reload', asy
   await page.keyboard.press('ControlOrMeta+Enter');
   expect((await downloadPacket(page)).notes.map(a => a.note)).toEqual(['Share this']);
 });
+
+test('guest area dragged to the page edge and resized stays shareable', async ({ page }) => {
+  await openPage(page, '/billing');
+  await mount(page, 'mountGuestReview');
+  await page.getByRole('button', { name: 'Add feedback' }).click();
+  await page.keyboard.press('c');
+  const drag = async (x, y, toX, toY) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(toX, toY, { steps: 4 });
+    await page.mouse.up();
+  };
+  await drag(60, 200, 220, 320);
+  await writeNote(page, 'Adjust the margins');
+  await save(page);
+  await drag(150, 260, 20, 300);
+  await expect.poll(() => page.evaluate(() => window.guestInstance.batch.annotations[0].area.x), { timeout: 1500 }).toBe(0);
+  await drag(160, 360, 185, 375);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Share feedback' }).click();
+  const packet = await downloadPacket(page);
+  expect(packet.notes.map(n => n.area)).toEqual([{ x: 0, y: 240, w: 185, h: 135 }]);
+});

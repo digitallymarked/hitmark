@@ -410,6 +410,23 @@ kbd {
 .outline[data-mark][data-hover],
 .root:not([data-mode]):not([data-collapsed]) .outline[data-mark]:hover { border-style: solid; box-shadow: 0 0 0 1px var(--hm-annotation); }
 .catcher[data-area] { cursor: pointer; }
+.catcher[data-mode="point"] { touch-action: pinch-zoom; }
+.catcher[data-mode="point"][data-area] { cursor: grab; }
+.area-handles { position: fixed; left: 0; top: 0; pointer-events: none; }
+/* On small screens even an inset popover can meet the edge of a large area. */
+.area-handles:has(~ .pop[data-open]) { z-index: 2; }
+.root:is([data-marks-hidden], [data-peek], [data-collapsed]) .area-handles { display: none; }
+.area-handle {
+  position: absolute; translate: -50% -50%; width: 24px; height: 24px;
+  display: grid; place-items: center; pointer-events: auto; touch-action: none;
+}
+.area-handle::after {
+  content: ""; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--hm-annotation-fill); box-shadow: 0 0 0 1.5px white, 0 0 0 2px #222;
+}
+@media (pointer: coarse) {
+  .area-handle { width: 44px; height: 44px; }
+}
 
 /* ---------- Pins ---------- */
 .pins { isolation: isolate; }
