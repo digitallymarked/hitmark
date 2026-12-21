@@ -1,4 +1,4 @@
-// Site chrome: the Human / Agent switch, copy buttons and tabs.
+// Site chrome: the Human / Agent switch, code copy buttons and tabs.
 
 const choices = document.querySelectorAll<HTMLInputElement>('input[name="audience"]');
 function syncAudience() {
@@ -23,21 +23,6 @@ for (const input of choices) {
 window.addEventListener('popstate', syncAudience);
 window.addEventListener('hashchange', syncAudience);
 window.addEventListener('pageshow', syncAudience);
-
-// Copy buttons on code blocks.
-for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
-  btn.addEventListener('click', async () => {
-    const node = btn.closest('.code')?.querySelector('pre code');
-    try {
-      await navigator.clipboard.writeText(node?.textContent ?? '');
-      btn.textContent = 'Copied';
-    } catch {
-      btn.textContent = 'Press ⌘C';
-      if (node) getSelection()?.selectAllChildren(node);
-    }
-    setTimeout(() => (btn.textContent = 'Copy'), 1600);
-  });
-}
 
 // Copy icons on highlighted code: copy the snippet in the visible panel, confirm or explain a failure.
 const pasteKey = /mac|iphone|ipad/i.test(navigator.platform) ? '⌘C' : 'Ctrl+C';

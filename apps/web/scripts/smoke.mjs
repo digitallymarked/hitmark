@@ -1,6 +1,6 @@
-// npm run web:test · set SHOTS_DIR for render evidence (full pages, cards, docked panels, entrance frames).
+// npm run web:test · set SHOTS_DIR for render evidence (full pages, cards, docked panels, entrance and replay frames).
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
@@ -14,6 +14,7 @@ const url = server.base;
 const guide = await (await fetch(url + '/llms.txt')).text();
 assert.match(guide, /^# hitmark/);
 assert.match(guide, /npm install -D hitmark/);
+assert.equal(guide, await readFile(new URL('../src/content/agent.md', import.meta.url), 'utf8'), '/llms.txt is not the raw guide');
 const block = lang => guide.split('```' + lang + '\n')[1].split('```')[0].trim();
 const host = 'hitmark-overlay';
 const LIST = '[data-dock=list]';
@@ -81,6 +82,25 @@ const dotCenter = page => page.locator(host).evaluate(node => {
 });
 const entranceState = page => page.evaluate(() => document.querySelector('hitmark-overlay')?.dataset.entrance ?? null);
 const periodBox = page => page.locator('.hero-period').evaluate(node => node.getBoundingClientRect().toJSON());
+// The painted dot of the period (Geist's ink: .112em in, .245em above the line box bottom), plus an offset.
+const periodDot = (page, dx = 0, dy = 0) => page.locator('.hero-period').evaluate((node, [dx, dy]) => {
+  const r = node.getBoundingClientRect();
+  const fs = parseFloat(getComputedStyle(node).fontSize);
+  return { x: r.left + 0.112 * fs + dx, y: r.bottom - 0.245 * fs + dy };
+}, [dx, dy]);
+// Everything a replay must leave alone: the notes, their pins, the docks, the saved toolbar state.
+const sdkSnapshot = page => page.evaluate(key => {
+  const root = document.querySelector('hitmark-overlay').shadowRoot;
+  const list = document.querySelector('[data-dock=list]').shadowRoot;
+  return {
+    hosts: document.querySelectorAll('hitmark-overlay').length,
+    pins: [...root.querySelectorAll('.pin')].map(p => [p.dataset.kind, ...Object.values(p.getBoundingClientRect().toJSON()).map(Math.round)]),
+    items: [...list.querySelectorAll('.panel-body .item')].map(n => n.textContent),
+    ui: localStorage.getItem(key),
+    headline: document.querySelector('#headline').textContent,
+    hero: document.querySelector('.hero').getBoundingClientRect().toJSON(),
+  };
+}, UI_KEY);
 
 // The entrance under a paused page clock: rAF, timers and performance.now advance 16 ms per step.
 async function entrance(name, { width = 1440, scheme = 'light', ui, during } = {}) {
@@ -120,7 +140,7 @@ async function entrance(name, { width = 1440, scheme = 'light', ui, during } = {
   assert.equal(tb.origin, '');
   assert.deepEqual(rec.shifts, [], `${name}: layout shifted`);
   assert.deepEqual(errors, []);
-  return { page, rec, trace, tb, sheet };
+  return { page, errors, rec, trace, tb, sheet };
 }
 
 function flightChecks(name, trace, dot, period, view = { width: 1440, height: 900 }) {
@@ -141,6 +161,45 @@ function flightChecks(name, trace, dot, period, view = { width: 1440, height: 90
   assert(over > 1.5 && over < 12, `${name}: overshoot ${over.toFixed(2)}px`);
   assert(Math.hypot(burst.at(-1).x - dot.x, burst.at(-1).y - dot.y) < 0.75, `${name}: burst did not settle on the dot`);
   return { frames: flight.length, bow: +(bow / len).toFixed(3), overshoot: +over.toFixed(2) };
+}
+
+// A replay from the period, stepped on the paused page clock: the same flight, burst and native
+// expansion as the first load. `during` may press again mid-run. Returns the last run's trace.
+async function replay(page, name, trigger, { during, shotsAs } = {}) {
+  const before = await sdkSnapshot(page);
+  await page.evaluate(() => { window.__entranceTrace = []; Object.assign(window.__rec, { canvas: 0, frames: [], periodHidden: 0 }); });
+  await trigger();
+  assert.equal(await entranceState(page), 'flight', `${name}: replay did not start`);
+  let maxCanvas = 0;
+  let step = 0;
+  for (let state; (state = await entranceState(page)) !== 'done' && state !== 'skipped'; step++) {
+    assert(step < 400, `${name}: replay never finished`);
+    if (during) await during(page, step);
+    maxCanvas = Math.max(maxCanvas, await page.locator('canvas').count());
+    if (shotsAs && step % 6 === 0 && step < 90) await page.screenshot({ path: join(shots, `${shotsAs}-${String(step).padStart(3, '0')}.png`) });
+    await page.clock.runFor(16);
+  }
+  assert.equal(await entranceState(page), 'done', `${name}: replay was cut short`);
+  await page.clock.runFor(1000);
+  if (shotsAs) await page.screenshot({ path: join(shots, `${shotsAs}-end.png`) });
+  const rec = await page.evaluate(() => window.__rec);
+  assert.equal(maxCanvas, 1, `${name}: ${maxCanvas} entrance canvases at once`);
+  for (const f of rec.frames) if (f.state === 'flight') assert.equal(f.visibility, 'hidden', `${name}: toolbar painted during the replay flight`);
+  assert(rec.periodHidden > 0, `${name}: the period never flew`);
+  assert.equal(await page.locator('canvas').count(), 0, `${name}: canvas left behind`);
+  await expect(page.locator('.hero-period')).toHaveCSS('visibility', 'visible');
+  await expect(page.locator('.hero-period')).toHaveCSS('opacity', '1');
+  const tb = await page.locator(host).evaluate(node => {
+    const t = node.shadowRoot.querySelector('.toolbar');
+    return { visibility: getComputedStyle(t).visibility, collapsed: t.hasAttribute('data-collapsed'), origin: t.style.transformOrigin, inert: node.shadowRoot.querySelector('.tbar-tools').inert, ind: node.shadowRoot.querySelector('.tbar-ind').style.visibility };
+  });
+  assert.deepEqual({ ...tb, collapsed: undefined, inert: undefined }, { visibility: 'visible', origin: '', ind: '', collapsed: undefined, inert: undefined }, `${name}: toolbar stuck ${JSON.stringify(tb)}`);
+  assert.equal(tb.inert, tb.collapsed, `${name}: toolbar tools inert ${tb.inert} while collapsed ${tb.collapsed}`);
+  assert.deepEqual(await sdkSnapshot(page), before, `${name}: replay changed SDK data, pins, docks or layout`);
+  assert.deepEqual(rec.shifts, [], `${name}: layout shifted`);
+  const trace = await page.evaluate(() => window.__entranceTrace);
+  const last = trace.findLastIndex((p, i) => i && p.t < trace[i - 1].t);
+  return { trace: last > 0 ? trace.slice(last) : trace, tb, steps: step };
 }
 
 async function entranceSuite() {
@@ -239,6 +298,100 @@ async function entranceSuite() {
     await page.close();
     out.push('interrupt by pointer');
   }
+  // Replay: the period is a button that replays the whole entrance on every press, by mouse, key and
+  // touch, also mid-run, without touching the notes, the docks or the saved toolbar state.
+  {
+    const name = 'replay 1440';
+    const { page, errors } = await entrance(name);
+    const button = page.locator('.hero-replay');
+    await expect(button).toHaveAccessibleName('Replay toolbar entrance');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('Hit your mark.');
+    await expect(button).toHaveCSS('cursor', 'pointer');
+    // A generous 44px target centred on the dot; the visible heading is untouched.
+    const hit = await page.evaluate(([x, y]) => [[0, 0], [-18, 0], [18, 0], [0, -18], [0, 18]].map(([dx, dy]) => document.elementFromPoint(x + dx, y + dy)?.closest('.hero-replay') != null), Object.values(await periodDot(page)));
+    assert.deepEqual(hit, [true, true, true, true, true], `${name}: hit area ${hit}`);
+    const pseudo = await button.evaluate(n => { const s = getComputedStyle(n, '::before'); return [s.width, s.height]; });
+    assert.deepEqual(pseudo, ['44px', '44px']);
+    const dot = await dotCenter(page);
+    const click = async () => { const p = await periodDot(page, 16, -12); await page.mouse.click(p.x, p.y); };
+    let run = await replay(page, `${name} click`, click, { shotsAs: shots && 'replay-1440-light' });
+    const m = flightChecks(`${name} click`, run.trace, dot, await periodBox(page));
+    assert.equal(run.tb.collapsed, false, `${name}: toolbar did not reopen`);
+    // Rapid repeat: each press restarts the flight from the period; one flier at a time, never stuck.
+    let presses = 0;
+    run = await replay(page, `${name} rapid`, click, { during: async (p, step) => { if ([3, 6, 9, 20, 41].includes(step)) { presses++; await click(); } } });
+    assert.equal(presses, 5);
+    flightChecks(`${name} rapid`, run.trace, dot, await periodBox(page));
+    // Keyboard: Enter and Space on the focused button, focus stays on it.
+    await button.focus();
+    await expect(button).toBeFocused();
+    run = await replay(page, `${name} Enter`, () => page.keyboard.press('Enter'), { during: async (p, step) => step === 15 && p.keyboard.press('Enter') });
+    flightChecks(`${name} Enter`, run.trace, dot, await periodBox(page));
+    run = await replay(page, `${name} Space`, () => page.keyboard.press(' '));
+    flightChecks(`${name} Space`, run.trace, dot, await periodBox(page));
+    await expect(button).toBeFocused();
+    if (shots) await page.screenshot({ path: join(shots, 'replay-focus-1440-light.png') });
+    assert.deepEqual(errors, []);
+    await page.close();
+    out.push(`replay click ${JSON.stringify(m)} · rapid x5 · Enter · Space`);
+  }
+  for (const scheme of ['light', 'dark']) {
+    const name = `replay 390 touch ${scheme}`;
+    const { page, errors } = await entrance(name, { width: 390, scheme });
+    const dot = await dotCenter(page);
+    const tap = async () => { const p = await periodDot(page, 14, 10); await page.touchscreen.tap(p.x, p.y); };
+    let run = await replay(page, name, tap, { shotsAs: shots && `replay-390-${scheme}` });
+    flightChecks(name, run.trace, dot, await periodBox(page), page.viewportSize());
+    run = await replay(page, `${name} rapid`, tap, { during: async (p, step) => [4, 12].includes(step) && tap() });
+    flightChecks(`${name} rapid`, run.trace, dot, await periodBox(page), page.viewportSize());
+    assert.equal(run.tb.collapsed, false);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+  out.push('replay 390 tap light/dark + rapid');
+  // A saved corner and collapsed state survive the replay.
+  {
+    const { page } = await entrance('replay saved tl collapsed', { ui: { corner: 'tl', collapsed: true } });
+    const run = await replay(page, 'replay saved tl collapsed', async () => { const p = await periodDot(page); await page.mouse.click(p.x, p.y); });
+    flightChecks('replay saved tl', run.trace, await dotCenter(page), await periodBox(page));
+    assert.equal(run.tb.collapsed, true, 'replay opened a saved collapsed toolbar');
+    await page.close();
+    out.push('replay keeps saved corner + collapsed');
+  }
+  // Switching to Agent mid-replay tears it down cleanly; back on Human the toolbar returns without a
+  // flight, and the period replays again. Programmatic clicks: no press that would skip it first.
+  {
+    const name = 'replay agent switch';
+    const { page, errors } = await entrance(name);
+    const before = await sdkSnapshot(page);
+    const p0 = await periodDot(page);
+    await page.mouse.click(p0.x, p0.y);
+    for (let i = 0; i < 10; i++) await page.clock.runFor(16);
+    assert.equal(await entranceState(page), 'flight');
+    await page.evaluate(() => document.querySelector('[value=agent]').click());
+    await page.screenshot(); // runs the rendering steps (ResizeObserver) under the paused clock
+    await page.clock.runFor(16);
+    await expect(page.locator(host)).toHaveCount(0);
+    assert.equal(await page.locator('canvas').count(), 0, `${name}: canvas left on Agent`);
+    assert.equal(await page.locator('.hero-period').evaluate(n => n.style.visibility), '', `${name}: period left hidden`);
+    await expect(page.locator('.agent-guide')).toBeVisible();
+    await page.evaluate(() => document.querySelector('[value=human]').click());
+    for (const started = Date.now(); !(await page.locator(`${host} .pin`).count());) {
+      assert(Date.now() - started < 10000, `${name}: toolbar never returned`);
+      await page.screenshot();
+      await page.clock.runFor(16);
+    }
+    await page.clock.runFor(1000);
+    assert.equal(await entranceState(page), null, `${name}: Human replayed the entrance by itself`);
+    await expect(page.locator(`${host} .toolbar`)).toHaveCSS('visibility', 'visible');
+    const run = await replay(page, `${name} again`, async () => { const p = await periodDot(page); await page.mouse.click(p.x, p.y); });
+    flightChecks(`${name} again`, run.trace, await dotCenter(page), await periodBox(page));
+    const after = await sdkSnapshot(page);
+    assert.deepEqual({ ...after, pins: after.pins.length }, { ...before, pins: before.pins.length }, `${name}: data changed across the switch`);
+    assert.deepEqual(errors, []);
+    await page.close();
+    out.push('replay through Agent switch');
+  }
   // Reduced motion: no flight, no canvas, the period never leaves; the toolbar fades in.
   for (const width of [1440, 390]) {
     const { page, errors } = await newPage({ width, scheme: 'light', reduced: true });
@@ -251,10 +404,21 @@ async function entranceSuite() {
     assert.equal(rec.inserted.visibility, 'visible');
     assert(rec.frames[0].opacity < 0.5, 'reduced motion: toolbar did not fade in');
     assert.deepEqual(rec.shifts, []);
+    // The replay respects it too: the same fade, no flight, on every press.
+    await page.evaluate(() => { window.__rec.frames = []; document.querySelector('hitmark-overlay').removeAttribute('data-entrance'); });
+    const p = await periodDot(page);
+    for (let i = 0; i < 3; i++) await (width < 768 ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
+    await expect(page.locator(host)).toHaveAttribute('data-entrance', 'reduced');
+    await page.waitForTimeout(400);
+    const again = await page.evaluate(() => window.__rec);
+    assert.equal(again.canvas, 0, 'reduced replay drew a canvas');
+    assert.equal(again.periodHidden, 0, 'reduced replay hid the period');
+    assert(again.frames.some(f => f.opacity < 0.5), 'reduced replay did not fade the toolbar');
+    await expect(page.locator(`${host} .toolbar`)).toHaveCSS('opacity', '1');
     assert.deepEqual(errors, []);
     await page.close();
   }
-  out.push('reduced motion fade');
+  out.push('reduced motion fade + replay');
   // Agent first: no toolbar and no entrance; switching to Human mounts the toolbar without the flight.
   {
     const { page, errors } = await newPage({ width: 1440, scheme: 'light' });
@@ -303,6 +467,7 @@ async function run(width, colorScheme) {
   await expect(el('.site-header input')).toHaveCount(2);
   await expect(el('#examples article h3')).toHaveText(['Point', 'Area', 'Copy edit', 'Batch and history', 'Copy or export']);
   await expect(el('h1.h-display')).toHaveText('Hit your mark.');
+  await expect(page.getByRole('button', { name: 'Replay toolbar entrance' })).toHaveCount(1);
   const pin = kind => `${host} button.pin[data-kind=${kind}]`;
   const pop = `${host} .pop[data-open]`;
   await expect(el(`${host} .pin`)).toHaveCount(3);
@@ -586,13 +751,24 @@ async function run(width, colorScheme) {
   for (const route of ['/agent', '/#agent']) {
     assert.equal((await page.goto(url + route)).status(), 200);
     await expect(el('[value=agent]')).toBeChecked();
-    await expect(el('.agent pre')).toBeVisible();
-    assert.equal(await el('.agent code').textContent(), guide);
+    await expect(el('.agent .agent-guide')).toBeVisible();
+    assert.equal(await el('.agent .agent-guide').textContent(), guide);
     await expect(el(host)).toHaveCount(0);
   }
+  // The raw guide sits on the page as plain text: no card, header or copy control, wrapped, selectable.
+  await expect(el('.agent :is(.code, .code-head, .code-card, button, [data-copy], code)')).toHaveCount(0);
+  assert.deepEqual(await el('.agent .agent-guide').evaluate(n => {
+    const cs = getComputedStyle(n);
+    const page = n.parentElement.getBoundingClientRect();
+    const r = n.getBoundingClientRect();
+    return { parent: n.parentElement.matches('section.agent'), white: cs.whiteSpace, border: cs.borderTopWidth, bg: cs.backgroundColor, radius: cs.borderTopLeftRadius, pad: cs.paddingLeft, select: cs.userSelect, overflow: n.scrollWidth <= n.clientWidth, inset: Math.round(r.left - page.left) === parseInt(getComputedStyle(n.parentElement).paddingLeft) };
+  }), { parent: true, white: 'pre-wrap', border: '0px', bg: 'rgba(0, 0, 0, 0)', radius: '0px', pad: '0px', select: 'auto', overflow: true, inset: true });
+  await el('.agent .agent-guide').evaluate(n => getSelection().selectAllChildren(n));
+  // Selection serialisation drops the file's final newline; textContent above is exact.
+  assert.equal(await page.evaluate(() => getSelection().toString()), guide.replace(/\n$/, ''), 'guide is not selectable as written');
+  await page.evaluate(() => getSelection().removeAllRanges());
+  await expect(el('.site-footer a[href="/llms.txt"]')).toHaveCount(1);
   await layout('agent');
-  await act('.agent [data-copy]');
-  await expect.poll(clip).toBe(guide);
   await act('[value=human]');
   await expect(el('#headline')).toHaveText('Mira at The Loft');
   await expect(el(host)).not.toHaveAttribute('data-entrance', /./);

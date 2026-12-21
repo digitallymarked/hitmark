@@ -29,7 +29,7 @@ const usage = [
 <Base title={title} description={description} path={agent ? '/agent' : '/'}>
   <div data-audience="human" class="wrap">
     <section class="hero">
-      <h1 class="h-display">Hit your mark<span class="hero-period">.</span></h1>
+      <h1 class="h-display" aria-label="Hit your mark.">Hit your mark<button type="button" class="hero-replay" aria-label="Replay toolbar entrance"><span class="hero-period">.</span></button></h1>
       <p class="lede"><strong>Point at your running UI, annotate it, and hand the notes to your coding agent.</strong> A drop-in overlay for any page. Zero runtime dependencies.</p>
     </section>
     <Examples />
@@ -51,9 +51,6 @@ const usage = [
   </div>
   <section data-audience="agent" class="wrap agent">
     <h1 class="sr-only">hitmark agent guide</h1>
-    <div class="code">
-      <div class="code-head"><span>hitmark.md</span><a href="/llms.txt">/llms.txt</a><button class="btn copy" data-copy aria-label="Copy agent guide">Copy</button></div>
-      <pre class="wrap-lines"><code>{guide}</code></pre>
-    </div>
+    <pre class="agent-guide">{guide}</pre>
   </section>
 </Base>

@@ -243,9 +243,14 @@ function reset(app) {
   app.showToast({ msg: 'Examples restored', detail: 'Resolved notes stay in History.' });
 }
 
-// The toolbar entrance plays once, when the page first loads on Human.
+// The toolbar entrance plays once, when the page first loads on Human, and again from the period.
 let entrance = !!get('[name=audience][value=human]')?.checked;
 let overlay;
+get('.hero-replay')?.addEventListener('click', () => {
+  if (!overlay || overlay.destroyed) return;
+  if (overlay.panel) overlay.togglePanel(null);
+  playEntrance(overlay, get('.hero-period'));
+});
 async function mount() {
   const app = overlay = new ExampleOverlay({ projectKey: 'hitmark.dev:examples:v2', targets: [json] }, docks);
   if (entrance) playEntrance(app, get('.hero-period'));

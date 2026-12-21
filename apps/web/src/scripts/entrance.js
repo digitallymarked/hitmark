@@ -2,7 +2,8 @@
 // the collapsed toolbar circle (measured from the SDK's own shell every frame), lands with a small
 // overshoot and a ring-and-particle burst. The SDK toolbar then springs in at that spot and opens
 // with its own expand transition. Any key or pointer press skips straight to the end state.
-// Reduced motion: no flight, the toolbar fades in.
+// Reduced motion: no flight, the toolbar fades in. Clicking the period replays it; a new run first
+// finishes the one in progress, so there is only ever one flier.
 
 // The SDK's indicator spring (k=1100, c=42): 7.4% overshoot, settles by 333ms.
 const SPRING_POP = 'linear(0, 0.123, 0.373, 0.631, 0.838, 0.975, 1.048, 1.074, 1.071, 1.054, 1.034, 1.017, 1.005, 0.998, 0.995, 0.994, 0.995, 0.997, 0.998, 0.999, 1)';
@@ -15,6 +16,7 @@ const REVEAL = 200; // the toolbar circle springs in as the disc hollows
 const EXPAND = 520; // then the SDK opens the toolbar
 const RESTORE = 600; // the heading gets its period back
 const PAIRS = 7;
+let running = null; // finish() of the run in progress
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const ease = x => 1 - (1 - clamp(x, 0, 1)) ** 3;
@@ -62,6 +64,7 @@ function center(el) {
 }
 
 export function playEntrance(app, period) {
+  running?.('skipped');
   const { toolbar, host } = app;
   const mark = state => (host.dataset.entrance = state);
   const box = period?.getBoundingClientRect();
@@ -266,10 +269,12 @@ export function playEntrance(app, period) {
   const finish = (state = 'done') => {
     if (done) return;
     done = true;
+    if (running === finish) running = null;
     cancelAnimationFrame(raf);
     clearTimeout(watchdog);
     removeEventListener('pointerdown', skip, true);
     removeEventListener('keydown', skip, true);
+    app.lifetime.signal.removeEventListener('abort', skip);
     canvas.remove();
     // Their end state is the element's own style, so cancelling lands exactly there.
     for (const a of anims) a.cancel();
@@ -326,7 +331,8 @@ export function playEntrance(app, period) {
 
   addEventListener('pointerdown', skip, true);
   addEventListener('keydown', skip, true);
-  app.lifetime.signal.addEventListener('abort', () => finish('skipped'), { once: true });
+  app.lifetime.signal.addEventListener('abort', skip, { once: true });
+  running = finish;
   const watchdog = setTimeout(() => finish('done'), 4000);
   mark('flight');
   raf = requestAnimationFrame(frame);
