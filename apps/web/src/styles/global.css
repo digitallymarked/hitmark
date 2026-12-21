@@ -45,14 +45,13 @@ code, pre, kbd, small { font-family: var(--mono); }
 :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .sr-only, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .wrap { max-width: 62rem; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 2rem); }
-.site-header { border-block-end: 1px solid var(--border); }
-.header-row, .footer-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.header-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .header-row { min-height: 4rem; }
 .lockup { display: block; height: 1.375rem; width: auto; max-width: 100%; }
 .brand { min-width: 0; }
 body:has([name=audience][value=human]:checked) .site-footer { padding-block-end: calc(4rem + env(safe-area-inset-bottom)); }
-.site-footer { margin-block-start: 4rem; border-block-start: 1px solid var(--border); }
-.footer-row { flex-wrap: wrap; font-size: .8125rem; color: var(--fg-muted); padding-block: 1.5rem; }
+.site-footer { margin-block-start: 4rem; }
+.footer-row { font-size: .8125rem; color: var(--fg-muted); padding-block: 1.5rem; }
 
 /* Coss segmented control, default size. Native radios own focus and selection. */
 .audience-switch {
@@ -127,8 +126,8 @@ article { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; pa
 @media (min-width: 48rem) {
   article { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 3rem; }
 }
-.example-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem; justify-content: space-between; padding-block-end: 1.75rem; }
-.example-heading h2 { padding: 0; }
+.example-heading, .section-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem; justify-content: space-between; padding-block-end: 1.75rem; }
+:is(.example-heading, .section-heading) h2 { padding: 0; }
 .demo { min-width: 0; padding: 1.375rem; border-radius: 16px; border: 1px solid var(--border); background: var(--sheet); box-shadow: 0 2px 4px #00000008, 0 8px 24px #00000008; overflow-wrap: anywhere; }
 .demo p { font-size: .875rem; color: var(--fg-muted); }
 .track { display: grid; grid-template-columns: 3.75rem 1fr auto; align-items: center; gap: 1.25rem .875rem; }
@@ -144,20 +143,24 @@ article { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; pa
 .invite h4 { margin-block: 1.875rem .25rem; font-size: clamp(1.375rem, 3vw, 1.875rem); letter-spacing: -.04em; font-weight: 550; line-height: 1.2; }
 /* Docked SDK panels (scripts/tour.js). Sizes reserved up front from measured content, so loading or
    changing a panel never moves the page: the list has a fixed height and scrolls inside; the menu
-   keeps a minimum that fits its tallest state at each width. */
+   keeps a minimum that fits its tallest state (native 320px width, theme row, narrowest column at 48rem). */
 .sdk-dock { display: block; min-width: 0; max-width: 26rem; height: var(--dock-height, auto); min-height: var(--dock-min-height, 0); }
 .sdk-dock[data-dock=list] { --dock-height: 23.25rem; }
-.sdk-dock[data-dock=menu] { --dock-min-height: 25rem; }
-@media (min-width: 22.5rem) { .sdk-dock[data-dock=menu] { --dock-min-height: 22.75rem; } }
-@media (min-width: 48rem) { .sdk-dock[data-dock=menu] { --dock-min-height: 23.5rem; } }
+.sdk-dock[data-dock=menu] { --dock-min-height: 15.25rem; }
 @media (min-width: 64rem) {
   .sdk-dock[data-dock=list] { --dock-height: 20.25rem; }
-  .sdk-dock[data-dock=menu] { --dock-min-height: 21.75rem; }
 }
 .btn { border: 1px solid var(--border-strong); border-radius: 7px; padding: .375rem .625rem; font: 500 .8125rem/1.5 Geist, sans-serif; }
 @media (hover: hover) { .btn:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); } }
 @media (pointer: coarse) { .btn { min-height: 44px; } }
 #install { border-block-start: 1px solid var(--border); padding-top: 4rem; }
+/* The repo link beside the setup heading: the GitHub mark plus its visible owner/name. */
+.repo-link { display: inline-flex; align-items: center; gap: .5rem; min-height: 2rem; font-size: .875rem; font-weight: 500; color: var(--fg-muted); text-decoration: none; transition: color 150ms ease; }
+.repo-link svg { flex: none; width: 1rem; height: 1rem; }
+.repo-link:focus-visible { color: var(--fg); }
+@media (hover: hover) and (pointer: fine) { .repo-link:hover { color: var(--fg); text-decoration: underline; } }
+@media (pointer: coarse) { .repo-link { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .repo-link { transition: none; } }
 
 .setup { display: grid; gap: 3.5rem; max-width: 46rem; }
 .setup > section { display: grid; gap: .75rem; min-width: 0; }

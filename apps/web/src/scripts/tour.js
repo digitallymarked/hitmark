@@ -11,17 +11,10 @@ const headline = get('#headline');
 const resetButton = get('#reset');
 const docks = { list: get('[data-dock=list]'), menu: get('[data-dock=menu]') };
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const json = {
-  id: 'json', label: 'Copy JSON', description: 'batch.json',
-  async run(ctx) {
-    await ctx.clipboard.write({ 'text/plain': ctx.json() });
-    return { message: 'Copied JSON' };
-  },
-};
 
 // The SDK's own panels render inside the examples, each in its own shadow root with the SDK styles.
-// Only layout changes: the surfaces stay in the page flow, always open, at the dock's fixed size,
-// so nothing below them moves when they load or change.
+// Only layout changes: the surfaces stay in the page flow, always open, at their native width and the
+// dock's reserved height, so nothing below them moves when they load or change.
 const DOCK_CSS = `
 :host {
   position: relative !important; inset: auto !important; z-index: auto !important; display: block !important;
@@ -31,7 +24,7 @@ const DOCK_CSS = `
 .root { height: 100%; }
 .root[data-loading] .docked { opacity: 0; }
 .docked.float {
-  position: relative; width: 100%; max-width: none; max-height: none;
+  position: relative; max-width: 100%; max-height: none;
   opacity: 1; visibility: visible; translate: none; scale: 1; pointer-events: auto;
   transition: opacity 180ms ease;
 }
@@ -48,6 +41,8 @@ const DOCK_CSS = `
 class ExampleOverlay extends Hitmark {
   constructor(options, hosts) {
     super(options);
+    // A Copy default the SDK no longer offers (the site's old Copy JSON) falls back to Copy; save that.
+    if (this.store.loadUI().target !== this.ui.target) this.store.saveUI(this.ui);
     this.dockHosts = hosts;
     this.attachDocks();
   }
@@ -100,7 +95,6 @@ class ExampleOverlay extends Hitmark {
     this.inertSync.observe(this.host, { attributes: true, attributeFilter: ['inert'] });
     syncInert();
     this.applyTheme();
-    this.fitToolbar(this.safeArea());
   }
 
   async showDocks() {
@@ -121,13 +115,6 @@ class ExampleOverlay extends Hitmark {
       void getComputedStyle(root).color;
       root.removeAttribute('data-theme-switch');
     }
-  }
-
-  // The theme switch stays in the docked Copy menu, which is always on the page.
-  fitToolbar(sa) {
-    const margin = super.fitToolbar(sa);
-    if (this.dockRoots && this.themeSwitch.parentNode !== this.menu) this.menu.append(this.themeSwitch);
-    return margin;
   }
 
   // The toolbar's list and Copy-menu triggers bring the docked panel into view instead of a popover.
@@ -252,7 +239,7 @@ get('.hero-replay')?.addEventListener('click', () => {
   playEntrance(overlay, get('.hero-period'));
 });
 async function mount() {
-  const app = overlay = new ExampleOverlay({ projectKey: 'hitmark.dev:examples:v2', targets: [json] }, docks);
+  const app = overlay = new ExampleOverlay({ projectKey: 'hitmark.dev:examples:v2' }, docks);
   if (entrance) playEntrance(app, get('.hero-period'));
   entrance = false;
   await app.ready;

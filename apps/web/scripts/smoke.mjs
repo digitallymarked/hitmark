@@ -453,6 +453,31 @@ async function run(width, colorScheme) {
   const act = s => touch ? el(s).tap() : el(s).click();
   const clip = () => page.evaluate(() => navigator.clipboard.readText());
   const chrome = () => page.evaluate(() => [document.querySelector('hitmark-overlay'), ...document.querySelectorAll('.sdk-dock')].map(n => n.shadowRoot.querySelector('.root').dataset.chrome));
+  // Header and footer: no dividers; the footer is only the credit, with the name linked.
+  async function chromeChecks(view) {
+    await expect(el('.site-footer')).toHaveText('Created with care by Mark Markov.');
+    await expect(el('.site-footer a')).toHaveCount(1);
+    await expect(el('.site-footer a')).toHaveText('Mark Markov');
+    await expect(el('.site-footer a')).toHaveAttribute('href', 'https://digitallymarked.com');
+    await expect(el('.site-footer')).not.toContainText(/GitHub|npm|llms\.txt|MIT|licen[cs]e/i);
+    const lines = await page.evaluate(() => {
+      const edges = [];
+      for (const n of document.querySelectorAll('.site-header, .site-footer, .header-row, .footer-row, .site-footer p')) {
+        const cs = getComputedStyle(n);
+        for (const side of ['Top', 'Bottom']) if (parseFloat(cs[`border${side}Width`]) && cs[`border${side}Style`] !== 'none' && !/rgba\(.*, 0\)|transparent/.test(cs[`border${side}Color`])) edges.push(`${n.className || n.nodeName} ${side}`);
+      }
+      const main = document.querySelector('main');
+      const last = [...main.querySelectorAll(':scope > *')].filter(n => n.offsetHeight).at(-1);
+      const cs = getComputedStyle(last);
+      if (parseFloat(cs.borderBottomWidth)) edges.push('main last bottom');
+      return edges;
+    });
+    assert.deepEqual(lines, [], `${view}: divider lines in header/footer ${lines}`);
+    if (shots) {
+      await el('.site-footer').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(shots, `footer-${view}-${width}-${colorScheme}.png`) });
+    }
+  }
   async function layout(view) {
     await page.evaluate(() => document.fonts.ready);
     assert(await page.evaluate(() => {
@@ -480,20 +505,31 @@ async function run(width, colorScheme) {
   const tabs = `${LIST} [role=tab]`;
   await expect(el(items)).toHaveCount(3);
   await expect(el(count)).toHaveText('3 notes · 0 files');
-  await expect(el(`${MENU} [role=menu] .mi[data-target]`)).toHaveCount(4);
-  for (const dock of [LIST, MENU]) {
+  await expect(el(`${MENU} [role=menu] .mi[data-target]`)).toHaveCount(3);
+  for (const [dock, native] of [[LIST, 328], [MENU, 320]]) {
     await expect(el(`${dock} .docked`)).toHaveCSS('opacity', '1');
     const head = await el(`article:has(${dock}) header`).boundingBox();
     const box = await el(dock).boundingBox();
     assert(touch ? box.y >= head.y + head.height : box.x >= head.x + head.width, `${dock} not beside its copy`);
-    assert(box.width >= 280 && box.height >= 300, `${dock} too small`);
+    assert(box.width >= 280 && box.height >= 240, `${dock} too small`);
+    // The SDK's own surface at its native width (as the popover on main), never stretched to the dock.
+    const surface = await el(`${dock} .docked`).evaluate(n => [n.offsetWidth, n.offsetHeight]);
+    assert.equal(surface[0], Math.min(native, Math.floor(box.width)), `${dock} surface width ${surface[0]}`);
+    assert(surface[1] <= Math.ceil(box.height), `${dock} surface overflows its reserved box`);
   }
   await expect(el(tabs)).toHaveText(['Batch', 'History']);
-  // The menu offers Copy, Export, the site's JSON target and Copy & Resolve; companion targets stay API-only.
-  await expect(el(`${MENU} [role=menu] .mi[data-target] .t`)).toHaveText(['Copy', 'Export', 'Copy JSON', 'Copy & Resolve']);
-  await expect(el(`${MENU} :is([data-target=paths], [data-target=files], [data-scope])`)).toHaveCount(0);
+  // The native menu, exactly as on main without a companion: Copy, Export, then Copy & Resolve.
+  // No site-added targets (the old Copy JSON / batch.json row); companion targets stay API-only.
+  await expect(el(`${MENU} [role=menu] .mi[data-target] .t`)).toHaveText(['Copy', 'Export', 'Copy & Resolve']);
+  assert.deepEqual(await el(`${MENU} [role=menu] > *`).evaluateAll(n => n.map(e => e.dataset.target || e.getAttribute('role'))), ['chat', 'zip', 'separator', 'chat-resolve']);
+  await expect(el(`${MENU} :is([data-target=json], [data-target=paths], [data-target=files], [data-scope])`)).toHaveCount(0);
+  await expect(el(`${MENU} .menu`)).not.toContainText(/Copy JSON|batch\.json/);
   await expect(el(`${MENU} [data-target=chat]`)).toHaveAttribute('aria-checked', 'true');
-  await expect(el(`${MENU} [data-theme]`)).toHaveText(['Auto (inverse)', 'Light', 'Dark']);
+  // The theme override follows the SDK: in the Copy menu on a full toolbar, in More on a compact one.
+  const compact = await el(`${host} .toolbar`).evaluate(n => n.hasAttribute('data-compact'));
+  const themes = compact ? `${host} .omenu` : MENU;
+  await expect(el(`${themes} [data-theme]`)).toHaveText(['Auto (inverse)', 'Light', 'Dark']);
+  await expect(el(`${compact ? MENU : `${host} .omenu`} [data-theme]`)).toHaveCount(0);
   // No layout jump while the panels load: reserved boxes unchanged and no layout shift.
   const rec = await page.evaluate(() => window.__rec);
   const docks = await page.evaluate(() => [...document.querySelectorAll('.sdk-dock')].map(d => d.getBoundingClientRect().toJSON()));
@@ -611,18 +647,23 @@ async function run(width, colorScheme) {
   const go = `${host} .send .go`;
   const toast = `${host} .toast[data-open]`;
   await page.evaluate(() => navigator.clipboard.writeText('unchanged'));
-  await act(`${MENU} [data-target=json]`);
-  await expect(el(`${MENU} [data-target=json]`)).toHaveAttribute('aria-checked', 'true');
-  await expect(el(go)).toHaveAccessibleName(/^Copy JSON/);
-  await page.waitForTimeout(150);
-  assert.equal(await clip(), 'unchanged', 'choosing a target ran it');
-  await act(go);
-  await expect.poll(clip).toContain('Mira at The Loft');
-  const seed = JSON.parse(await clip());
-  assert.deepEqual(seed.annotations.map(n => n.kind), ['point', 'area', 'text']);
-  assert.equal(seed.annotations[1].targets.length, 7);
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  // Choosing Export or Copy & Resolve only sets the default: nothing is copied, saved or resolved.
+  for (const [id, name] of [['zip', /^Export/], ['chat-resolve', /^Copy & Resolve/]]) {
+    await act(`${MENU} [data-target=${id}]`);
+    await expect(el(`${MENU} [data-target=${id}]`)).toHaveAttribute('aria-checked', 'true');
+    await expect(el(`${MENU} [aria-checked=true][data-target]`)).toHaveCount(1);
+    await expect(el(go)).toHaveAccessibleName(name);
+    await page.waitForTimeout(150);
+    assert.equal(await clip(), 'unchanged', `choosing ${id} ran it`);
+    assert.equal(downloads, 0, `choosing ${id} downloaded`);
+    await expect(el(`${host} .pin`)).toHaveCount(3);
+  }
+  assert.equal(JSON.parse(await page.evaluate(key => localStorage.getItem(key), UI_KEY)).target, 'chat-resolve');
   await act(`${MENU} [data-target=chat]`);
   await expect(el(`${MENU} [data-target=chat]`)).toHaveAttribute('aria-checked', 'true');
+  await expect(el(go)).toHaveAccessibleName(/^Copy \(/);
   if (touch) await act(go);
   else {
     await el('#examples-title').click();
@@ -640,6 +681,8 @@ async function run(width, colorScheme) {
   assert.match(file('notes.md'), /Mira at The Loft/);
   assert.equal(file('attachments/*'), 'Sat and Sun');
   const notes = JSON.parse(file('batch.json')).annotations;
+  assert.deepEqual(notes.map(n => n.kind), ['point', 'area', 'text']);
+  assert.equal(notes[1].targets.length, 7);
   assert.equal(notes[0].targets[0].selector, '#duration');
   assert.equal(notes[1].note, 'Label weekends');
   assert.equal(notes[2].edit.after, 'Mira at The Loft');
@@ -647,12 +690,19 @@ async function run(width, colorScheme) {
     await el(`${MENU} [data-target=chat]`).focus();
     await page.keyboard.press('ArrowDown');
     await expect(el(`${MENU} [data-target=zip]`)).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(el(`${MENU} [data-target=chat-resolve]`)).toBeFocused();
   }
-  await act(`${MENU} [data-theme=${colorScheme}]`);
-  await expect(el(`${MENU} [data-theme=${colorScheme}]`)).toHaveAttribute('aria-checked', 'true');
+  const theme = async value => {
+    if (compact && !(await el(`${themes} [data-theme=${value}]`).isVisible())) await act(`${host} [data-action=overflow]`);
+    await act(`${themes} [data-theme=${value}]`);
+    await expect(el(`${themes} [data-theme=${value}]`)).toHaveAttribute('aria-checked', 'true');
+  };
+  await theme(colorScheme);
   assert.deepEqual(await chrome(), Array(3).fill(colorScheme));
-  await act(`${MENU} [data-theme=auto]`);
+  await theme('auto');
   assert.deepEqual(await chrome(), Array(3).fill(inverse));
+  if (compact) await page.keyboard.press('Escape');
   assert.equal(Math.round((await el(MENU).boundingBox()).height), Math.round(menuBox.height), 'docked menu changed height');
 
   // Clearing asks first, over the docked list; Resolve all moves notes to History and Undo brings them back.
@@ -690,8 +740,32 @@ async function run(width, colorScheme) {
   } else await act(`${host} [data-action=history]`);
   await expect.poll(() => el(LIST).evaluate(n => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })).toBe(true);
   await expect.poll(() => el(LIST).evaluate(n => !!n.shadowRoot.activeElement?.matches('.item, .history-note, .btn, [role=tab]'))).toBe(true);
+  // The Copy-menu trigger (chevron, or More > Copy or export) brings the docked native menu into view, focused on the default.
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  if (compact) {
+    await act(`${host} [data-action=overflow]`);
+    await expect(el(`${host} .omenu [data-more]`)).toHaveCount(3);
+    assert.deepEqual(await el(`${host} .omenu [data-more]`).evaluateAll(n => n.map(e => e.dataset.more)), ['eye', 'history', 'targets']);
+    await act(`${host} [data-more=targets]`);
+  } else await act(`${host} .send .more`);
+  await expect.poll(() => el(MENU).evaluate(n => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })).toBe(true);
+  await expect.poll(() => el(MENU).evaluate(n => !!n.shadowRoot.activeElement?.matches('[data-target][aria-checked=true]'))).toBe(true);
 
   // Install and Usage: one column, highlighted, tabbed; Copy takes exactly the visible snippet.
+  await chromeChecks('human');
+  // The repo link beside the setup heading: GitHub mark, visible owner/name, new tab.
+  const repo = el('#install .section-heading a.repo-link');
+  await expect(el('#install a[href^="https://github.com"]')).toHaveCount(1);
+  await expect(repo).toHaveAttribute('href', 'https://github.com/digitallymarked/hitmark');
+  await expect(repo).toHaveAttribute('target', '_blank');
+  await expect(repo).toHaveAttribute('rel', /\bnoopener\b/);
+  await expect(repo).toHaveAccessibleName('GitHub: digitallymarked/hitmark (opens in a new tab)');
+  await expect(repo).toBeVisible();
+  assert.equal(await repo.evaluate(n => { const c = n.cloneNode(true); c.querySelectorAll('.sr-only').forEach(s => s.remove()); return c.textContent.trim(); }), 'digitallymarked/hitmark');
+  assert(await repo.evaluate(n => [...n.querySelectorAll('.sr-only')].every(s => s.getBoundingClientRect().width <= 1)), 'repo link helper text is visible');
+  await expect(repo.locator('svg[aria-hidden=true] path')).toHaveCount(1);
+  const repoBox = await repo.boundingBox();
+  assert(repoBox.height >= (touch ? 44 : 32) && repoBox.x + repoBox.width <= width, `repo link box ${JSON.stringify(repoBox)}`);
   await expect(el('#install h3')).toHaveText(['Install', 'Usage']);
   await expect(el('#install')).not.toContainText('Run a round');
   const setup = await el('#install .setup > section').evaluateAll(n => n.map(s => s.getBoundingClientRect().toJSON()));
@@ -767,7 +841,7 @@ async function run(width, colorScheme) {
   // Selection serialisation drops the file's final newline; textContent above is exact.
   assert.equal(await page.evaluate(() => getSelection().toString()), guide.replace(/\n$/, ''), 'guide is not selectable as written');
   await page.evaluate(() => getSelection().removeAllRanges());
-  await expect(el('.site-footer a[href="/llms.txt"]')).toHaveCount(1);
+  await chromeChecks('agent');
   await layout('agent');
   await act('[value=human]');
   await expect(el('#headline')).toHaveText('Mira at The Loft');
@@ -798,10 +872,28 @@ async function run(width, colorScheme) {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
   await page.close();
-  console.log(`PASS ${width} ${colorScheme}: native pins, area, save/reload, attachment, resize, diff/revert, docked batch/history (live notes, tabs, keys, delete confirm over dock, resolve all, history, undo), docked copy menu (default choice, JSON, chat, ZIP, no companion targets, theme), toolbar to dock, code tabs with exact copy and failure, keyboard, routing, guide, no layout shift`);
+  console.log(`PASS ${width} ${colorScheme}: native pins, area, save/reload, attachment, resize, diff/revert, docked batch/history (live notes, tabs, keys, delete confirm over dock, resolve all, history, undo), native copy menu (Copy, Export, Copy & Resolve only; default choice without running, chat copy, ZIP with batch.json, arrow keys, no companion or site targets, native widths, theme in Copy menu or More), footer credit only, no header/footer dividers, repo link, toolbar to dock, code tabs with exact copy and failure, keyboard, routing, guide, no layout shift`);
+}
+
+// A saved Copy JSON default from the old site target falls back to Copy, in the UI and in storage.
+async function staleTarget() {
+  const { page, errors } = await newPage({ width: 1440, scheme: 'light', reduced: true, ui: { target: 'json', theme: 'auto' } });
+  await page.goto(url + '/');
+  await expect(page.locator(`${MENU} [role=menu] .mi[data-target] .t`)).toHaveText(['Copy', 'Export', 'Copy & Resolve']);
+  await expect(page.locator(`${MENU} [data-target=chat]`)).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator(`${host} .send .go`)).toHaveAccessibleName(/^Copy \(/);
+  await expect(page.locator(`${host} .send .go .tname`)).toHaveText('Copy');
+  await expect(page.locator(`${MENU} .menu`)).not.toContainText(/JSON|batch\.json/);
+  assert.equal(JSON.parse(await page.evaluate(key => localStorage.getItem(key), UI_KEY)).target, 'chat', 'stale json target kept in storage');
+  await page.reload();
+  await expect(page.locator(`${MENU} [data-target=chat]`)).toHaveAttribute('aria-checked', 'true');
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log('PASS stale saved Copy JSON default falls back to Copy (UI + storage)');
 }
 
 try {
+  await staleTarget();
   await entranceSuite();
   for (const scheme of ['light', 'dark']) for (const width of [1440, 390, 320]) await run(width, scheme);
 } finally {
