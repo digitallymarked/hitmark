@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-Pin feedback on your running app and copy it as Markdown for your coding agent. Mark a gap between cards, pick the button that needs work or type replacement text right on the page. Each note carries the context your agent needs to find the change.
+Pin feedback on your running app and copy it as Markdown for your coding agent. Mark a gap between cards, drag around a chart that needs work or type replacement text right on the page. Each note carries the context your agent needs to find the change.
 
 **[hitmark.dev](https://hitmark.dev)** · [Quick start](#quick-start) · [Using hitmark](#using-hitmark) · [Copy and export](#copy-and-export) · [Frameworks](#frameworks) · [Companion](#companion) · [API](#api)
 
@@ -25,7 +25,7 @@ if (import.meta.env.DEV) {
 }
 ```
 
-Start your dev server. Press **C**, click a spot and type a note like “Align this button with the price above it.” Save with **Cmd/Ctrl+Enter**. Press **Shift+C** and paste into your agent. The pin stays on the page so you can check the fix.
+Start your dev server. Press **C**, click a spot and type a note like “Align this button with the price above it.” Save with **Cmd/Ctrl+Enter**, then press **Cmd/Ctrl+Enter** again (or **Shift+C**) to copy every open note and paste into your agent. The pin stays on the page so you can check the fix.
 
 To try it without changing your app, run `npx hitmark serve` (Node.js 18+) and open `http://127.0.0.1:4999/demo/`.
 
@@ -35,45 +35,50 @@ Expand the toolbar and move focus out of text fields for letter shortcuts. Press
 
 | Mode | How to annotate |
 | --- | --- |
-| Point · **C** | Click to drop a numbered pin. Drag its dot to move it. |
+| Point · **C** | Click to drop a numbered pin. Drag its dot to move it. **Esc** cancels a drag and **Cmd/Ctrl+Z** undoes a move. |
 | Area · **C** | Drag a rectangle around a region. Click inside to reopen the note, drag inside to nest another area, or Alt/Option-click to pin through it. |
-| Element · **S** | Hover to inspect the selector and box model. Click one element, or Shift-click several and press Enter. Arrow keys move through the DOM. |
 | Edit text · **T** | Click into text and type the replacement. Enter saves a before/after note. **Revert** restores the original and removes the edit. This changes the live page, not your source files. |
 
-Paste, drop or attach files in a note (up to 50 MB each). Click a pin to edit its note and use **Cmd/Ctrl+Enter** to save.
+Paste, drop or attach files in the note composer (up to 50 MB each). Click a pin to edit its note and use **Cmd/Ctrl+Enter** to save. Element notes saved by older versions still open, edit and copy.
 
-### Rounds and history
+### Notes and history
 
-1. Collect notes across routes. Only the current route's marks appear on the page. Press **L** to see the whole round grouped by route.
-2. Copy the round. If you add notes while previously copied notes are still open, the next copy offers **Copy only new** or **Copy all**.
+1. Collect notes across routes. Only the current route's marks appear on the page. Press **L** to open **Batch**, grouped by route. Each note keeps its number until you resolve or delete it.
+2. Copy. Every Copy, Export or Copy & Resolve includes all open notes across routes, including notes you copied before. Copied pins change style and newer notes are tagged **New since copy**.
 3. Check the page after a reload or re-render. hitmark compares selectors, visible text and size. A change in colour or position alone can go unnoticed. Missing targets appear under **Detached**. When hitmark finds possible fixes, choose **Review** and step through them with **Resolve** or **Not fixed**.
-4. Resolve individual notes from the pin or list. Resolving removes the mark from the page and excludes the note from subsequent copies. Press **L** and choose **Complete round** to archive it in **History**, where you can copy it again. If notes remain open, choose **Carry unresolved into next round** or **Archive all**.
+4. Resolve a note from its pin or row, or focus its pin and press **R**. It moves to **History** right away. **Resolve all** in the Batch footer moves every open note to History without copying. After you resolve the last open note, numbering starts again at #1.
+5. Open **History** to preview where a resolved note was, go to its route or choose **Restore as #N** to reopen it.
+
+Deleting a note or clearing open notes asks you to confirm first. **Undo** brings back resolved, deleted and cleared notes with their files.
 
 ### Keyboard
 
 | Shortcut | Action |
 | --- | --- |
 | Tab to a pin, then Enter or R | Open its note or resolve it |
-| Shift+C / E | Run the selected target / export a ZIP |
-| L | Open notes and history |
+| Cmd/Ctrl+Enter or Shift+C | Run the selected Copy action on all open notes |
+| E (also Cmd+E on Mac) | Export a ZIP |
+| L | Open Batch |
+| ↑ ↓ / Delete | Move through Batch rows / delete the focused note after confirming |
 | H / hold `.` | Toggle marks / peek underneath them |
 | Alt/Option+D / Alt/Option+Shift+D | Collapse the toolbar / hide the entire overlay. Repeat to restore. |
-| Cmd/Ctrl+Z / Cmd/Ctrl+Shift+Z | Undo / redo within the current round, until reload |
+| Cmd/Ctrl+Z / Cmd/Ctrl+Shift+Z | Undo / redo the last 50 changes, until reload |
 
-Drag the logo to move the toolbar, or focus it and press Shift+Arrow. On narrow screens, open **More** for notes, copy options and theme settings.
+Drag the logo to move the toolbar, or focus it and press Shift+Arrow. On narrow screens, open **More** to show or hide annotations, open Batch and History, choose a Copy action or change the theme.
 
 ## Copy and export
 
-By default, Copy includes unresolved notes across routes. Turn on **This route only** in the Copy menu to narrow it down. Choosing a built-in target from the menu runs it immediately and remembers it for **Shift+C**. Press **E** for a one-off ZIP without changing that choice.
+Every action includes all open notes across routes. Choose a default from the **▾** menu next to Copy. Choosing saves it without running it. Click the main button or press **Cmd/Ctrl+Enter** to run it. Press **E** for a one-off ZIP without changing that choice. With no open notes, Copy says so and offers **Copy anyway**.
 
-| Target | What you get |
+| Action | What you get |
 | --- | --- |
-| Copy for chat (`chat`, default) | Markdown and rich HTML. Apps that accept HTML can show inline images up to 8 MB each. With a connected companion, hitmark also saves the batch and includes absolute attachment paths. |
-| Export .zip (`zip`) | A download with `notes.md`, `batch.json` and any attachments. Works offline, as does Copy for chat. |
-| Copy with file paths (`paths`) | The companion saves the batch in its inbox and copies Markdown with absolute paths for an agent that can read local files. |
-| Copy files (`files`) | The companion puts `notes.md` and attachments on the macOS pasteboard as files. |
+| Copy (`chat`, default) | Markdown and rich HTML. Apps that accept HTML can show inline images up to 8 MB each. With a connected companion, hitmark also saves the batch and includes absolute attachment paths. |
+| Export (`zip`) | A download with `notes.md`, `batch.json` and any attachments. Works offline, as does Copy. |
+| Copy & Resolve | Runs Copy, then moves notes to History once the copy succeeds. Notes edited or added during the copy stay open. |
+| Copy with file paths (`copy('paths')`) | The companion saves the batch in its inbox and copies Markdown with absolute paths for an agent that can read local files. Available from the API, not the menu. |
+| Copy files (`copy('files')`) | The companion puts `notes.md` and attachments on the macOS pasteboard as files. Available from the API, not the menu. |
 
-The Markdown includes the page URL and viewport. Element notes include selectors and computed styles. A point in a gap can identify the nearest element and where to insert content. Areas list what they cover. Text edits include the original HTML when available and a diff, for example:
+The Markdown includes the page URL and viewport. Notes include selectors and computed styles. A point in a gap can identify the nearest element and where to insert content. Areas list what they cover. Text edits include the original HTML when available and a diff, for example:
 
 ```diff
 - Manage your plan, usage and invoices.
@@ -136,7 +141,7 @@ Keep the server on loopback. `~/.hitmark/` holds `config.json` and the default `
 
 ### Storage and privacy
 
-The module runs in the browser by default. Notes, history, attachments and preferences live in IndexedDB and localStorage. Different hosts, ports and browser profiles have separate stores. Tabs don't synchronize. Export open notes before clearing site data.
+The module runs in the browser by default. Notes, history, attachments and preferences live in IndexedDB and localStorage. Different hosts, ports and browser profiles have separate stores. Idle tabs with the same `projectKey` refresh when another tab saves, and concurrent saves merge by note. Export open notes before clearing site data.
 
 hitmark doesn't send notes to an agent automatically. Check URLs, page text, HTML, paths and attachments before sharing a copy or ZIP.
 
@@ -154,10 +159,11 @@ Await `handle.ready` before reading stored notes or copying. Call clipboard acti
 
 | Handle member | Purpose |
 | --- | --- |
-| `batch()`, `history()`, `round()` | Read the current batch, archived batches and round number with copy status. |
-| `getMarkdown()`, `getJSON()` | Format the current batch as a string. |
-| `targets()`, `copy('chat', { scope: 'all' })`, `lastResult` | List targets, run one and inspect the result. Use `'new'` for new notes only. |
-| `checkTargets()`, `resolve(n)`, `completeRound()` | Check anchors, resolve note number `n` or start the archive flow. |
+| `batch()`, `history()`, `round()` | Read open notes, resolved notes and the numbering group with copy status. |
+| `getMarkdown()`, `getJSON()` | Format open notes as a string. |
+| `targets()`, `copy('chat')`, `lastResult` | List targets, run one on all open notes and inspect the result. `copy()` runs the selected default. |
+| `resolve(n)`, `resolveAll()`, `checkTargets()` | Resolve note number `n` or every open note, or check anchors again. `completeRound()` is a deprecated alias for `resolveAll()`. |
+| `copySignature(note)`, `resolveCopied(signatures)` | After a custom copy succeeds, resolve only the notes that haven't changed since it started. |
 | `selectorFor(element)`, `getBlob(id)` | Get a selector or load an attachment by ID. |
 | `open()`, `close()`, `toggle()` | Control the toolbar. |
 | `show()`, `hide()`, `setAnnotationsHidden(true)` | Show or hide the overlay, or hide only the marks. |
@@ -180,6 +186,6 @@ const unregister = handle.registerTarget({
 });
 ```
 
-`finishes: true` marks the included notes as copied on success. Call `unregister()` to remove the target. For other formats, use `ctx.html()`, `ctx.json()`, `ctx.files()` or `ctx.download(blob, name)`. `ctx.signal` aborts on unmount. See the [TypeScript declarations](src/index.d.ts) for the full context.
+`finishes: true` marks the included notes as copied on success. To report a failure, throw or return `{ ok: false, message }`; hitmark then leaves the notes as they were. Custom targets appear in the Copy menu. Call `unregister()` to remove the target. For other formats, use `ctx.html()`, `ctx.json()`, `ctx.files()` or `ctx.download(blob, name)`. `ctx.signal` aborts on unmount. See the [TypeScript declarations](src/index.d.ts) for the full context.
 
 [MIT](LICENSE) · Created by [Mark Markov](https://digitallymarked.com)

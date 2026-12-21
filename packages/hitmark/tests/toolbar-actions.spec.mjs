@@ -1,0 +1,173 @@
+import { test, expect } from '@playwright/test';
+import { ready, seedElementNote, toastMessage, ui } from './helpers.mjs';
+
+const resolve = (page) => ui(page, '.panel-foot .resolve-all');
+const history = (page) => ui(page, '[data-action=history]');
+const add = (page) => seedElementNote(page, ['main > h1'], 'Change the heading');
+
+async function open(page) {
+  await page.goto('/demo/');
+  await ready(page);
+}
+
+test('desktop post-divider order, open count and disabled state', async ({ page }) => {
+  await open(page);
+  const items = await ui(page, '.tbar-tools > .sep ~ *:visible').evaluateAll((els) =>
+    els.map((el) => ({ name: el.dataset.action || el.className, x: el.getBoundingClientRect().x })));
+  expect(items.map((i) => i.name)).toEqual(['eye', 'history', 'send']);
+  for (let i = 1; i < items.length; i++) expect(items[i].x).toBeGreaterThan(items[i - 1].x);
+  await expect(ui(page, '[data-action=list]')).toHaveCount(0);
+  await expect(ui(page, '[data-action=resolve-all]')).toHaveCount(0);
+  await page.keyboard.press('l');
+  await expect(resolve(page)).toBeDisabled();
+  await expect(resolve(page)).toHaveJSProperty('disabled', true);
+  await expect(resolve(page)).toHaveAccessibleName('Resolve all 0 notes');
+  await page.keyboard.press('Escape');
+  await history(page).press('ArrowRight');
+  await expect(ui(page, '.go')).toBeFocused();
+  await add(page);
+  await expect(history(page).locator('.badge')).toHaveText('1');
+  await history(page).press('ArrowRight');
+  await expect(ui(page, '.go')).toBeFocused();
+  await history(page).click();
+  await expect(resolve(page)).toBeEnabled();
+  await expect(resolve(page)).toHaveAccessibleName('Resolve all 1 note');
+  await ui(page, '.irow [data-resolve]').click();
+  await toastMessage(page, 'Resolved note 1');
+  await expect(resolve(page)).toBeDisabled();
+});
+
+test('one click in Batch archives all notes without copying or opening a menu, Undo restores them', async ({ page }) => {
+  await open(page);
+  await add(page);
+  await seedElementNote(page, ['.stat:nth-child(2) b'], 'Update usage');
+  await history(page).click();
+  await expect(page.getByRole('tab', { name: 'Batch' })).toHaveAttribute('aria-selected', 'true');
+  const before = await page.evaluate(() => {
+    const app = window.__hitmark.instance;
+    window.calls = [];
+    navigator.clipboard.writeText = navigator.clipboard.write = async () => window.calls.push('clipboard');
+    document.execCommand = (cmd) => window.calls.push(cmd);
+    const observer = new MutationObserver((records) => window.calls.push(...records.map((r) => r.target.className)));
+    for (const el of [app.menu, app.omenu]) observer.observe(el, { attributeFilter: ['data-open'] });
+    observer.observe(app.list, { subtree: true, attributeFilter: ['open'] });
+    return app.history.length;
+  });
+  await resolve(page).click();
+  await toastMessage(page, 'Resolved 2 notes');
+  expect(await page.evaluate(async () => {
+    const app = window.__hitmark.instance;
+    const { history: saved } = await app.store.loadDraft();
+    return [window.calls, app.panel, app.history.length, saved.length, saved[0].annotations.map((a) => !!a.resolved),
+      app.batch.annotations.length];
+  })).toEqual([[], 'list', before + 1, before + 1, [true, true], 0]);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(resolve(page)).toBeDisabled();
+  await ui(page, '.toast .btn').filter({ hasText: 'Undo' }).click();
+  await toastMessage(page, 'Undid: Resolve 2 notes');
+  await expect(history(page).locator('.badge')).toHaveText('2');
+  await expect(ui(page, '.panel .item')).toHaveText([/Change the heading/, /Update usage/]);
+  await expect(resolve(page)).toBeEnabled();
+});
+
+test('keyboard navigation from the toolbar through Batch to Resolve all and History', async ({ page }) => {
+  await open(page);
+  await add(page);
+  await history(page).press('Enter');
+  await expect(ui(page, '.panel .item')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(ui(page, '.irow [data-resolve]')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Clear open notes' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(resolve(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await toastMessage(page, 'Resolved 1 note');
+  await expect(page.getByRole('tab', { name: 'Batch' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('tab', { name: 'History' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
+  await expect(ui(page, '.history-note b')).toHaveText('R1 · #1');
+  await page.keyboard.press('Escape');
+  await add(page);
+  expect(await page.evaluate(() => window.__hitmark.batch().annotations.map(a => a.number))).toEqual([1]);
+});
+
+test('archive failure disables resolve during save and leaves the draft available for retry', async ({ page }) => {
+  await open(page);
+  await add(page);
+  await page.evaluate(() => {
+    window.__hitmark.instance.store.commitDraft = () => new Promise((_, reject) => { window.failSave = reject; });
+  });
+  await history(page).click();
+  await resolve(page).click();
+  await expect(resolve(page)).toHaveJSProperty('disabled', true);
+  await page.evaluate(() => window.failSave(new Error('offline')));
+  await toastMessage(page, 'Could not resolve note — it is still open');
+  await expect(resolve(page)).toBeEnabled();
+  await expect(history(page).locator('.badge')).toHaveText('1');
+});
+
+test('Batch and History toggles the panel, Escape returns focus and L selects Batch', async ({ page }) => {
+  await open(page);
+  const button = history(page);
+  await expect(button).toHaveAccessibleName('Batch and History');
+  await expect(button).toHaveAttribute('data-tip', 'Batch and History');
+  await expect(button).toHaveAttribute('data-keys', 'L');
+  const state = async (on) => {
+    await expect(button).toHaveAttribute('aria-pressed', String(on));
+    await expect(button).toHaveAttribute('aria-expanded', String(on));
+    await expect(ui(page, '.panel[data-open]')).toHaveCount(on ? 1 : 0);
+    if (!on) await expect(button).toBeFocused();
+  };
+  await button.click();
+  await state(true);
+  await expect(page.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
+  await button.click();
+  await state(false);
+  await button.click();
+  await page.keyboard.press('Escape');
+  await state(false);
+  await button.click();
+  await page.keyboard.press('l');
+  await expect(page.getByRole('tab', { name: 'Batch' })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+  await state(false);
+});
+
+for (const width of [320, 375, 390]) test.describe(`touch at ${width}px`, () => {
+  test.use({ hasTouch: true, viewport: { width, height: 844 } });
+  test('toolbar and hit areas fit, More opens History or Batch', async ({ page }) => {
+    await open(page);
+    const bar = ui(page, '.toolbar[data-compact]');
+    const box = await bar.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    const controls = await bar.locator('button:visible').evaluateAll((els) => els.map((el) => {
+      const r = el.getBoundingClientRect();
+      const hit = getComputedStyle(el, el.matches('.dot') ? '::after' : '::before');
+      return { left: r.left + parseFloat(hit.left), right: r.right - parseFloat(hit.right) };
+    }));
+    expect(controls).toHaveLength(5);
+    for (const [i, r] of controls.entries()) {
+      expect(r.right - r.left).toBeGreaterThanOrEqual(44);
+      expect(r.left).toBeGreaterThanOrEqual(i ? controls[i - 1].right : 0);
+      expect(r.right).toBeLessThanOrEqual(width);
+    }
+    await ui(page, '.tb-more').tap();
+    await expect(ui(page, '.omenu .t')).toHaveText(['Hide annotations', 'Batch and History', 'Copy or export']);
+    await expect(ui(page, '[data-more=resolve-all]')).toHaveCount(0);
+    await ui(page, '[data-more=history]').press('ArrowDown');
+    await expect(ui(page, '[data-more=targets]')).toBeFocused();
+    await ui(page, '[data-more=history]').tap();
+    await expect(page.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Escape');
+    await add(page);
+    await ui(page, '.tb-more').tap();
+    await ui(page, '[data-more=history]').tap();
+    await expect(page.getByRole('tab', { name: 'Batch' })).toHaveAttribute('aria-selected', 'true');
+    await resolve(page).tap();
+    await toastMessage(page, 'Resolved 1 note');
+  });
+});

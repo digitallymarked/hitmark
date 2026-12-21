@@ -3,7 +3,7 @@
 // its position never transitions.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { ui, ready, writeNote, save } from './helpers.mjs';
+import { seedElementNote, ui, ready, writeNote, save } from './helpers.mjs';
 
 const DARK_FIXTURE = readFileSync(new URL('./fixtures/dark/index.html', import.meta.url), 'utf8');
 
@@ -154,9 +154,9 @@ test('element and area pins sit outside the box corner, off its text', async ({ 
   await save(page);
   await expect(ui(page, '.root')).not.toHaveAttribute('data-capturing', '', { timeout: 5000 });
   // Element pin on the Upgrade button.
-  await page.keyboard.press('s');
+  await page.keyboard.press('Escape');
   const up = await page.locator('[data-testid=upgrade]').boundingBox();
-  await drop(page, { x: up.x + up.width / 2, y: up.y + up.height / 2 }, 'Button');
+  await seedElementNote(page, ['[data-testid=upgrade]'], 'Button');
   const [area, el] = await pinGeom(page, 2);
   const box = await ui(page, '.marks .outline').boundingBox();
   // Area: the body is outside the area box, touching one of its corners (within a few px).

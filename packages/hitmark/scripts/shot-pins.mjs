@@ -4,6 +4,7 @@
 //
 // Output: screenshots/pins-<light|dark>-page[-popover]<suffix>.png. Points on button labels and text
 // lines, a crowded cluster, a point at the viewport edge, an element pin and an area.
+import { seedElementNote } from '../tests/helpers.mjs';
 import { chromium } from '@playwright/test';
 import { readFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -62,8 +63,7 @@ for (const [tone, path] of [['light', '/demo/'], ['dark', '/fixture-dark/']]) {
     await ui(page, '.pop textarea').fill('Stats row.');
     await ui(page, '.pop textarea').press('ControlOrMeta+Enter');
     await page.waitForTimeout(1200); // area auto-capture hides the chrome
-    await page.keyboard.press('s');
-    await note(page, ...(await at(page, '.badge', 0.5)), 'Element: badge.');
+    await seedElementNote(page, ['.badge'], 'Element: badge.');
   } else {
     await note(page, ...(await at(page, '[data-testid=promote]', 0.3)), 'Promote needs a confirm step.');
     await note(page, ...(await at(page, '.lede', 0.3)), 'Say which five.');

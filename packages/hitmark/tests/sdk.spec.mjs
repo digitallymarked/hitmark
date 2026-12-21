@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import * as sdk from 'hitmark';
-import { center, pasteImage, save, waitThumbs, writeNote } from './helpers.mjs';
+import { seedElementNote, center, pasteImage, save, toastText, waitThumbs, writeNote } from './helpers.mjs';
 
 const source = new URL('../src/', import.meta.url);
 const entry = new URL(import.meta.resolve('hitmark')).pathname.split('/').at(-1);
@@ -96,31 +96,27 @@ test('deleting a saved pin survives immediate reload', async ({ page }) => {
   await page.reload();
   expect(await mount()).toEqual(['Remove me']);
   await page.locator('hitmark-overlay .pin').click();
-  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete note 1', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete note' }).click();
   await page.reload();
   expect(await mount()).toEqual([]);
 });
 
-test('picking an element again after resolution starts a new note', async ({ page }) => {
+test('saved notes on the same element resolve independently', async ({ page }) => {
   const entryURL = await openSDKPage(page);
   await page.evaluate(async (url) => {
     window.handle = (await import(url)).mountHitmark();
     await window.handle.ready;
   }, entryURL);
-  const { x, y } = await center(page, 'h1');
   for (const note of ['Original', 'Follow-up']) {
-    await page.keyboard.press('s');
-    await page.mouse.click(x, y);
-    await writeNote(page, note);
-    await save(page);
-    await page.keyboard.press('Escape');
+    await seedElementNote(page, ['h1'], note);
     if (note === 'Original') {
       await page.evaluate(() => window.handle.resolve(1));
       await expect(page.locator('hitmark-overlay .pin')).toHaveCount(0);
     }
   }
   expect(await page.evaluate(() => window.handle.batch().annotations.map((a) => [a.note, !!a.resolved])))
-    .toEqual([['Original', true], ['Follow-up', false]]);
+    .toEqual([['Follow-up', false]]);
 });
 
 test('a resolved note survives destroy during its exit animation', async ({ page }) => {
@@ -141,7 +137,7 @@ test('a resolved note survives destroy during its exit animation', async ({ page
     window.handle.destroy();
     const next = window.sdk.mountHitmark();
     await next.ready;
-    return next.batch().annotations.map((a) => ({ note: a.note, resolved: !!a.resolved }));
+    return next.history()[0].annotations.map((a) => ({ note: a.note, resolved: !!a.resolved }));
   })).toEqual([{ note: 'Resolve before destroy', resolved: true }]);
 });
 
@@ -178,9 +174,8 @@ test('archive and the next draft survive destroy during the IndexedDB write', as
         return request;
       };
     });
-    window.handle.completeRound();
+    window.handle.resolveAll();
   });
-  await page.getByRole('button', { name: 'Archive all', exact: true }).click();
   expect(await page.evaluate(async () => {
     const next = await window.archiveRemount;
     return {
@@ -232,10 +227,10 @@ test('project keys separate drafts, history, UI and blobs on the same origin', a
   await addNote('Design lab', true);
   const attachmentId = await page.evaluate(() => {
     const id = window.handle.batch().annotations[0].attachments[0].id;
-    window.handle.completeRound();
+    window.handle.resolveAll();
     return id;
   });
-  await page.getByRole('button', { name: 'Archive all' }).click();
+  await expect.poll(() => page.evaluate(() => window.handle.batch().annotations.length)).toBe(0);
   await expect.poll(() => page.evaluate(() => window.handle.history().length)).toBe(1);
   await addNote('Design lab next');
   await page.evaluate(() => window.handle.close());
@@ -256,9 +251,9 @@ test('project keys separate drafts, history, UI and blobs on the same origin', a
 test('only explicit SDK companion configuration sends a localhost request', async ({ page }) => {
   const entryURL = await openSDKPage(page);
   const attempts = [];
-  await page.route(/\/api\/health$/, (route) => {
+  await page.route(/\/api\//, (route) => {
     attempts.push(route.request().url());
-    return route.fulfill({ json: { ok: true, platform: 'darwin' } });
+    return route.fulfill({ status: 503, json: { ok: false } });
   });
   await page.evaluate(async (url) => {
     window.HITMARK_COMPANION = 'http://localhost:4998';
@@ -267,7 +262,10 @@ test('only explicit SDK companion configuration sends a localhost request', asyn
     await window.handle.ready;
   }, entryURL);
   await page.locator('hitmark-overlay .send .more').click();
-  await expect(page.getByText('Needs the local companion · not on this page').first()).toBeVisible();
+  await expect(page.locator('hitmark-overlay .menu .mi .t')).toHaveText(['Copy', 'Export', 'Copy & Resolve']);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.handle.copy('paths'));
+  await toastText(page, 'Copy with file paths is unavailable here');
   expect(attempts).toEqual([]);
   await page.evaluate(async () => {
     window.handle.destroy();
@@ -275,7 +273,16 @@ test('only explicit SDK companion configuration sends a localhost request', asyn
     await window.handle.ready;
   });
   await page.locator('hitmark-overlay .send .more').click();
-  await expect.poll(() => attempts).toEqual(['http://127.0.0.1:4999/api/health']);
+  await page.keyboard.press('Escape');
+  const { x, y } = await center(page, 'h1');
+  await page.keyboard.press('c');
+  await page.mouse.click(x, y);
+  await writeNote(page, 'Check the heading');
+  await save(page);
+  await page.keyboard.press('Escape');
+  expect(attempts).toEqual([]);
+  await page.evaluate(() => window.handle.copy('chat'));
+  expect(attempts).toEqual(['http://127.0.0.1:4999/api/health']);
 });
 
 test('destroy during a toolbar drag releases the page dragstart handler', async ({ page }) => {

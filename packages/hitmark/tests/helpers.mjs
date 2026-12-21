@@ -4,6 +4,13 @@ import { expect } from '@playwright/test';
 
 export const ui = (page, sel) => page.locator(`hitmark-overlay ${sel}`);
 
+export async function toastMessage(page, expected) {
+  const toast = ui(page, '.toast');
+  await expect(toast).toHaveAttribute('data-open', '');
+  await expect.poll(() => toast.locator('.msg').evaluate(el => el.firstChild.textContent), { timeout: 15_000 }).toBe(expected);
+  return (await toast.innerText()).replace(/\s+/g, ' ');
+}
+
 export async function ready(page) {
   await page.waitForFunction(() => window.__hitmark && window.__hitmark.instance);
   await page.evaluate(() => window.__hitmark.ready);
@@ -106,4 +113,15 @@ export async function idbSummary(page) {
         req.onerror = () => reject(req.error);
       }),
   );
+}
+
+export async function seedElementNote(page, selectors, note) {
+  await page.evaluate(({ selectors, note }) => {
+    const app = window.__hitmark?.instance || window.handle?.instance;
+    const elements = selectors.map((s) => document.querySelector(s));
+    const a = app.draft('element', { elements });
+    a.note = note;
+    app.changed(a);
+    return app.flush();
+  }, { selectors, note });
 }

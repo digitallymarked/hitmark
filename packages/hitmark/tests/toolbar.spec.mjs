@@ -47,7 +47,7 @@ test('collapse/expand: logo and ⌥D toggle; state persists; glyph never moves',
   const tb = ui(page, '.toolbar');
   const dot = ui(page, '.dot');
   await expect(tb.locator('.grip, [data-action=collapse], [data-action=clear], .tbar-ghost')).toHaveCount(0);
-  await expect(tb.locator('button')).toHaveCount(9);
+  await expect(tb.locator('button')).toHaveCount(8);
   await expect(dot).toHaveAttribute('aria-keyshortcuts', 'Alt+D');
   await expect(dot).toHaveAttribute('data-keys', '⌥ D');
   await expect(dot).toHaveAccessibleName('Collapse hitmark · drag or Shift+arrow keys to move');
@@ -207,10 +207,10 @@ test('the logo ignores a 4px drag but toggles on 2px pointer jitter', async ({ p
   await expect(ui(page, '.dot')).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('logo keyboard movement, roving focus and activation during element picking and while collapsed', async ({ page }) => {
+test('logo keyboard movement, roving focus and activation during text editing mode and while collapsed', async ({ page }) => {
   await open(page);
   const dot = ui(page, '.dot');
-  await page.keyboard.press('s');
+  await page.keyboard.press('t');
   await dot.focus();
   const move = async (direction, corner) => {
     await page.keyboard.press('Shift+Arrow' + direction);
@@ -225,7 +225,7 @@ test('logo keyboard movement, roving focus and activation during element picking
   await expect(ui(page, '[data-action=point]')).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await expect(dot).toBeFocused();
-  await expect(ui(page, '[data-action=element]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(ui(page, '[data-action=text]')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Enter');
   await expect(dot).toHaveAttribute('aria-expanded', 'false');
   await expect(dot).toBeFocused();

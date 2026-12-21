@@ -1,10 +1,10 @@
 // Narrow viewports: the toolbar always fits (compact mode + '⋯ More'), popovers fit, coarse pointers get
 // 44px hit areas, and the desktop toolbar stays anchored.
-import { test, expect } from '@playwright/test';
+import { test, expect, devices } from '@playwright/test';
 import { ui, ready, writeNote } from './helpers.mjs';
 
 const KEY = 'hitmark:v2:ui';
-const DESKTOP_W = 368.71875;
+const DESKTOP_W = 334.71875;
 
 async function open(page, { corner = 'br', collapsed = false, ui: extra = {} } = {}) {
   await page.addInitScript(([k, v]) => sessionStorage.getItem('seeded') || (localStorage.setItem(k, v), sessionStorage.setItem('seeded', '1')), [KEY, JSON.stringify({ corner, collapsed, target: 'chat', ...extra })]);
@@ -36,7 +36,7 @@ const inside = (q, vw, vh, m = 8) => {
   expect(q.b).toBeLessThanOrEqual(vh - m + 0.5);
 };
 
-const ESSENTIAL = ['dot', 'point', 'element', 'text', 'go'];
+const ESSENTIAL = ['dot', 'point', 'text', 'go'];
 const has = (controls, key) => controls.find((c) => c.action === key || c.action.split(' ').includes(key));
 
 for (const width of [320, 375, 414, 768]) {
@@ -55,9 +55,9 @@ for (const width of [320, 375, 414, 768]) {
       }
       if (o.compact) {
         expect(has(o.controls, 'overflow')?.hit).toBe(true);
-        for (const gone of ['list', 'eye', 'clear']) expect(has(o.controls, gone), gone).toBeFalsy();
+        for (const gone of ['history', 'resolve-all', 'eye', 'clear']) expect(has(o.controls, gone), gone).toBeFalsy();
         await expect(ui(page, '.go .tname')).toBeHidden();
-        await expect(ui(page, '.go')).toHaveAttribute('aria-label', /Copy for chat/);
+        await expect(ui(page, '.go')).toHaveAttribute('aria-label', /^Copy \((⌘↩|Ctrl\+Enter)\)$/);
       }
       // A real click on Point (essential) toggles the mode.
       const p = has(o.controls, 'point');
@@ -90,20 +90,20 @@ test('desktop 1440: full toolbar, width and placement', async ({ page }) => {
   expect(Math.abs(o.box.w - DESKTOP_W)).toBeLessThan(0.5);
   expect(o.box.l).toBe(Math.round(1440 - 16 - DESKTOP_W)); // x is rounded to whole px, as before
   expect(o.box.b).toBe(900 - 16);
-  for (const key of [...ESSENTIAL, 'list', 'eye', 'more']) expect(has(o.controls, key)?.hit, key).toBe(true);
+  for (const key of [...ESSENTIAL, 'history', 'eye', 'more']) expect(has(o.controls, key)?.hit, key).toBe(true);
   expect(has(o.controls, 'overflow')).toBeFalsy();
-  await expect(ui(page, '.go .tname')).toHaveText('Copy for chat');
+  await expect(ui(page, '.go .tname')).toHaveText('Copy');
 });
 
-test('resize: desktop -> 375 -> desktop refits at once, nothing travels, More closes when it is no longer needed', async ({ page }) => {
+test('resize: desktop -> 360 -> desktop refits at once, nothing travels, More closes when it is no longer needed', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   const d = await bar(page);
-  await page.setViewportSize({ width: 375, height: 700 });
+  await page.setViewportSize({ width: 360, height: 700 });
   await expect.poll(async () => (await bar(page)).compact).toBe(true);
   await page.waitForTimeout(200);
   const m = await bar(page);
-  inside(m.box, 375, 700);
+  inside(m.box, 360, 700);
   expect(await ui(page, '.toolbar').evaluate((el) => [el.hasAttribute('data-snapping'), getComputedStyle(el).transitionDuration])).toEqual([false, '0s']);
   const more = has(m.controls, 'overflow');
   await page.mouse.click(more.l + more.w / 2, more.t + more.h / 2);
@@ -117,8 +117,8 @@ test('resize: desktop -> 375 -> desktop refits at once, nothing travels, More cl
   expect(await page.evaluate(() => window.__hitmark.instance.menu.contains(window.__hitmark.instance.themeSwitch))).toBe(true);
 });
 
-test('More menu (375): holds list, annotation visibility, copy targets and theme; actions work', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 720 });
+test('More menu (360): holds history, annotation visibility, copy targets and theme; actions work', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 720 });
   await open(page, { corner: 'bl' });
   // One note, so the list has something and the More badge counts it.
   await page.keyboard.press('c');
@@ -136,12 +136,12 @@ test('More menu (375): holds list, annotation visibility, copy targets and theme
     await expect(ui(page, '.tb-more')).toHaveAttribute('aria-expanded', 'true');
     await page.waitForTimeout(350);
     const r = rect(await ui(page, '.omenu').evaluate((el) => el.getBoundingClientRect()));
-    inside(r, 375, 720);
+    inside(r, 360, 720);
   };
   await openMore();
-  await expect(ui(page, '.omenu [data-more]')).toHaveText([/Notes & history/, /Hide annotations/, /Copy with/]);
+  await expect(ui(page, '.omenu [data-more]')).toHaveText([/Hide annotations/, /Batch and History/, /Copy or export/]);
   await expect(ui(page, '.omenu .theme-row')).toBeVisible();
-  await expect(ui(page, '.omenu [data-more=list]')).toBeFocused();
+  await expect(ui(page, '.omenu [data-more=eye]')).toBeFocused();
 
   // Toggle annotations from More.
   await ui(page, '.omenu [data-more=eye]').click();
@@ -155,7 +155,7 @@ test('More menu (375): holds list, annotation visibility, copy targets and theme
   // Keyboard: arrows move, Esc closes and returns focus to More.
   await openMore();
   await page.keyboard.press('ArrowDown');
-  await expect(ui(page, '.omenu [data-more=eye]')).toBeFocused();
+  await expect(ui(page, '.omenu [data-more=history]')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(ui(page, '.omenu')).not.toHaveAttribute('data-open', '');
   await expect(ui(page, '.tb-more')).toBeFocused();
@@ -166,31 +166,33 @@ test('More menu (375): holds list, annotation visibility, copy targets and theme
   await expect(ui(page, '.root')).toHaveAttribute('data-chrome', 'light');
   await ui(page, '.omenu .seg [data-theme=auto]').click();
 
-  // Notes & history opens the list panel, inside the viewport.
-  await ui(page, '.omenu [data-more=list]').click();
+  // Batch and History opens the list panel, inside the viewport.
+  await ui(page, '.omenu [data-more=history]').click();
   await expect(ui(page, '.panel')).toHaveAttribute('data-open', '');
   await page.waitForTimeout(350);
-  inside(rect(await ui(page, '.panel').evaluate((el) => el.getBoundingClientRect())), 375, 720);
+  inside(rect(await ui(page, '.panel').evaluate((el) => el.getBoundingClientRect())), 360, 720);
   await page.keyboard.press('Escape');
   await expect(ui(page, '.tb-more')).toBeFocused(); // the list trigger is hidden: focus goes back to More
 
-  // Copy with… opens the copy-target menu (Export .zip lives there), inside the viewport.
+  // Copy or export opens the copy-target menu (Export lives there), inside the viewport.
   await openMore();
   await ui(page, '.omenu [data-more=targets]').click();
   await expect(ui(page, '.menu')).toHaveAttribute('data-open', '');
-  await expect(ui(page, '.menu .mi', { hasText: 'Export' }).first()).toBeVisible();
+  await expect(page.getByRole('menuitemradio', { name: 'Export', exact: true })).toBeVisible();
   await page.waitForTimeout(350);
-  inside(rect(await ui(page, '.menu').evaluate((el) => el.getBoundingClientRect())), 375, 720);
+  inside(rect(await ui(page, '.menu').evaluate((el) => el.getBoundingClientRect())), 360, 720);
   await page.keyboard.press('Escape');
   await openMore();
   await expect(ui(page, '.omenu [data-more=clear]')).toHaveCount(0);
-  await ui(page, '.omenu [data-more=list]').click();
-  await page.getByRole('button', { name: 'Clear round' }).click();
+  await ui(page, '.omenu [data-more=history]').click();
+  await expect(page.getByRole('tab', { name: 'Batch' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Clear open notes' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete 1 note' }).click();
   await expect(ui(page, '.panel')).not.toHaveAttribute('data-open', '');
   expect(await page.evaluate(() => window.__hitmark.batch().annotations)).toHaveLength(0);
 });
 
-for (const width of [320, 375]) {
+for (const width of [320, 360]) {
   test(`popovers fit at ${width}px: note popover, list, copy menu, More`, async ({ page }) => {
     await page.setViewportSize({ width, height: 640 });
     await open(page);
@@ -250,4 +252,18 @@ test.describe('coarse pointer', () => {
       expect(min.w).toBeGreaterThanOrEqual(44);
     });
   }
+});
+
+test('real demo fits the iPhone 13 viewport on load', async ({ browser }) => {
+  const page = await browser.newPage({ ...devices['iPhone 13'] });
+  await page.route('**/live-demo/', (route) => route.fulfill({ path: 'demo/index.html' }));
+  await page.goto('/live-demo/');
+  await ready(page);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const bar = await ui(page, '.toolbar').boundingBox();
+  expect(bar.x).toBeGreaterThanOrEqual(0);
+  expect(bar.y).toBeGreaterThanOrEqual(0);
+  expect(bar.x + bar.width).toBeLessThanOrEqual(390);
+  expect(bar.y + bar.height).toBeLessThanOrEqual(844);
+  await page.close();
 });

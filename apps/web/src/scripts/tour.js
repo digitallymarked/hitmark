@@ -65,6 +65,9 @@ class ExampleOverlay extends Hitmark {
 
   attachDocks() {
     const surfaces = { list: this.list, menu: this.menu };
+    // History previews are inserted before the list; keep its old place in the overlay.
+    this.listSlot = document.createComment('docked list');
+    this.list.before(this.listSlot);
     this.dockRoots = Object.entries(this.dockHosts).map(([name, host]) => {
       const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
       const style = document.createElement('style');
@@ -78,10 +81,6 @@ class ExampleOverlay extends Hitmark {
       surface.setAttribute('aria-label', name === 'list' ? 'Batch and history panel' : 'Copy or export menu');
       root.append(surface);
       shadow.replaceChildren(style, root);
-      // Confirmations opened from a docked panel appear over that panel, not beside the toolbar.
-      for (const type of ['pointerdown', 'keydown']) {
-        host.addEventListener(type, () => (this.dockTouch = { surface, at: performance.now() }), { capture: true, signal: this.lifetime.signal });
-      }
       return root;
     });
     // Focus inside a docked panel lives in that panel's shadow root; the SDK reads focus from this.shadow.
@@ -132,14 +131,26 @@ class ExampleOverlay extends Hitmark {
   }
 
   // The toolbar's list and Copy-menu triggers bring the docked panel into view instead of a popover.
-  togglePanel(name) {
-    if (!this.dockRoots || (name !== 'list' && name !== 'menu')) return super.togglePanel(name);
+  togglePanel(name, tab) {
+    if (!this.dockRoots || (name !== 'list' && name !== 'menu')) return super.togglePanel(name, tab);
     super.togglePanel(null);
     this.dockHosts[name].scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' });
+    if (name === 'list') this.setTab(tab ?? 'batch');
     const focus = name === 'list'
-      ? this.lBody.querySelector('.item, .btn') || this.tabBatch
+      ? this.lBody.querySelector('.history-note, .item, .btn') || (this.tab === 'history' ? this.tabHist : this.tabBatch)
       : this.menuList.querySelector('[aria-checked="true"]:not([disabled])') || this.menuList.querySelector('.mi:not([disabled])');
     focus?.focus({ preventScroll: true });
+  }
+
+  positionHistoryPreview(g) {
+    if (!this.dockRoots || this.historyPreview) return super.positionHistoryPreview(g);
+    const insert = this.root.insertBefore;
+    this.root.insertBefore = (node, ref) => insert.call(this.root, node, ref?.parentNode === this.root ? ref : this.listSlot);
+    try {
+      return super.positionHistoryPreview(g);
+    } finally {
+      delete this.root.insertBefore;
+    }
   }
 
   placeNear(panel, anchor) {
@@ -157,31 +168,24 @@ class ExampleOverlay extends Hitmark {
     if (this.dockRoots && this.loaded) this.renderMenu(true);
   }
 
-  confirm(options) {
-    const touch = this.dockTouch;
-    super.confirm(options);
-    this.confirmDock = touch && performance.now() - touch.at < 1500 ? touch.surface : null;
-    this.placeConfirm();
+  // Delete confirmations sit inside their panel, positioned from the floating panel's --x and --y.
+  // A docked panel scrolls with the page, so give it the same coordinates from its live box.
+  confirmDelete(trigger, ann, rowIndex) {
+    this.placeDockedConfirm(trigger.closest('.docked'));
+    super.confirmDelete(trigger, ann, rowIndex);
   }
 
-  closeConfirm() {
-    this.confirmDock = null;
-    super.closeConfirm();
-  }
-
-  placeConfirm() {
-    if (!this.confirmDock || !this.confirmEl.hasAttribute('data-open')) return;
-    const r = this.confirmDock.getBoundingClientRect();
-    const w = this.confirmEl.offsetWidth;
-    const h = this.confirmEl.offsetHeight;
-    const fit = (v, max) => Math.min(Math.max(v, 8), Math.max(8, max));
-    this.setXY(this.confirmEl, fit(r.right - w - 8, innerWidth - w - 8), fit(r.bottom - h - 8, innerHeight - h - 8));
-    this.confirmEl.style.setProperty('--origin', 'bottom right');
+  placeDockedConfirm(surface = this.list.querySelector('.delete-confirm[open]') && this.list) {
+    if (!surface?.classList.contains('docked')) return;
+    const r = surface.getBoundingClientRect();
+    surface.style.setProperty('--x', r.left + 'px');
+    surface.style.setProperty('--y', r.top + 'px');
+    surface.style.setProperty('--anchor-height', r.height + 'px');
   }
 
   layout() {
     super.layout();
-    this.placeConfirm();
+    this.placeDockedConfirm();
   }
 
   destroy() {
@@ -220,7 +224,10 @@ function seed(app) {
   };
   app.syncEdit(text);
   app.changed(text);
-  app.resetHistory();
+  // The restored examples start a fresh undo history.
+  app.undoStack = [];
+  app.redoStack = [];
+  app.gcBlobs();
   app.flush();
 }
 
@@ -230,8 +237,10 @@ function reset(app) {
   app.setCollapsed(false);
   app.setMarksHidden(false);
   if (app.batch.annotations.length) app.clearBatch();
+  // Restored examples start again at #1, as after resolving the last open note.
+  app.batch.nextNumber = 1;
   seed(app);
-  app.showToast({ msg: 'Examples restored', detail: 'Completed rounds stay in History.' });
+  app.showToast({ msg: 'Examples restored', detail: 'Resolved notes stay in History.' });
 }
 
 // The toolbar entrance plays once, when the page first loads on Human.

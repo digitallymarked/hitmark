@@ -1,7 +1,7 @@
 // Visual QA screenshots in light and dark. Output: screenshots/<scheme>-<surface>.png
 import { test, expect } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center } from './helpers.mjs';
+import { seedElementNote, ui, ready, pasteImage, dropImage, waitThumbs, writeNote, save, center } from './helpers.mjs';
 
 // Full Chromium, not the headless shell: the shell draws page text behind backdrop-filter partly
 // unblurred, so glass surfaces would look wrong in the images.
@@ -26,7 +26,7 @@ for (const scheme of ['light', 'dark']) {
     const tbClip = { clip: { x: tb.x - 24, y: tb.y - 24, width: tb.width + 48, height: tb.height + 48 } };
     await shot('toolbar', tbClip);
     // Toolbar with each mode active.
-    for (const [key, mode] of [['c', 'point'], ['s', 'element'], ['t', 'text']]) {
+    for (const [key, mode] of [['c', 'point'], ['t', 'text']]) {
       await page.keyboard.press(key);
       await expect(ui(page, `.toolbar [aria-pressed=true]`)).toHaveCount(1);
       await settle();
@@ -35,13 +35,13 @@ for (const scheme of ['light', 'dark']) {
       await expect(ui(page, `.toolbar [aria-pressed=true]`)).toHaveCount(0);
     }
 
-    // Element inspect: box-model highlight + selector chip.
-    await page.keyboard.press('s');
     const up = await center(page, '[data-testid=upgrade]');
-    await page.mouse.move(up.x, up.y);
+    await seedElementNote(page, ['[data-testid=upgrade]'], 'Review this action.');
+    await ui(page, '.pin').hover();
     await settle();
     await shot('inspect');
-    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(ui(page, '.pin')).toHaveCount(0);
 
     // Notes: point on the button, area over stats, point on price.
     await page.keyboard.press('c');
@@ -67,8 +67,8 @@ for (const scheme of ['light', 'dark']) {
     await settle();
     await shot('pins');
 
-    // Popover open on pin 1 (with attachments).
-    await ui(page, '.pin').filter({ hasText: /^1$/ }).click();
+    // Popover open on pin 2 (with attachments).
+    await ui(page, '.pin').filter({ hasText: /^2$/ }).click();
     await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
     await page.mouse.move(1000, 120);
     await settle();
@@ -93,14 +93,14 @@ for (const scheme of ['light', 'dark']) {
     await shot('collapsed', { clip: { x: 1280 - 120, y: 800 - 100, width: 120, height: 100 } });
     await page.keyboard.press('Alt+KeyD');
 
-    // Round states. Copied: pins stay, quiet red with a check.
+    // Round states. Copied: pins stay, white with a red ring and arrow.
     await page.evaluate(() => window.__hitmark.copy('chat'));
     await expect(ui(page, '.pin[data-copied]')).toHaveCount(3);
     await page.mouse.move(640, 760);
     await page.waitForTimeout(2800); // let the toast go
     await settle();
     await shot('copied');
-    // Changed: the price text changes under note 3 (an HMR-style DOM edit); a removed lede would detach.
+    // Changed: the price text changes under note 4 (an HMR-style DOM edit); a removed lede would detach.
     await page.evaluate(() => (document.querySelector('.price').firstChild.textContent = '$24 '));
     await expect(ui(page, '.pin[data-changed]')).toHaveCount(1);
     await page.keyboard.press('c');
@@ -111,18 +111,16 @@ for (const scheme of ['light', 'dark']) {
     await page.mouse.move(640, 760);
     await settle();
     await shot('changed');
-    // Resolved: note 2 resolved, list shows the Resolved section.
-    await page.evaluate(() => window.__hitmark.resolve(2));
+    // Resolved: note 3 resolved, list keeps the remaining numbers.
+    await page.evaluate(() => window.__hitmark.resolve(3));
     await page.waitForTimeout(400);
     await page.evaluate(() => window.__hitmark.instance.hideToast());
     await page.keyboard.press('l');
     await settle();
     await shot('resolved');
-    // Complete round confirm.
-    await ui(page, '.panel-foot .btn').filter({ hasText: 'Complete round' }).click();
+    await ui(page, '.panel-foot .resolve-all').hover();
     await settle();
-    await shot('complete-round');
-    await page.keyboard.press('Escape');
+    await shot('resolve-comments');
     await context.close();
   });
 
@@ -228,7 +226,7 @@ for (const scheme of ['light', 'dark']) {
     await settle();
     await shot('fixed-review-changed');
     await ui(page, '.pop .rev .btn').filter({ hasText: 'Resolve' }).click();
-    await expect(prompt.locator('.btn').filter({ hasText: 'Complete round' })).toBeVisible();
+    await expect(prompt).toBeHidden();
     await page.waitForTimeout(300);
     await page.evaluate(() => window.__hitmark.instance.hideToast());
     await settle();

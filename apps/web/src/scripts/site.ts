@@ -3,7 +3,7 @@
 const choices = document.querySelectorAll<HTMLInputElement>('input[name="audience"]');
 function syncAudience() {
   const agent = location.hash === '#agent' || /^\/agent\/?$/.test(location.pathname);
-  document.title = agent ? 'hitmark: agent guide' : 'hitmark: point at your UI, hand the round to your agent';
+  document.title = agent ? 'hitmark: agent guide' : 'hitmark: point at your UI, hand the notes to your agent';
   for (const input of choices) input.checked = input.value === (agent ? 'agent' : 'human');
 }
 for (const input of choices) {

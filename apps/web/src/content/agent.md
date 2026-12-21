@@ -1,6 +1,6 @@
 # hitmark
 
-> Point at a running interface and give a coding agent a numbered round of UI changes.
+> Point at a running interface and give a coding agent numbered notes about UI changes.
 
 - Site: https://hitmark.dev
 - Guide: https://hitmark.dev/agent · raw Markdown: https://hitmark.dev/llms.txt
@@ -8,7 +8,7 @@
 - Source: https://github.com/digitallymarked/hitmark
 - Author: Mark Markov · MIT license
 
-## When you receive a round
+## When you receive notes
 
 1. Read the page, route and viewport. Reproduce the relevant UI state locally. Coordinates are CSS pixels; page positions include scrolling.
 2. Match each numbered note to source using the selector, component, nearby text and layout. A point may land in a gap. An area may cover several elements without requesting a change to all of them.
@@ -78,15 +78,17 @@ Run `npx hitmark serve` from the installed project. Include this only in the loc
 
 ## Verify setup
 
-Start the app. Check that one toolbar appears, including after a hot reload. Press C and click for a point or drag for an area. S picks an element. T edits text in place; Enter commits the suggestion, not a source change. Save a note and check that Shift+C copies the expected route and target. Build production and confirm the overlay is absent from both client assets and the rendered page.
+Start the app. Check that one toolbar appears, including after a hot reload. Press C and click for a point or drag for an area. T edits text in place; Enter commits the suggestion, not a source change. Save a note with Cmd/Ctrl+Enter. Then press Cmd/Ctrl+Enter or Shift+C and check that the copy includes every open note under its route. Build production and confirm the overlay is absent from both client assets and the rendered page.
 
 ## Handoff and history
 
-- Copy for chat writes Markdown and a rich clipboard version. A plain-text paste cannot carry binary attachments. Check the content for sensitive data before sharing.
-- Export .zip includes notes.md, batch.json and any attachment files. No server is required.
-- For local file paths, run `npx hitmark serve` and opt in with `companion: true` when mounting. Copy with file paths saves under ~/.hitmark/inbox/. Copy files uses the macOS pasteboard.
-- Copying leaves the pins in place. Check flagged changes in the app, resolve verified notes and complete the round. Carry unfinished notes forward or archive them. Open History to copy a completed round again.
+- Copy, Export and Copy & Resolve always include every open note across routes, including notes copied before. The menu sets the default; Cmd/Ctrl+Enter or Shift+C runs it. E exports a ZIP.
+- Copy writes Markdown and a rich clipboard version. A plain-text paste cannot carry binary attachments. Check the content for sensitive data before sharing.
+- Export includes notes.md, batch.json and any attachment files. No server is required.
+- Copy & Resolve copies, then moves notes to History once the copy succeeds. Notes edited during the copy stay open.
+- For local file paths, run `npx hitmark serve`, opt in with `companion: true` when mounting and call `handle.copy('paths')`. It saves under ~/.hitmark/inbox/. `handle.copy('files')` uses the macOS pasteboard.
+- Copying leaves the pins in place. Check flagged changes in the app. Resolving a verified note moves it to History; Resolve all in Batch moves every open note. Numbers stay stable until the last open note is resolved, then restart at #1. Restore a note from History if it needs more work.
 
 ## Browser API
 
-Await `handle.ready` before reading `handle.batch()` or `handle.history()`. Use `handle.getMarkdown()` or `handle.getJSON()` for formatted output. Call `handle.destroy()` on teardown. Local data is scoped to the browser origin and project key; localhost and 127.0.0.1 are distinct origins.
+Await `handle.ready` before reading `handle.batch()` (open notes) or `handle.history()` (resolved notes). Use `handle.getMarkdown()` or `handle.getJSON()` for formatted output. `handle.resolve(n)` resolves note number n and `handle.resolveAll()` resolves every open note. For a custom copy, capture `handle.copySignature(note)` for each note first and call `handle.resolveCopied(signatures)` after it succeeds. Call `handle.destroy()` on teardown. Local data is scoped to the browser origin and project key; localhost and 127.0.0.1 are distinct origins.

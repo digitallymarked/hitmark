@@ -1,5 +1,5 @@
 // Areas as hit targets (click inside to open, hover highlight, nested drags, Alt-click to pin),
-// and exits/entries that stay in place (resolve, Resolve all, delete, complete round, undo/redo):
+// and exits/entries that stay in place (resolve, Resolve all, delete, undo/redo):
 // sampled every frame, a leaving pin or area never moves from where it was.
 import { test, expect } from '@playwright/test';
 import { ui, ready, writeNote, save } from './helpers.mjs';
@@ -42,10 +42,10 @@ async function startSampling(page) {
     const tick = () => {
       if (!window.__sampling) return;
       const f = {};
-      for (const el of root.querySelectorAll('.pins .pin, .marks .outline')) {
+      for (const el of root.querySelectorAll('.pins .pin, .marks .outline, .exit-pin, .exit-area')) {
         if (getComputedStyle(el).display === 'none') continue;
         const r = el.getBoundingClientRect();
-        const key = (el.classList.contains('pin') ? 'pin:' : 'mark:') + (el.dataset.id || '?');
+        const key = (el.matches('.pin, .exit-pin') ? 'pin:' : 'mark:') + (el.dataset.id || el.dataset.exitId || '?');
         f[key] = { cx: r.left + r.width / 2, cy: r.top + r.height / 2, w: r.width, h: r.height, o: +getComputedStyle(el).opacity };
       }
       window.__frames.push(f);
@@ -72,7 +72,7 @@ function drift(frames, key, at) {
 const AREA_A = { x: 560, y: 380, w: 220, h: 140 };
 const AREA_B = { x: 160, y: 560, w: 420, h: 120 };
 
-test('resolve, Resolve-style batch, delete, complete round and undo/redo: pins and areas leave and return in place', async ({ browser }) => {
+test('resolve, Resolve-style batch, delete, resolve all and undo/redo: pins and areas leave and return in place', async ({ browser }) => {
   const { context, page, errors } = await open(browser);
   await page.keyboard.press('c');
   await area(page, AREA_A, 'first area');
@@ -100,15 +100,16 @@ test('resolve, Resolve-style batch, delete, complete round and undo/redo: pins a
     return frames;
   };
 
-  await test.step('Resolve from the popover (the recorded bug): the pin fades in place', async () => {
+  await test.step('Resolve from the popover (the recorded bug): the pin changes in place', async () => {
     const base = await before();
     log('before resolve:', JSON.stringify(base[`pin:${a2.id}`]));
     await ui(page, '.pin').filter({ hasText: /^2$/ }).click();
     await expect(ui(page, '.pop')).toHaveAttribute('data-open', '');
     await ui(page, '.pop .pop-foot .btn').filter({ hasText: 'Resolve' }).click();
     await check('resolve', [`pin:${a2.id}`, `mark:${a2.id}`], base);
-    await expect.poll(async () => (await anns(page))[1].resolved > 0).toBe(true);
-    await expect(ui(page, `.pin[data-id="${a2.id}"]`)).toHaveCount(0);
+    expect(await anns(page)).toHaveLength(1);
+    await expect(ui(page, `.pin[data-id="${a2.id}"], .marks [data-id="${a2.id}"]`)).toHaveCount(0);
+    expect(await page.evaluate(() => window.__hitmark.history()[0].annotations[0].number)).toBe(2);
   });
 
   await test.step('undo brings it back exactly in place; redo resolves it in place again', async () => {
@@ -133,11 +134,7 @@ test('resolve, Resolve-style batch, delete, complete round and undo/redo: pins a
 
   await test.step('two notes resolved together (the Resolve all path) both stay in place', async () => {
     const base = await before();
-    await page.evaluate(() => {
-      const i = window.__hitmark.instance;
-      const entry = i.record('Resolve 2 notes', []);
-      for (const a of i.batch.annotations.slice()) i.resolveAnn(a, { silent: true, entry });
-    });
+    await page.evaluate(() => window.__hitmark.resolveAll());
     await check('resolve all', [`pin:${a1.id}`, `pin:${a2.id}`, `mark:${a1.id}`, `mark:${a2.id}`], base);
     await page.evaluate(() => window.__hitmark.instance.undo());
     await page.waitForTimeout(300);
@@ -151,10 +148,10 @@ test('resolve, Resolve-style batch, delete, complete round and undo/redo: pins a
     await page.waitForTimeout(300);
   });
 
-  await test.step('complete round: everything fades where it is', async () => {
+  await test.step('resolve all: everything fades where it is', async () => {
     const base = await before();
-    await page.evaluate(() => window.__hitmark.instance.finishRound(false));
-    await check('complete round', [`pin:${a1.id}`, `pin:${a2.id}`], base);
+    await page.evaluate(() => window.__hitmark.resolveAll());
+    await check('resolve all', [`pin:${a1.id}`, `pin:${a2.id}`], base);
   });
   expect(errors).toEqual([]);
   await context.close();
@@ -252,17 +249,15 @@ test('areas are click targets: open in any mode, hover highlight, nested drags, 
     await page.keyboard.press('Escape');
   });
 
-  await test.step('element and text modes: a click inside an area opens it', async () => {
-    for (const key of ['s', 't']) {
-      await page.keyboard.press(key);
-      const p = inside(AREA_A, 0.85, 0.85);
-      await page.mouse.click(p.x, p.y);
-      await expect(pop).toHaveAttribute('data-open', '');
-      await expect(num).toHaveText('1');
-      await expect(page.locator('hitmark-edit')).toHaveCount(0);
-      await page.keyboard.press('Escape');
-      await page.keyboard.press('Escape');
-    }
+  await test.step('Edit text mode: a click inside an area opens it', async () => {
+    await page.keyboard.press('t');
+    const p = inside(AREA_A, 0.85, 0.85);
+    await page.mouse.click(p.x, p.y);
+    await expect(pop).toHaveAttribute('data-open', '');
+    await expect(num).toHaveText('1');
+    await expect(page.locator('hitmark-edit')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
     expect(await anns(page)).toHaveLength(3);
   });
 
@@ -304,4 +299,27 @@ test('reduced motion: resolve is instant (no in-between frames)', async ({ brows
   expect(partial).toEqual([]);
   expect(errors).toEqual([]);
   await context.close();
+});
+
+test('a clipped area moves horizontally but cannot be dragged fully offscreen', async ({ page }) => {
+  await page.goto('/demo/');
+  await ready(page);
+  await page.keyboard.press('c');
+  await area(page, { x: 350, y: 350, w: 200, h: 150 }, 'Partially visible');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    document.body.style.height = '3000px';
+    scrollTo(0, 365);
+  });
+  const pin = ui(page, '.pin[data-kind=area]');
+  await expect(pin).toBeInViewport();
+  const move = async (dx) => {
+    const { x, y, width, height } = await pin.boundingBox();
+    await drag(page, { x: x + width / 2, y: y + height / 2, w: dx, h: 0 });
+  };
+  await move(100);
+  expect((await anns(page))[0].area).toMatchObject({ x: 450, w: 200, h: 150 });
+  expect(Math.abs((await anns(page))[0].area.y - 350)).toBeLessThanOrEqual(1);
+  await move(-700);
+  expect((await anns(page))[0].area).toMatchObject({ x: 450, w: 200, h: 150 });
 });

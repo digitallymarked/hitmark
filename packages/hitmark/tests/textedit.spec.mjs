@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
-import { ui, ready, writeNote, save, center, clipboard, toastText } from './helpers.mjs';
+import { ui, ready, writeNote, save, center, clipboard, toastMessage, toastText } from './helpers.mjs';
 import { changedSegment } from '../src/textedit.js';
 
 const ORIGIN = 'http://127.0.0.1:4997';
@@ -147,9 +147,9 @@ test('edit text: hover hint, click-to-edit, Enter commits a Text edit with befor
   });
 
   let md = '';
-  await test.step('copy for chat: section with Type, Selector, Element, Note, diff block and changed segment', async () => {
+  await test.step('Copy: section with Type, Selector, Element, Note, diff block and changed segment', async () => {
     await page.evaluate(() => window.__hitmark.copy('chat'));
-    await toastText(page, 'Copied · Round 1');
+    await toastMessage(page, 'Copied 1 note');
     const clip = await clipboard(page);
     md = clip['text/plain'];
     log('markdown:\n' + md.split('\n').map((l) => '      ' + l).join('\n'));
@@ -170,12 +170,12 @@ test('edit text: hover hint, click-to-edit, Enter commits a Text edit with befor
 
   await test.step('other targets carry it too: paths (companion), zip notes.md + batch.json, JSON', async () => {
     await page.evaluate(() => window.__hitmark.copy('paths', { scope: 'all' }));
-    await toastText(page, 'Copied · Round 1');
+    await toastMessage(page, 'Copied 1 note');
     const paths = (await clipboard(page))['text/plain'];
     expect(paths).toContain('```diff\n- Pro plan\n+ Pro plan (billed yearly)\n```');
     await mkdir(OUT, { recursive: true });
     const dl = page.waitForEvent('download');
-    await page.keyboard.press('e'); // Export .zip stays on E
+    await page.keyboard.press('e'); // Export stays on E
     const zipPath = join(OUT, 'textedit-' + (await dl).suggestedFilename());
     await (await dl).saveAs(zipPath);
     const notes = execFileSync('unzip', ['-p', zipPath, 'notes.md'], { encoding: 'utf8' });
@@ -301,7 +301,7 @@ test('edit text: revert + undo, persistence and re-apply after reload, source fi
     expect(await anns(page)).toEqual([]);
     await expect(ui(page, '.emarks .emark')).toHaveCount(0);
     await ui(page, '.toast .btn').filter({ hasText: 'Undo' }).click();
-    expect(await h2Text(page)).toBe('Pro plan (billed yearly)');
+    await expect.poll(() => h2Text(page)).toBe('Pro plan (billed yearly)');
     expect(await anns(page)).toHaveLength(1);
     await expect(ui(page, '.emarks .emark').first()).toBeVisible();
   });

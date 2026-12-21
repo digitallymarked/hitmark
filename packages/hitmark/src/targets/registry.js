@@ -2,14 +2,15 @@
 //
 //   {
 //     id: 'chat',                       // unique id, stored as the user's choice
-//     label: 'Copy for chat',           // menu + split-button label
+//     label: 'Copy',                    // menu + split-button label
 //     description: 'Markdown + images', // one line under the label
 //     icon: 'copy',                     // name from src/icons.js
 //     finishes: true,                   // true = marks the round (and the notes sent) as copied; never clears it
 //     requires: null | 'companion' | 'companion-mac',
-//     run(ctx) -> Promise<{ message, detail? }>
+//     run(ctx) -> CopyResult | void | Promise<CopyResult | void>
 //   }
 //
+// Throw, reject or return { ok: false, message } on failure. Returning void signals success.
 // IMPORTANT: if run() writes to the clipboard it must call ctx.clipboard.write(...) before its
 // first `await`, passing promises for anything slow. Browsers only allow clipboard writes during
 // the click's user activation; ClipboardItem accepts promises so the data can resolve later.

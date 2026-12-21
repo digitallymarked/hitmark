@@ -314,8 +314,8 @@ async function run(width, colorScheme) {
   const count = `${LIST} .panel-title span`;
   const tabs = `${LIST} [role=tab]`;
   await expect(el(items)).toHaveCount(3);
-  await expect(el(count)).toHaveText('Round 1 · 3 notes · 0 files');
-  await expect(el(`${MENU} [role=menu] .mi[data-target]`)).toHaveCount(5);
+  await expect(el(count)).toHaveText('3 notes · 0 files');
+  await expect(el(`${MENU} [role=menu] .mi[data-target]`)).toHaveCount(4);
   for (const dock of [LIST, MENU]) {
     await expect(el(`${dock} .docked`)).toHaveCSS('opacity', '1');
     const head = await el(`article:has(${dock}) header`).boundingBox();
@@ -324,9 +324,9 @@ async function run(width, colorScheme) {
     assert(box.width >= 280 && box.height >= 300, `${dock} too small`);
   }
   await expect(el(tabs)).toHaveText(['Batch', 'History']);
-  await expect(el(`${MENU} [data-target=paths]`)).toBeDisabled();
-  await expect(el(`${MENU} [data-target=files]`)).toBeDisabled();
-  await expect(el(`${MENU} [data-target=paths] .d`)).toHaveText('Needs the local companion · not on this page');
+  // The menu offers Copy, Export, the site's JSON target and Copy & Resolve; companion targets stay API-only.
+  await expect(el(`${MENU} [role=menu] .mi[data-target] .t`)).toHaveText(['Copy', 'Export', 'Copy JSON', 'Copy & Resolve']);
+  await expect(el(`${MENU} :is([data-target=paths], [data-target=files], [data-scope])`)).toHaveCount(0);
   await expect(el(`${MENU} [data-target=chat]`)).toHaveAttribute('aria-checked', 'true');
   await expect(el(`${MENU} [data-theme]`)).toHaveText(['Auto (inverse)', 'Light', 'Dark']);
   // No layout jump while the panels load: reserved boxes unchanged and no layout shift.
@@ -386,7 +386,7 @@ async function run(width, colorScheme) {
   await (await chooser).setFiles({ name: 'week.txt', mimeType: 'text/plain', buffer: Buffer.from('Sat and Sun') });
   await expect(el(`${pop} .thumbs > *`).first()).toBeVisible();
   await act(`${pop} .primary`);
-  await expect(el(count)).toHaveText('Round 1 · 3 notes · 1 file');
+  await expect(el(count)).toHaveText('3 notes · 1 file');
   await expect(el(items).nth(1)).toContainText('Label weekends');
   await act(pin('area'));
   await expect(note).toHaveValue('Label weekends');
@@ -427,7 +427,7 @@ async function run(width, colorScheme) {
   const listBox = await el(LIST).boundingBox();
   await act(`${tabs} >> nth=1`);
   await expect(el(`${tabs} >> nth=1`)).toHaveAttribute('aria-selected', 'true');
-  await expect(el(`${LIST} .panel-body`)).toContainText('No completed rounds yet');
+  await expect(el(`${LIST} .panel-body`)).toContainText('No notes in History yet');
   await act(`${tabs} >> nth=0`);
   await expect(el(items)).toHaveCount(3);
   if (!touch) {
@@ -440,26 +440,36 @@ async function run(width, colorScheme) {
   await page.keyboard.press('Escape');
   assert.equal(Math.round((await el(LIST).boundingBox()).height), Math.round(listBox.height), 'docked list changed height');
 
-  // Docked menu: targets, disabled companion targets, route scope, theme.
+  // Docked menu: choosing sets the default without running it; Copy runs it on every open note.
   await center(MENU);
   const menuBox = await el(MENU).boundingBox();
+  const go = `${host} .send .go`;
+  const toast = `${host} .toast[data-open]`;
+  await page.evaluate(() => navigator.clipboard.writeText('unchanged'));
   await act(`${MENU} [data-target=json]`);
+  await expect(el(`${MENU} [data-target=json]`)).toHaveAttribute('aria-checked', 'true');
+  await expect(el(go)).toHaveAccessibleName(/^Copy JSON/);
+  await page.waitForTimeout(150);
+  assert.equal(await clip(), 'unchanged', 'choosing a target ran it');
+  await act(go);
   await expect.poll(clip).toContain('Mira at The Loft');
   const seed = JSON.parse(await clip());
   assert.deepEqual(seed.annotations.map(n => n.kind), ['point', 'area', 'text']);
   assert.equal(seed.annotations[1].targets.length, 7);
-  await expect(el(`${MENU} [data-target=json]`)).toHaveAttribute('aria-checked', 'true');
   await act(`${MENU} [data-target=chat]`);
+  await expect(el(`${MENU} [data-target=chat]`)).toHaveAttribute('aria-checked', 'true');
+  if (touch) await act(go);
+  else {
+    await el('#examples-title').click();
+    await page.keyboard.press('ControlOrMeta+Enter');
+  }
   await expect.poll(clip).toContain('+ Mira at The Loft');
   assert.match(await clip(), /Include seconds/);
-  await expect(el(`${MENU} [data-target=chat]`)).toHaveAttribute('aria-checked', 'true');
-  await expect(el(count)).toContainText('copied');
-  await page.evaluate(() => navigator.clipboard.writeText('unchanged'));
-  await el(`${MENU} [data-target=paths]`).click({ force: true });
-  await page.waitForTimeout(150);
-  assert.equal(await clip(), 'unchanged', 'disabled target ran');
+  await expect(el(toast)).toContainText('Copied 3 notes');
   const download = page.waitForEvent('download');
   await act(`${MENU} [data-target=zip]`);
+  await expect(el(`${MENU} [data-target=zip]`)).toHaveAttribute('aria-checked', 'true');
+  await act(go);
   const path = await (await download).path();
   const file = name => execFileSync('unzip', ['-p', path, name], { encoding: 'utf8' });
   assert.match(file('notes.md'), /Mira at The Loft/);
@@ -468,13 +478,6 @@ async function run(width, colorScheme) {
   assert.equal(notes[0].targets[0].selector, '#duration');
   assert.equal(notes[1].note, 'Label weekends');
   assert.equal(notes[2].edit.after, 'Mira at The Loft');
-  await expect(el(`${MENU} [data-target=zip]`)).toHaveAttribute('aria-checked', 'true');
-  const scope = `${MENU} [data-scope=route]`;
-  await act(scope);
-  await expect(el(scope)).toHaveAttribute('aria-checked', 'true');
-  await expect(el(`${scope} .d`)).toHaveText('Copy just /');
-  await act(scope);
-  await expect(el(scope)).toHaveAttribute('aria-checked', 'false');
   if (!touch) {
     await el(`${MENU} [data-target=chat]`).focus();
     await page.keyboard.press('ArrowDown');
@@ -487,35 +490,41 @@ async function run(width, colorScheme) {
   assert.deepEqual(await chrome(), Array(3).fill(inverse));
   assert.equal(Math.round((await el(MENU).boundingBox()).height), Math.round(menuBox.height), 'docked menu changed height');
 
-  // Complete the round from the docked list; the confirmation opens over that panel.
+  // Clearing asks first, over the docked list; Resolve all moves notes to History and Undo brings them back.
   await center(LIST);
-  await act(`${LIST} .panel-foot .btn.primary`);
-  const confirm = `${host} .confirm[data-open]`;
-  await expect(el(confirm)).toBeVisible();
+  await act(`${LIST} .panel-foot .ib.danger`);
+  const confirm = `${LIST} .delete-confirm[open]`;
+  await expect(el(confirm)).toContainText('Delete 3 open notes and 1 file?');
   const c = await el(confirm).boundingBox();
   const l = await el(LIST).boundingBox();
-  assert(c.y >= l.y && c.y + c.height <= l.y + l.height + 1 && Math.abs(c.x + c.width / 2 - (l.x + l.width / 2)) < l.width / 2, 'confirm not over the docked list');
-  await act(`${confirm} .primary`);
-  await expect(el(`${host} [data-round^="Round 2"]`)).toHaveCount(1);
-  await expect(el(count)).toContainText('Round 2 · 3 notes');
+  assert(c.y >= l.y && c.y + c.height <= l.y + l.height + 1 && c.x >= l.x && c.x + c.width <= l.x + l.width + 1, 'confirm not over the docked list');
+  await act(`${confirm} .btn.ghost`);
+  await expect(el(confirm)).toHaveCount(0);
+  await expect(el(items)).toHaveCount(3);
+  await act(`${LIST} .panel-foot .resolve-all`);
+  await expect(el(toast)).toContainText('Resolved 3 notes');
+  await expect(el(`${host} .pin`)).toHaveCount(0);
+  await expect(el(count)).toHaveText('0 notes · 0 files');
   await act(`${tabs} >> nth=1`);
-  await expect(el(items)).toContainText('Round 1 · 3 notes · 1 file');
-  // Export .zip is now the default target (the menu sets it), so History's Copy exports the old round.
-  const again = page.waitForEvent('download');
-  await act(`${items} button.btn`);
-  const archived = await (await again).path();
-  assert.match(execFileSync('unzip', ['-p', archived, 'notes.md'], { encoding: 'utf8' }), /Label weekends/);
+  await expect(el(`${LIST} .history-note`)).toHaveCount(3);
+  await expect(el(`${LIST} .history-note >> nth=1`)).toContainText('Label weekends');
+  await act(`${LIST} .history-note >> nth=1`);
+  await expect(el(`${LIST} .history-actions .primary`)).toHaveText('Restore as #1');
+  await act(`${toast} button:has-text("Undo")`);
+  await expect(el(`${host} .pin`)).toHaveCount(3);
+  await expect(el('#headline')).toHaveText('Mira at The Loft');
   await act(`${tabs} >> nth=0`);
+  await expect(el(items)).toHaveCount(3);
   assert.equal(Math.round((await el(LIST).boundingBox()).height), Math.round(listBox.height));
 
   // The toolbar's list trigger (More on compact toolbars) brings the docked list into view and focuses it.
   await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
   if (touch) {
     await act(`${host} [data-action=overflow]`);
-    await act(`${host} [data-more=list]`);
-  } else await act(`${host} [data-action=list]`);
+    await act(`${host} [data-more=history]`);
+  } else await act(`${host} [data-action=history]`);
   await expect.poll(() => el(LIST).evaluate(n => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })).toBe(true);
-  await expect.poll(() => el(LIST).evaluate(n => !!n.shadowRoot.activeElement?.matches('.item, .btn, [role=tab]'))).toBe(true);
+  await expect.poll(() => el(LIST).evaluate(n => !!n.shadowRoot.activeElement?.matches('.item, .history-note, .btn, [role=tab]'))).toBe(true);
 
   // Install and Usage: one column, highlighted, tabbed; Copy takes exactly the visible snippet.
   await expect(el('#install h3')).toHaveText(['Install', 'Usage']);
@@ -587,22 +596,24 @@ async function run(width, colorScheme) {
   await act('[value=human]');
   await expect(el('#headline')).toHaveText('Mira at The Loft');
   await expect(el(host)).not.toHaveAttribute('data-entrance', /./);
-  await center('#history');
-  await act(`${tabs} >> nth=1`);
-  await expect(el(items)).toContainText('Round 1 · 3 notes');
-  await act(`${tabs} >> nth=0`);
   await center('#point');
   await act(pin('point'));
   await act(`${pop} .danger`);
+  await expect(el(`${host} .delete-confirm[open]`)).toContainText('Delete note 1?');
+  await act(`${host} .delete-confirm .btn.danger`);
   await expect(el(pin('point'))).toHaveCount(0);
   await center('#week');
   await act(pin('area'));
   await act(`${pop} button:has-text("Resolve")`);
   await expect(el(pin('area'))).toHaveCount(0);
-  await expect(el(`${LIST} .sec[data-sec=resolved]`)).toHaveText('Resolved (1)');
+  await center('#history');
+  await act(`${tabs} >> nth=1`);
+  await expect(el(`${LIST} .history-note`)).toContainText(['Label weekends']);
+  await act(`${tabs} >> nth=0`);
   await center('#reset');
   await act('#reset');
   await expect(el(`${host} .pin`)).toHaveCount(3);
+  await expect(el(`${host} .pin`)).toHaveText(['1', '2', '3']);
   await expect(el('#headline')).toHaveText('Live with Mira Sol');
   await expect(el(items)).toHaveCount(3);
   await page.evaluate(() => { document.documentElement.style.zoom = '200%'; });
@@ -611,7 +622,7 @@ async function run(width, colorScheme) {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
   await page.close();
-  console.log(`PASS ${width} ${colorScheme}: native pins, area, save/reload, attachment, resize, diff/revert, docked batch/history (live notes, tabs, keys, complete round, history copy), docked copy menu (JSON, chat, ZIP, disabled, route scope, theme), toolbar to dock, code tabs with exact copy and failure, keyboard, routing, guide, no layout shift`);
+  console.log(`PASS ${width} ${colorScheme}: native pins, area, save/reload, attachment, resize, diff/revert, docked batch/history (live notes, tabs, keys, delete confirm over dock, resolve all, history, undo), docked copy menu (default choice, JSON, chat, ZIP, no companion targets, theme), toolbar to dock, code tabs with exact copy and failure, keyboard, routing, guide, no layout shift`);
 }
 
 try {

@@ -17,6 +17,10 @@ export default {
       throw e;
     }
     const r = await saved;
-    return { message: `Saved ${r.files.length} file${r.files.length === 1 ? '' : 's'} and copied paths`, detail: r.dir };
+    const n = ctx.batch.annotations.length;
+    const message = r.files.length
+      ? `Saved ${r.files.length} file${r.files.length === 1 ? '' : 's'} and copied paths`
+      : `Copied ${n} note${n === 1 ? '' : 's'}`;
+    return { message, detail: r.dir };
   },
 };

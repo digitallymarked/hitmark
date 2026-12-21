@@ -5,8 +5,8 @@ import Examples from '../components/Examples.astro';
 import guide from '../content/agent.md?raw';
 
 const agent = Astro.url.pathname.startsWith('/agent');
-const title = agent ? 'hitmark: agent guide' : 'hitmark: point at your UI, hand the round to your agent';
-const description = 'Hit your mark. Point at your running UI, annotate it, and hand the round to your coding agent. A drop-in overlay with zero runtime dependencies.';
+const title = agent ? 'hitmark: agent guide' : 'hitmark: point at your UI, hand the notes to your agent';
+const description = 'Hit your mark. Point at your running UI, annotate it, and hand the notes to your coding agent. A drop-in overlay with zero runtime dependencies.';
 // Keep the human snippets and /llms.txt identical.
 function snippet(lang: string) {
   const block = guide.split('```' + lang + '\n')[1]?.split('```')[0];
@@ -30,7 +30,7 @@ const usage = [
   <div data-audience="human" class="wrap">
     <section class="hero">
       <h1 class="h-display">Hit your mark<span class="hero-period">.</span></h1>
-      <p class="lede"><strong>Point at your running UI, annotate it, and hand the round to your coding agent.</strong> A drop-in overlay for any page. Zero runtime dependencies.</p>
+      <p class="lede"><strong>Point at your running UI, annotate it, and hand the notes to your coding agent.</strong> A drop-in overlay for any page. Zero runtime dependencies.</p>
     </section>
     <Examples />
     <section id="install" aria-labelledby="install-title">

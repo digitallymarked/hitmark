@@ -8,7 +8,7 @@ From the repository root:
 npm ci
 npx playwright install chromium
 npm run build       # rebuild both tracked bundles in packages/hitmark/dist
-npm test            # rebuild and run all SDK specs in headless Chromium
+npm test            # SDK unit tests, then rebuild and run all SDK specs in headless Chromium
 npm run serve       # optional companion and demo at http://127.0.0.1:4999/demo/
 npm run pack:sdk    # build artifacts/hitmark-<version>.tgz
 ```
