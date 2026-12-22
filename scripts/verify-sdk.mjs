@@ -20,7 +20,7 @@ try {
   assert.equal(pkg.name, 'hitmark');
   assert.equal(pkg.version, version);
   assert.ok(!pkg.private, 'The packed SDK is private');
-  if (version.includes('-')) assert.equal(pkg.publishConfig?.tag, 'next');
+  assert.equal(pkg.publishConfig?.tag, version.includes('-') ? 'next' : 'latest');
   assert.equal(pkg.publishConfig?.access, 'public');
   assert.deepEqual(Object.keys(pkg.dependencies ?? {}), []);
   assert.equal(pkg.license, 'MIT');

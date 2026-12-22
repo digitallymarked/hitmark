@@ -1,4 +1,4 @@
-/*! hitmark v0.5.0-rc.1 | MIT */
+/*! hitmark v0.5.0 | MIT */
 (() => {
   // src/history.js
   function historyNotes(batches, currentRound) {
@@ -7227,7 +7227,7 @@ kbd {
   }
 
   // src/index.js
-  var VERSION = "0.5.0-rc.1";
+  var VERSION = "0.5.0";
   var mountKey = /* @__PURE__ */ Symbol.for("hitmark.mount");
   function mountHitmark({ companion, projectKey, targets } = {}) {
     if (typeof window === "undefined" || !window.document.body) throw new Error("Hitmark needs a browser document with a body.");
