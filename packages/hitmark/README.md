@@ -137,13 +137,15 @@ Run `npx hitmark serve` for local file access. Open `http://127.0.0.1:4999/` and
 
 For the npm module, pass `companion: true` at mount. To change ports, run `npx hitmark serve --port 5001` and pass `companion: 'http://127.0.0.1:5001'` instead.
 
-Keep the server on loopback. `~/.hitmark/` holds `config.json` and the default `inbox/` (override the home with `HITMARK_HOME`). Add trusted preview origins to `allowOrigins`. Set `allowFileOrigin` to `false` unless you need `file://` pages: the default also permits null origins from sandboxed frames.
+Keep the server on loopback. `~/.hitmark/` holds `config.json` and the default `inbox/` (override the home with `HITMARK_HOME`). Add only trusted preview origins to `allowOrigins`. Restart the companion after configuration changes.
+
+Serve local HTML on `localhost` when possible. New configurations reject `Origin: null` by default. If you need companion access from `file://`, set `"allowFileOrigin": true` in `config.json`. This also permits other opaque origins, including sandboxed frames, to read companion status and save batches. Older configurations may already have this enabled. Set it to `false` unless needed.
 
 ### Storage and privacy
 
 The module runs in the browser by default. Notes, history, attachments and preferences live in IndexedDB and localStorage. Different hosts, ports and browser profiles have separate stores. Idle tabs with the same `projectKey` refresh when another tab saves, and concurrent saves merge by note. Export open notes before clearing site data.
 
-hitmark doesn't send notes to an agent automatically. Check URLs, page text, HTML, paths and attachments before sharing a copy or ZIP.
+hitmark doesn't send notes to an agent automatically. Saved notes, copies and ZIPs can include full URLs, including query strings and fragments. Avoid annotating pages with secrets in the URL. Before sharing, check every route for sensitive URLs, page text, HTML, local paths and attachments.
 
 ## API
 

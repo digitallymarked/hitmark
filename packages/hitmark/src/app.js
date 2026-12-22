@@ -649,6 +649,17 @@ export class Hitmark {
     this.tabBatch.addEventListener('click', () => this.setTab('batch'));
     this.tabHist.addEventListener('click', () => this.setTab('history'));
     this.lClear.addEventListener('click', () => this.confirmDelete(this.lClear));
+    // A touch click can be retargeted to a different Resolve button after the panel changes.
+    const resolveButton = (e) => e.target.closest?.('.resolve-all, [data-fx="resolve"]');
+    let pressedResolve;
+    this.shadow.addEventListener('pointerdown', e => { pressedResolve = resolveButton(e); }, true);
+    this.shadow.addEventListener('pointercancel', () => { pressedResolve = null; }, true);
+    this.shadow.addEventListener('click', e => {
+      if (e.detail === 0) return;
+      const button = resolveButton(e);
+      if (button && button !== pressedResolve) e.stopPropagation();
+      pressedResolve = null;
+    }, true);
     this.lResolve?.addEventListener('click', () => this.resolveAll({ fromBatch: true }));
     this.lBody.addEventListener('keydown', (e) => {
       const items = [...this.lBody.querySelectorAll('.history-note, .item')]

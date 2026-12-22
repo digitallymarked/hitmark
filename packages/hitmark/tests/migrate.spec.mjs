@@ -156,7 +156,7 @@ test('back-compat: window.__dialNotes aliases window.__hitmark; /dial-notes.js s
 });
 
 // Runs the real CLI with HOME pointed at a temp dir, so homedir() resolves there.
-async function runCompanion(home) {
+async function runCompanion(home, check) {
   const probe = createServer();
   probe.listen(0, '127.0.0.1');
   await once(probe, 'listening');
@@ -188,10 +188,44 @@ async function runCompanion(home) {
       await new Promise((r) => setTimeout(r, 100));
     }
   }
-  child.kill();
-  await new Promise((r) => child.once('exit', r));
-  return { health, out };
+  try {
+    expect(health?.ok, out).toBe(true);
+    await check?.(`http://127.0.0.1:${port}`);
+    return { health, out };
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill();
+      await once(child, 'exit');
+    }
+  }
 }
+
+test('companion: opaque origins require an explicit boolean file opt-in', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'hitmark-origin-'));
+  const config = join(home, '.hitmark', 'config.json');
+  const headers = { Origin: 'null' };
+  const denied = async origin => {
+    for (const [method, path] of [['GET', 'health'], ['OPTIONS', 'save'], ['POST', 'save']]) {
+      const res = await fetch(`${origin}/api/${path}`, { method, headers });
+      expect(res.status).toBe(403);
+      expect(res.headers.has('access-control-allow-origin')).toBe(false);
+    }
+  };
+  try {
+    await runCompanion(home, denied);
+    expect(JSON.parse(readFileSync(config, 'utf8')).allowFileOrigin).toBe(false);
+    writeFileSync(config, JSON.stringify({ allowFileOrigin: 'true' }));
+    await runCompanion(home, denied);
+    writeFileSync(config, JSON.stringify({ allowFileOrigin: true }));
+    await runCompanion(home, async origin => {
+      const res = await fetch(`${origin}/api/health`, { headers });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('access-control-allow-origin')).toBe('null');
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
 
 test('companion: ~/.dial-notes is copied to ~/.hitmark on first run, never deleted, once', async () => {
   const home = mkdtempSync(join(process.env.TMPDIR || tmpdir(), 'hitmark-home-migrate-'));

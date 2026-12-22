@@ -11,6 +11,14 @@ if (shots) await mkdir(shots, { recursive: true });
 const server = await serveDist();
 const browser = await chromium.launch({ headless: true });
 const url = server.base;
+// Every response carries the deployment headers from dist/vercel.json; a blocked resource or
+// inline script is a console error and fails the suite (see probes).
+const home = await fetch(url + '/');
+const csp = home.headers.get('content-security-policy') ?? '';
+assert.match(csp, /script-src 'self'( 'sha256-[A-Za-z0-9+/=]+')+;/, 'CSP must allow scripts only from self and hashed inline scripts');
+assert.doesNotMatch(csp, /unsafe-eval|script-src[^;]*unsafe-inline/, 'CSP must not allow eval or unhashed inline scripts');
+assert.match(csp, /frame-ancestors 'none'/);
+assert.equal(home.headers.get('x-content-type-options'), 'nosniff');
 const guide = await (await fetch(url + '/llms.txt')).text();
 assert.match(guide, /^# hitmark/);
 assert.match(guide, /npm install -D hitmark/);
@@ -29,6 +37,7 @@ function probes() {
   // The site binds its own listeners locally: any attempt to patch the global one throws (a page error).
   Object.defineProperty(EventTarget.prototype, 'addEventListener', { writable: false, configurable: false });
   window.__entranceTrace = [];
+  document.addEventListener('securitypolicyviolation', e => console.error(`CSP violation: ${e.effectiveDirective} ${e.blockedURI}`));
   const toolbar = () => document.querySelector('hitmark-overlay')?.shadowRoot?.querySelector('.toolbar');
   new MutationObserver(list => {
     for (const m of list) for (const n of m.addedNodes) {
@@ -395,8 +404,17 @@ async function entranceSuite() {
     out.push('replay through Agent switch');
   }
   // Reduced motion: no flight, no canvas, the period never leaves; the toolbar fades in.
+  // The fade is 240 ms of wall-clock animation time; under CPU load the first sampled frame can land
+  // past its midpoint. Freezing the page's animation clock (CDP playback rate 0) holds it at its start,
+  // so its first frame is observable exactly; resuming must then finish it at full opacity.
+  const animationClock = async (page, playbackRate) => {
+    const cdp = page.__cdp ??= await page.context().newCDPSession(page);
+    await cdp.send('Animation.enable');
+    await cdp.send('Animation.setPlaybackRate', { playbackRate });
+  };
   for (const width of [1440, 390]) {
     const { page, errors } = await newPage({ width, scheme: 'light', reduced: true });
+    await animationClock(page, 0);
     await page.goto(url + '/');
     await expect(page.locator(host)).toHaveAttribute('data-entrance', 'reduced');
     await page.waitForTimeout(400);
@@ -404,9 +422,12 @@ async function entranceSuite() {
     assert.equal(rec.canvas, 0);
     assert.equal(rec.periodHidden, 0);
     assert.equal(rec.inserted.visibility, 'visible');
-    assert(rec.frames[0].opacity < 0.5, 'reduced motion: toolbar did not fade in');
+    assert(rec.frames[0].opacity < 0.5, `reduced motion: toolbar did not fade in ${JSON.stringify(rec.frames.slice(0, 4))}`);
     assert.deepEqual(rec.shifts, []);
+    await animationClock(page, 1);
+    await expect(page.locator(`${host} .toolbar`)).toHaveCSS('opacity', '1');
     // The replay respects it too: the same fade, no flight, on every press.
+    await animationClock(page, 0);
     await page.evaluate(() => { window.__rec.frames = []; document.querySelector('hitmark-overlay').removeAttribute('data-entrance'); });
     const p = await periodDot(page);
     for (let i = 0; i < 3; i++) await (width < 768 ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
@@ -416,6 +437,7 @@ async function entranceSuite() {
     assert.equal(again.canvas, 0, 'reduced replay drew a canvas');
     assert.equal(again.periodHidden, 0, 'reduced replay hid the period');
     assert(again.frames.some(f => f.opacity < 0.5), 'reduced replay did not fade the toolbar');
+    await animationClock(page, 1);
     await expect(page.locator(`${host} .toolbar`)).toHaveCSS('opacity', '1');
     assert.deepEqual(errors, []);
     await page.close();

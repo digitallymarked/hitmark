@@ -14,6 +14,7 @@
     "serve": "npm run serve -w hitmark",
     "test": "npm test -w hitmark",
     "pack:sdk": "npm run build -w hitmark && mkdir -p artifacts && npm pack -w hitmark --pack-destination artifacts",
+    "verify:sdk": "npm run pack:sdk && node scripts/verify-sdk.mjs",
     "web:dev": "npm run build -w hitmark && npm run dev -w @hitmark/web",
     "web:build": "npm run build -w hitmark && npm run build -w @hitmark/web",
     "web:preview": "npm run preview -w @hitmark/web",

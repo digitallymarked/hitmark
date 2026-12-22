@@ -282,7 +282,14 @@ test.describe('captured touch', () => {
   for (const reason of ['route', 'list', 'prompt', 'collapse', 'History', 'compact close']) test(`cancel when hiding via ${reason}`, async ({ page, context }) => {
     if (reason === 'compact close') await page.setViewportSize({ width: 320, height: 844 });
     await open(page, { batch: reason !== 'prompt' });
-    if (reason === 'prompt') await flagFixed(page);
+    if (reason === 'prompt') {
+      await page.keyboard.press('c');
+      await page.mouse.click(410, 280);
+      await writeNote(page, 'Not fixed');
+      await save(page);
+      await page.keyboard.press('Escape');
+      await flagFixed(page);
+    }
     const b = reason === 'prompt' ? ui(page, '.fixp [data-fx="resolve"]') : button(page);
     await expect(b).toBeVisible();
     const { x, y, width, height } = await b.boundingBox();
@@ -292,11 +299,21 @@ test.describe('captured touch', () => {
     else if (reason === 'collapse') await page.keyboard.press('Alt+KeyD');
     else if (reason === 'History') await page.evaluate(() => window.__hitmark.instance.setTab('history'));
     else if (reason === 'compact close') await page.keyboard.press('Escape');
+    else if (reason === 'prompt') await page.keyboard.press('l');
     else await page.evaluate(() => window.__hitmark.instance.togglePanel('list'));
     await expect(b).toBeHidden();
     await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    if (reason === 'prompt') {
+      // Chromium can dispatch a compatibility click after touchEnd has returned.
+      await page.waitForTimeout(300);
+      expect(await page.evaluate(() => window.__hitmark.batch().annotations.map(a => a.note))).toEqual(['Review me', 'Not fixed']);
+    }
     expect(await round(page)).toBe(1);
     expect(await page.evaluate(() => window.__hitmark.history())).toEqual([]);
+    if (reason === 'prompt') {
+      await button(page).tap();
+      await toastMessage(page, 'Resolved 2 notes');
+    }
   });
 });
 
