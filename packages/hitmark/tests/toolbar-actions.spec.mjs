@@ -136,36 +136,48 @@ test('Batch and History toggles the panel, Escape returns focus and L selects Ba
   await state(false);
 });
 
-for (const width of [320, 375, 390]) test.describe(`touch at ${width}px`, () => {
+async function checkTouchTargets(page, width, count) {
+  const bar = ui(page, '.toolbar');
+  const box = await bar.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(8);
+  expect(box.x + box.width).toBeLessThanOrEqual(width - 8);
+  const controls = await bar.locator('button:visible').evaluateAll((els) => els.map((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = getComputedStyle(el, el.matches('.dot') ? '::after' : '::before');
+    const target = el.getRootNode().elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return { left: r.left + parseFloat(hit.left), right: r.right - parseFloat(hit.right),
+      height: r.height - parseFloat(hit.top) - parseFloat(hit.bottom), hit: el.contains(target) };
+  }));
+  expect(controls).toHaveLength(count);
+  for (const [i, r] of controls.entries()) {
+    expect(r.hit).toBe(true);
+    expect(r.height).toBeGreaterThanOrEqual(44);
+    expect(r.right - r.left).toBeGreaterThanOrEqual(44);
+    expect(r.left).toBeGreaterThanOrEqual(i ? controls[i - 1].right : box.x);
+    expect(r.right).toBeLessThanOrEqual(box.x + box.width);
+  }
+}
+
+for (const width of [320, 375, 390, 414]) test.describe(`touch at ${width}px`, () => {
   test.use({ hasTouch: true, viewport: { width, height: 844 } });
-  test('toolbar and hit areas fit, More opens History or Batch', async ({ page }) => {
+  test('toolbar hit areas fit without overlap, History or Batch opens', async ({ page }) => {
     await open(page);
-    const bar = ui(page, '.toolbar[data-compact]');
-    const box = await bar.boundingBox();
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(width);
-    const controls = await bar.locator('button:visible').evaluateAll((els) => els.map((el) => {
-      const r = el.getBoundingClientRect();
-      const hit = getComputedStyle(el, el.matches('.dot') ? '::after' : '::before');
-      return { left: r.left + parseFloat(hit.left), right: r.right - parseFloat(hit.right) };
-    }));
-    expect(controls).toHaveLength(5);
-    for (const [i, r] of controls.entries()) {
-      expect(r.right - r.left).toBeGreaterThanOrEqual(44);
-      expect(r.left).toBeGreaterThanOrEqual(i ? controls[i - 1].right : 0);
-      expect(r.right).toBeLessThanOrEqual(width);
-    }
-    await ui(page, '.tb-more').tap();
-    await expect(ui(page, '.omenu .t')).toHaveText(['Hide annotations', 'Batch and History', 'Copy or export']);
-    await expect(ui(page, '[data-more=resolve-all]')).toHaveCount(0);
-    await ui(page, '[data-more=history]').press('ArrowDown');
-    await expect(ui(page, '[data-more=targets]')).toBeFocused();
-    await ui(page, '[data-more=history]').tap();
+    const compact = width === 320;
+    await checkTouchTargets(page, width, compact ? 5 : 7);
+    const openNotes = async () => {
+      if (!compact) return history(page).tap();
+      await ui(page, '.tb-more').tap();
+      await expect(ui(page, '.omenu .t')).toHaveText(['Hide annotations', 'Batch and History', 'Copy or export']);
+      await expect(ui(page, '[data-more=resolve-all]')).toHaveCount(0);
+      await ui(page, '[data-more=history]').press('ArrowDown');
+      await expect(ui(page, '[data-more=targets]')).toBeFocused();
+      await ui(page, '[data-more=history]').tap();
+    };
+    await openNotes();
     await expect(page.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Escape');
     await add(page);
-    await ui(page, '.tb-more').tap();
-    await ui(page, '[data-more=history]').tap();
+    await openNotes();
     await expect(page.getByRole('tab', { name: 'Batch' })).toHaveAttribute('aria-selected', 'true');
     await resolve(page).tap();
     await toastMessage(page, 'Resolved 1 note');

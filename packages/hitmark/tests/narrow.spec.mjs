@@ -1,7 +1,7 @@
-// Narrow viewports: the toolbar always fits (compact mode + '⋯ More'), popovers fit, coarse pointers get
+// Narrow viewports: the toolbar always fits, popovers fit, coarse pointers get
 // 44px hit areas, and the desktop toolbar stays anchored.
 import { test, expect, devices } from '@playwright/test';
-import { ui, ready, writeNote } from './helpers.mjs';
+import { ui, ready, seedElementNote, writeNote } from './helpers.mjs';
 
 const KEY = 'hitmark:v2:ui';
 const DESKTOP_W = 334.71875;
@@ -26,7 +26,8 @@ const bar = (page) =>
         const hit = i.shadow.elementFromPoint(q.l + q.w / 2, q.t + q.h / 2);
         return { label: b.getAttribute('aria-label'), action: b.dataset.action || b.className, ...q, hit: !!hit && b.contains(hit) };
       });
-    return { box: r(i.toolbar.getBoundingClientRect()), shell: r(i.shell.getBoundingClientRect()), compact: i.toolbar.hasAttribute('data-compact'), controls, iw: innerWidth, ih: innerHeight };
+    const tier = i.toolbar.hasAttribute('data-icons') ? 'icons' : i.toolbar.hasAttribute('data-compact') ? 'compact' : 'full';
+    return { box: r(i.toolbar.getBoundingClientRect()), shell: r(i.shell.getBoundingClientRect()), tier, controls, gap: i.toolbar.style.getPropertyValue('--hm-gap') };
   });
 
 const inside = (q, vw, vh, m = 8) => {
@@ -39,13 +40,13 @@ const inside = (q, vw, vh, m = 8) => {
 const ESSENTIAL = ['dot', 'point', 'text', 'go'];
 const has = (controls, key) => controls.find((c) => c.action === key || c.action.split(' ').includes(key));
 
-for (const width of [320, 375, 414, 768]) {
+for (const [width, tier] of [[320, 'compact'], [360, 'icons'], [375, 'full'], [414, 'full'], [768, 'full']]) {
   for (const corner of ['br', 'tl']) {
     test(`fits at ${width}px (${corner}): open and collapsed inside the viewport, essentials visible and clickable`, async ({ page }) => {
       await page.setViewportSize({ width, height: 720 });
       await open(page, { corner });
       const o = await bar(page);
-      expect(o.compact).toBe(width < DESKTOP_W + 32);
+      expect(o.tier).toBe(tier);
       inside(o.box, width, 720);
       for (const key of ESSENTIAL) {
         const c = has(o.controls, key);
@@ -53,9 +54,15 @@ for (const width of [320, 375, 414, 768]) {
         inside(c, width, 720);
         expect(c.hit, `${key} receives the click`).toBe(true);
       }
-      if (o.compact) {
+      if (tier === 'compact') {
         expect(has(o.controls, 'overflow')?.hit).toBe(true);
         for (const gone of ['history', 'resolve-all', 'eye', 'clear']) expect(has(o.controls, gone), gone).toBeFalsy();
+        expect(o.box.w).toBe(180);
+      } else {
+        for (const key of ['eye', 'history', 'more']) expect(has(o.controls, key)?.hit, key).toBe(true);
+        expect(has(o.controls, 'overflow')).toBeFalsy();
+      }
+      if (tier !== 'full') {
         await expect(ui(page, '.go .tname')).toBeHidden();
         await expect(ui(page, '.go')).toHaveAttribute('aria-label', /^Copy \((⌘↩|Ctrl\+Enter)\)$/);
       }
@@ -86,7 +93,7 @@ test('desktop 1440: full toolbar, width and placement', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   const o = await bar(page);
-  expect(o.compact).toBe(false);
+  expect(o.tier).toBe('full');
   expect(Math.abs(o.box.w - DESKTOP_W)).toBeLessThan(0.5);
   expect(o.box.l).toBe(Math.round(1440 - 16 - DESKTOP_W)); // x is rounded to whole px, as before
   expect(o.box.b).toBe(900 - 16);
@@ -95,21 +102,21 @@ test('desktop 1440: full toolbar, width and placement', async ({ page }) => {
   await expect(ui(page, '.go .tname')).toHaveText('Copy');
 });
 
-test('resize: desktop -> 360 -> desktop refits at once, nothing travels, More closes when it is no longer needed', async ({ page }) => {
+test('resize: desktop -> 320 -> desktop refits at once, nothing travels, More closes when it is no longer needed', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   const d = await bar(page);
-  await page.setViewportSize({ width: 360, height: 700 });
-  await expect.poll(async () => (await bar(page)).compact).toBe(true);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await expect.poll(async () => (await bar(page)).tier).toBe('compact');
   await page.waitForTimeout(200);
   const m = await bar(page);
-  inside(m.box, 360, 700);
+  inside(m.box, 320, 700);
   expect(await ui(page, '.toolbar').evaluate((el) => [el.hasAttribute('data-snapping'), getComputedStyle(el).transitionDuration])).toEqual([false, '0s']);
   const more = has(m.controls, 'overflow');
   await page.mouse.click(more.l + more.w / 2, more.t + more.h / 2);
   await expect(ui(page, '.omenu')).toHaveAttribute('data-open', '');
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect.poll(async () => (await bar(page)).compact).toBe(false);
+  await expect.poll(async () => (await bar(page)).tier).toBe('full');
   await page.waitForTimeout(200);
   expect((await bar(page)).box).toEqual(d.box);
   await expect(ui(page, '.omenu')).not.toHaveAttribute('data-open', '');
@@ -117,8 +124,8 @@ test('resize: desktop -> 360 -> desktop refits at once, nothing travels, More cl
   expect(await page.evaluate(() => window.__hitmark.instance.menu.contains(window.__hitmark.instance.themeSwitch))).toBe(true);
 });
 
-test('More menu (360): holds history, annotation visibility, copy targets and theme; actions work', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 720 });
+test('More menu (320): holds history, annotation visibility, copy targets and theme; actions work', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
   await open(page, { corner: 'bl' });
   // One note, so the list has something and the More badge counts it.
   await page.keyboard.press('c');
@@ -136,7 +143,7 @@ test('More menu (360): holds history, annotation visibility, copy targets and th
     await expect(ui(page, '.tb-more')).toHaveAttribute('aria-expanded', 'true');
     await page.waitForTimeout(350);
     const r = rect(await ui(page, '.omenu').evaluate((el) => el.getBoundingClientRect()));
-    inside(r, 360, 720);
+    inside(r, 320, 720);
   };
   await openMore();
   await expect(ui(page, '.omenu [data-more]')).toHaveText([/Hide annotations/, /Batch and History/, /Copy or export/]);
@@ -170,7 +177,7 @@ test('More menu (360): holds history, annotation visibility, copy targets and th
   await ui(page, '.omenu [data-more=history]').click();
   await expect(ui(page, '.panel')).toHaveAttribute('data-open', '');
   await page.waitForTimeout(350);
-  inside(rect(await ui(page, '.panel').evaluate((el) => el.getBoundingClientRect())), 360, 720);
+  inside(rect(await ui(page, '.panel').evaluate((el) => el.getBoundingClientRect())), 320, 720);
   await page.keyboard.press('Escape');
   await expect(ui(page, '.tb-more')).toBeFocused(); // the list trigger is hidden: focus goes back to More
 
@@ -180,7 +187,7 @@ test('More menu (360): holds history, annotation visibility, copy targets and th
   await expect(ui(page, '.menu')).toHaveAttribute('data-open', '');
   await expect(page.getByRole('menuitemradio', { name: 'Export', exact: true })).toBeVisible();
   await page.waitForTimeout(350);
-  inside(rect(await ui(page, '.menu').evaluate((el) => el.getBoundingClientRect())), 360, 720);
+  inside(rect(await ui(page, '.menu').evaluate((el) => el.getBoundingClientRect())), 320, 720);
   await page.keyboard.press('Escape');
   await openMore();
   await expect(ui(page, '.omenu [data-more=clear]')).toHaveCount(0);
@@ -193,7 +200,7 @@ test('More menu (360): holds history, annotation visibility, copy targets and th
 });
 
 for (const width of [320, 360]) {
-  test(`popovers fit at ${width}px: note popover, list, copy menu, More`, async ({ page }) => {
+  test(`popovers fit at ${width}px: note popover, list and copy choices`, async ({ page }) => {
     await page.setViewportSize({ width, height: 640 });
     await open(page);
     const check = async (sel) => {
@@ -210,24 +217,38 @@ for (const width of [320, 360]) {
     await page.keyboard.press('l');
     await check('.panel');
     await page.keyboard.press('Escape');
-    const more = await ui(page, '.tb-more').boundingBox();
-    await page.mouse.click(more.x + more.width / 2, more.y + more.height / 2);
-    await check('.omenu');
-    await ui(page, '.omenu [data-more=targets]').click();
+    if (width === 320) {
+      await ui(page, '.tb-more').click();
+      await check('.omenu');
+      await ui(page, '.omenu [data-more=targets]').click();
+    } else await ui(page, '.send .more').click();
     await check('.menu');
   });
 }
 
 test.describe('coarse pointer', () => {
-  test.use({ hasTouch: true });
-  for (const width of [320, 375, 414, 768]) {
-    test(`controls have 44px hit areas at ${width}px`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 720 });
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  for (const [width, height, tier] of [
+    [320, 720, 'compact'], [375, 812, 'icons'], [390, 844, 'icons'], [414, 896, 'icons'],
+    [667, 375, 'full'], [844, 390, 'full'], [768, 1024, 'full'],
+  ]) {
+    test(`${tier} at ${width}×${height} has 44px hit areas`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
       await open(page);
       expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
       const o = await bar(page);
-      expect(o.compact).toBe(width < 768);
-      inside(o.box, width, 720);
+      expect(o.tier).toBe(tier);
+      inside(o.box, width, height, tier === 'full' ? 16 : 8);
+      const extra = tier === 'compact' ? ['overflow'] : ['eye', 'history', 'more'];
+      expect(o.controls).toHaveLength(ESSENTIAL.length + extra.length);
+      for (const key of [...ESSENTIAL, ...extra]) expect(has(o.controls, key)?.hit, key).toBe(true);
+      if (tier === 'compact') expect(o.box.w).toBe(220);
+      if (tier === 'icons') {
+        expect(o.gap).toBe('');
+        await expect(ui(page, '.go .tname')).toBeHidden();
+        await expect(ui(page, '.send .more')).toHaveCSS('width', '44px');
+      }
+      if (tier === 'full') await expect(ui(page, '.go .tname')).toBeVisible();
       // Probe the hit area of every control: points ±(min/2 - 0.5) px from its centre must still hit it.
       const min = await page.evaluate(() => {
         const i = window.__hitmark.instance;
@@ -252,6 +273,115 @@ test.describe('coarse pointer', () => {
       expect(min.w).toBeGreaterThanOrEqual(44);
     });
   }
+
+  test('icon toolbar keeps the current copy choice, theme, badge and keyboard focus', async ({ page }) => {
+    await open(page);
+    expect((await bar(page)).tier).toBe('icons');
+    const history = ui(page, '[data-action=history]');
+    const eye = ui(page, '[data-action=eye]');
+    const caret = ui(page, '.send .more');
+    const go = ui(page, '.send .go');
+    await seedElementNote(page, ['main > h1'], 'Heading');
+    await expect(history.locator('.badge')).toHaveText('1');
+    await eye.tap();
+    await expect(eye).toHaveAccessibleName('Show annotations');
+    await expect(eye).toHaveAttribute('data-tip', 'Show annotations');
+    await eye.tap();
+    await history.press('Enter');
+    await expect(history).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('tab', { name: 'Batch' })).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Escape');
+    await expect(history).toBeFocused();
+    await expect(history).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('ArrowRight');
+    await expect(go).toBeFocused();
+    await expect(go).toHaveAccessibleName(/^Copy \((⌘↩|Ctrl\+Enter)\)$/);
+    await expect(go).toHaveAttribute('data-tip', /clipboard/);
+    await page.keyboard.press('ArrowRight');
+    await expect(caret).toBeFocused();
+    await expect(caret).toHaveAccessibleName('Choose copy target');
+    await expect(caret).toHaveAttribute('data-tip', 'Choose copy target');
+    await caret.press('Enter');
+    await expect(caret).toHaveAttribute('aria-expanded', 'true');
+    await expect(ui(page, '.menu .theme-row')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(caret).toBeFocused();
+    await expect(caret).toHaveAttribute('aria-expanded', 'false');
+    await caret.tap();
+    await page.getByRole('menuitemradio', { name: 'Export', exact: true }).tap();
+    await expect(caret).toBeFocused();
+    await expect(go).toHaveAccessibleName(/^Export \((⌘↩|Ctrl\+Enter)\)$/);
+    await expect(go).toHaveAttribute('data-tip', /ZIP/);
+    await expect(go.locator('.tname')).toBeHidden();
+  });
+
+  test('rotation refits open menus and panels and returns focus to visible triggers', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await open(page);
+    const resize = async (width, height, tier) => {
+      await page.setViewportSize({ width, height });
+      await expect.poll(async () => (await bar(page)).tier).toBe(tier);
+      inside((await bar(page)).box, width, height);
+      await expect(ui(page, '.toolbar')).toHaveCSS('transition-duration', '0s');
+    };
+    const overflow = ui(page, '.tb-more');
+    const history = ui(page, '[data-action=history]');
+    const caret = ui(page, '.send .more');
+    await overflow.press('Enter');
+    await expect(overflow).toHaveAttribute('aria-expanded', 'true');
+    await resize(390, 844, 'icons');
+    await expect(ui(page, '.omenu')).not.toHaveAttribute('data-open', '');
+    await expect(overflow).toHaveAttribute('aria-expanded', 'false');
+    await expect(history).toBeFocused();
+    await caret.press('Enter');
+    await resize(844, 390, 'full');
+    await expect(ui(page, '.menu')).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(caret).toBeFocused();
+    await history.press('Enter');
+    await resize(390, 844, 'icons');
+    await expect(ui(page, '.panel')).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(history).toBeFocused();
+    await caret.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(ui(page, '.menu [data-theme=auto]')).toBeFocused();
+    await resize(320, 720, 'compact');
+    await expect(ui(page, '.menu')).not.toHaveAttribute('data-open', '');
+    await expect(overflow).toBeFocused();
+    await overflow.press('Enter');
+    await expect(ui(page, '.omenu .theme-row')).toBeVisible();
+    await ui(page, '[data-more=history]').press('Enter');
+    await resize(375, 812, 'icons');
+    await page.keyboard.press('Escape');
+    await expect(history).toBeFocused();
+    await resize(320, 720, 'compact');
+    await expect(overflow).toBeFocused();
+  });
+
+  test('safe-area insets leave exactly enough room for icons or force compact without squeezing', async ({ page }) => {
+    await open(page);
+    const icons = await bar(page);
+    expect(icons.tier).toBe('icons');
+    const left = 390 - 16 - 12 - icons.box.w;
+    const inset = async (l) => {
+      await page.evaluate(left => {
+        const i = window.__hitmark.instance;
+        i.safeEl.style.padding = `20px 12px 24px ${left}px`;
+        i.placeToolbar();
+      }, l);
+      return bar(page);
+    };
+    const exact = await inset(left);
+    expect(exact.tier).toBe('icons');
+    expect(exact.box.l).toBe(left + 8);
+    expect(exact.box.r).toBe(390 - 12 - 8);
+    expect(exact.box.b).toBe(844 - 24 - 8);
+    const smaller = await inset(left + 1);
+    expect(smaller.tier).toBe('compact');
+    expect(smaller.box.l).toBeGreaterThanOrEqual(left + 1 + 8);
+    expect((await inset(0)).gap).toBe('');
+  });
 });
 
 test('real demo fits the iPhone 13 viewport on load', async ({ browser }) => {

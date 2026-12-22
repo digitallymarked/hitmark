@@ -36,7 +36,7 @@ Expand the toolbar and move focus out of text fields for letter shortcuts. Press
 | Mode | How to annotate |
 | --- | --- |
 | Point · **C** | Click to drop a numbered pin. Drag its dot to move it. **Esc** cancels a drag and **Cmd/Ctrl+Z** undoes a move. |
-| Area · **C** | Drag a rectangle around a region. Click inside to reopen the note, drag inside to nest another area, or Alt/Option-click to pin through it. |
+| Area · **C** | Drag a rectangle around a region. Click inside to reopen the note. In Point mode, drag a saved area to move it, or select it and drag one of its handles to resize it. Alt/Option-drag inside draws a nested area and Alt/Option-click pins through it. With its pin focused, use the arrow keys to move it or Alt/Option+arrows to resize it from the right or bottom edge. Hold Shift for 10px steps. **Esc** cancels a drag. |
 | Edit text · **T** | Click into text and type the replacement. Enter saves a before/after note. **Revert** restores the original and removes the edit. This changes the live page, not your source files. |
 
 Paste, drop or attach files in the note composer (up to 50 MB each). Click a pin to edit its note and use **Cmd/Ctrl+Enter** to save. Element notes saved by older versions still open, edit and copy.
@@ -64,7 +64,7 @@ Deleting a note or clearing open notes asks you to confirm first. **Undo** bring
 | Alt/Option+D / Alt/Option+Shift+D | Collapse the toolbar / hide the entire overlay. Repeat to restore. |
 | Cmd/Ctrl+Z / Cmd/Ctrl+Shift+Z | Undo / redo the last 50 changes, until reload |
 
-Drag the logo to move the toolbar, or focus it and press Shift+Arrow. On narrow screens, open **More** to show or hide annotations, open Batch and History, choose a Copy action or change the theme.
+Drag the logo to move the toolbar, or focus it and press Shift+Arrow. On phones, the toolbar shows icons only. When even that does not fit, open **More** to show or hide annotations, open Batch and History, choose a Copy action or change the theme.
 
 ## Copy and export
 

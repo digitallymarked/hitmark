@@ -66,7 +66,7 @@ test('toast Undo removes only the restored note', async ({ page }) => {
 });
 
 test.describe('narrow touch screen', () => {
-  test.use({ viewport: { width: 375, height: 740 }, hasTouch: true, isMobile: true });
+  test.use({ viewport: { width: 375, height: 740 }, hasTouch: true });
   test('tap a History note to restore its pin', async ({ page }) => {
     await page.route('**/demo/', route => route.fulfill({
       contentType: 'text/html',
@@ -75,8 +75,7 @@ test.describe('narrow touch screen', () => {
     await pointNotes(page, ['Touch note']);
     await page.evaluate(() => window.__hitmark.resolve(1));
     await expect(ui(page, '.pin')).toHaveCount(0);
-    await ui(page, '.tb-more').tap();
-    await ui(page, '[data-more=history]').tap();
+    await ui(page, '[data-action=history]').tap();
     await expect(page.getByRole('tab', { name: 'History', exact: true })).toHaveAttribute('aria-selected', 'true');
     await ui(page, '.history-note').tap();
     await page.getByRole('button', { name: 'Restore as #1', exact: true }).tap();
