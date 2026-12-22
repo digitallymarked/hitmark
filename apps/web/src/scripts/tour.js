@@ -200,6 +200,7 @@ function seed(app) {
   const area = app.draft('area', { rect: chartRect() });
   area.note = 'Show the exact play count above each bar.';
   app.changed(area);
+  saveFit(area);
 
   const before = headline.textContent;
   const after = 'Live with Mira Sol';
@@ -251,15 +252,38 @@ async function mount() {
   await app.showDocks();
 }
 
-// Areas normally keep their pixel dimensions. Only fit an unmoved, full-chart selection.
+// Areas normally keep their pixel dimensions. Only the seeded chart area follows the chart, and
+// only while it still has the size it was last fitted to: a move or resize by the reader is kept.
+// The fitted size lives in site storage, so the SDK's notes, copies and exports stay unchanged.
+const FIT_KEY = 'hitmark.dev:examples:v2:fit';
+
+function loadFit() {
+  try { return JSON.parse(localStorage.getItem(FIT_KEY)); } catch { return null; }
+}
+
+function saveFit(note) {
+  const fit = { id: note.id, w: note.area.w, h: note.area.h };
+  try { localStorage.setItem(FIT_KEY, JSON.stringify(fit)); } catch {}
+  return fit;
+}
+
 function fitChart(app) {
   const rect = chartRect();
+  const w = Math.round(rect.w), h = Math.round(rect.h);
+  let fit = loadFit();
+  let refit = false;
   for (const note of app.batch.annotations) {
     if (note.kind !== 'area' || note.anchor?.selector !== '#week' || note.anchor.dx || note.anchor.dy) continue;
-    if (note.area.w !== Math.round(rect.w) || note.area.h !== Math.round(rect.h)) {
-      app.setAnchor(note, { rect });
-    }
+    // A chart note saved before fitted sizes were stored counts as unedited only while it matches the chart.
+    if (!fit && note.area.w === w && note.area.h === h) fit = saveFit(note);
+    if (fit?.id !== note.id || note.area.w !== fit.w || note.area.h !== fit.h) continue;
+    if (note.area.w === w && note.area.h === h) continue;
+    app.setAnchor(note, { rect });
+    fit = saveFit(note);
+    refit = true;
   }
+  // Save a refit at once, so after a reload the stored note still matches its fitted size.
+  if (refit) app.flush();
   app.schedule();
 }
 

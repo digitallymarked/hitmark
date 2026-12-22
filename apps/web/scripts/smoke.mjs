@@ -892,8 +892,81 @@ async function staleTarget() {
   console.log('PASS stale saved Copy JSON default falls back to Copy (UI + storage)');
 }
 
+// The seeded chart area follows the chart while unedited. A reader's resize is saved and kept:
+// after a reload and after a viewport change. Reset restores the fitted, responsive area.
+async function areaFit() {
+  const { page, errors } = await newPage({ width: 1440, scheme: 'light', reduced: true });
+  const mark = `${host} [data-mark]`;
+  const size = async s => { const b = await page.locator(s).boundingBox(); return [Math.round(b.width), Math.round(b.height)]; };
+  const center = () => page.evaluate(() => document.querySelector('#week').scrollIntoView({ block: 'center' }));
+  const near = (a, b) => Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2;
+  await page.goto(url + '/');
+  await expect(page.locator(mark)).toHaveCount(1);
+  await center();
+  // Unedited: the area follows the chart through a viewport change and a reload.
+  await expect.poll(async () => near(await size(mark), await size('#week'))).toBe(true);
+  const wide = await size('#week');
+  await page.setViewportSize({ width: 820, height: 760 });
+  await center();
+  await expect.poll(async () => near(await size(mark), await size('#week'))).toBe(true);
+  assert(!near(wide, await size('#week')), 'the chart did not change size between 1440 and 820px');
+  await page.reload();
+  await center();
+  await expect.poll(async () => near(await size(mark), await size('#week'))).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await center();
+  await expect.poll(async () => near(await size(mark), await size('#week'))).toBe(true);
+  const chart = await size('#week');
+  // Select the area in Point mode and drag its bottom-right handle up and left.
+  await page.keyboard.press('c');
+  const box = await page.locator(mark).boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.press('Escape');
+  const handle = page.locator(`${host} .area-handle[data-handle=se]`);
+  await expect(handle).toBeVisible();
+  const hb = await handle.boundingBox();
+  const [x, y] = [hb.x + hb.width / 2, hb.y + hb.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 120, y - 40, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator(`${host} .toast[data-open] .msg`)).toContainText('Area resized');
+  const resized = [chart[0] - 120, chart[1] - 40];
+  await expect.poll(async () => near(await size(mark), resized)).toBe(true);
+  // Kept after a reload and after a viewport change.
+  await page.reload();
+  await center();
+  await expect.poll(async () => near(await size(mark), resized)).toBe(true);
+  await page.setViewportSize({ width: 820, height: 760 });
+  await center();
+  await page.waitForTimeout(300);
+  assert(near(await size(mark), resized), 'resized area refit after a viewport change');
+  // Reset restores the fitted area, which follows the chart again.
+  await page.locator('#reset').click();
+  await center();
+  await expect.poll(async () => near(await size(mark), await size('#week'))).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await center();
+  await expect.poll(async () => near(await size(mark), await size('#week'))).toBe(true);
+  if (shots) await page.screenshot({ path: join(shots, 'area-fit-reset.png') });
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log('PASS chart area: unedited follows the chart (resize, reload), reader resize kept (reload, viewport), Reset refits');
+}
+
+if (process.env.SMOKE_ONLY === 'area-fit') {
+  try {
+    await areaFit();
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  process.exit(0);
+}
+
 try {
   await staleTarget();
+  await areaFit();
   await entranceSuite();
   for (const scheme of ['light', 'dark']) for (const width of [1440, 390, 320]) await run(width, scheme);
 } finally {
