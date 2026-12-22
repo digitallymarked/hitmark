@@ -76,6 +76,8 @@ Run `npx hitmark serve` from the installed project. Include this only in the loc
 <script src="http://127.0.0.1:4999/hitmark.js" defer></script>
 ```
 
+Serve the page on localhost when possible. The companion refuses requests from `file://` pages unless `~/.hitmark/config.json` sets `"allowFileOrigin": true`, which also admits sandboxed frames.
+
 ## Verify setup
 
 Start the app. Check that one toolbar appears, including after a hot reload. Press C and click for a point or drag for an area. T edits text in place; Enter commits the suggestion, not a source change. Save a note with Cmd/Ctrl+Enter. Then press Cmd/Ctrl+Enter or Shift+C and check that the copy includes every open note under its route. Build production and confirm the overlay is absent from both client assets and the rendered page.

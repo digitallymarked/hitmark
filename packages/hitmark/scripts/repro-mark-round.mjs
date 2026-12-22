@@ -8,12 +8,13 @@ import { chromium } from '@playwright/test';
 import { startFixtureCompanion } from './fixture-companion.mjs';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const FIXTURE = process.argv[2] ? null : await startFixtureCompanion(4998, {});
 process.on('exit', () => FIXTURE?.stop()); // also on a thrown error, so the companion never outlives the script
 const URL_ = process.argv[2] || FIXTURE.url;
 const OUT = process.argv[3] || null;
-const FILES = process.env.HITMARK_TESTFILES || '/Users/markmarkov/.hermes/cache/scratch/dial-notes-testfiles';
+const FILES = process.env.HITMARK_TESTFILES || fileURLToPath(new URL('../tests/fixtures/attachments/', import.meta.url));
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1920, height: 963 } });
 await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(URL_).origin });

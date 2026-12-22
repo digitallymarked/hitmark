@@ -1,9 +1,12 @@
 {
   "name": "hitmark",
-  "version": "0.5.0-rc.1",
+  "version": "0.5.0",
   "description": "Point at UI, describe it, attach images, copy one batch for an LLM. Drop-in overlay + optional local companion.",
   "type": "module",
-  "private": true,
+  "publishConfig": {
+    "access": "public",
+    "tag": "latest"
+  },
   "homepage": "https://hitmark.dev",
   "repository": {
     "type": "git",

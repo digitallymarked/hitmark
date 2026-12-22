@@ -1,4 +1,4 @@
-/*! hitmark v0.5.0-rc.1 | MIT */
+/*! hitmark v0.5.0 | MIT */
 (() => {
   // src/history.js
   function historyNotes(batches, currentRound) {
@@ -3485,6 +3485,20 @@ kbd {
       this.tabBatch.addEventListener("click", () => this.setTab("batch"));
       this.tabHist.addEventListener("click", () => this.setTab("history"));
       this.lClear.addEventListener("click", () => this.confirmDelete(this.lClear));
+      const resolveButton = (e) => e.target.closest?.('.resolve-all, [data-fx="resolve"]');
+      let pressedResolve;
+      this.shadow.addEventListener("pointerdown", (e) => {
+        pressedResolve = resolveButton(e);
+      }, true);
+      this.shadow.addEventListener("pointercancel", () => {
+        pressedResolve = null;
+      }, true);
+      this.shadow.addEventListener("click", (e) => {
+        if (e.detail === 0) return;
+        const button = resolveButton(e);
+        if (button && button !== pressedResolve) e.stopPropagation();
+        pressedResolve = null;
+      }, true);
       this.lResolve?.addEventListener("click", () => this.resolveAll({ fromBatch: true }));
       this.lBody.addEventListener("keydown", (e) => {
         const items = [...this.lBody.querySelectorAll(".history-note, .item")].filter((el) => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
@@ -7213,7 +7227,7 @@ kbd {
   }
 
   // src/index.js
-  var VERSION = "0.5.0-rc.1";
+  var VERSION = "0.5.0";
   var mountKey = /* @__PURE__ */ Symbol.for("hitmark.mount");
   function mountHitmark({ companion, projectKey, targets } = {}) {
     if (typeof window === "undefined" || !window.document.body) throw new Error("Hitmark needs a browser document with a body.");

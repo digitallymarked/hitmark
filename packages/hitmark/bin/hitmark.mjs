@@ -6,7 +6,7 @@
 // - Serves dist/hitmark.js (for the bookmarklet / script tag) and demo/.
 // - POST /api/save: writes a batch to <home>/inbox/<stamp>-<slug>/ (notes.md, batch.json, attachments/)
 //   and, with pasteboard=1 on macOS, puts notes.md + attachments on the pasteboard as file URLs.
-// Only localhost origins and file:// (Origin: null) may call /api/*. Nothing is sent anywhere else.
+// Browser API access defaults to loopback origins. See README for the file:// opt-in.
 import http from 'node:http';
 import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, cpSync } from 'node:fs';
@@ -42,7 +42,7 @@ function migrateLegacyHome(home = HOME, legacy = LEGACY_HOME) {
   console.log(`[hitmark] copied ${legacy} -> ${home} (the old folder was left in place)`);
   return true;
 }
-const DEFAULT_CONFIG = { port: 4999, host: '127.0.0.1', inboxDir: join(HOME, 'inbox'), allowOrigins: [], allowFileOrigin: true, maxUploadMB: 500 };
+const DEFAULT_CONFIG = { port: 4999, host: '127.0.0.1', inboxDir: join(HOME, 'inbox'), allowOrigins: [], allowFileOrigin: false, maxUploadMB: 500 };
 
 function loadConfig() {
   if (!process.env.HITMARK_HOME && !process.env.DIAL_NOTES_HOME) {
@@ -85,7 +85,7 @@ const HOST = flag('host') || config.host;
 // ------------------------------------------------------------------ origin policy
 function originAllowed(origin) {
   if (!origin) return true; // same-origin navigation, curl
-  if (origin === 'null') return config.allowFileOrigin !== false; // file:// pages (also sandboxed iframes; set allowFileOrigin:false to refuse)
+  if (origin === 'null') return config.allowFileOrigin === true; // file:// and sandboxed frames are indistinguishable.
   if (config.allowOrigins.includes(origin)) return true;
   try {
     const u = new URL(origin);

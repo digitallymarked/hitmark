@@ -2,7 +2,7 @@ import { Hitmark } from './app.js';
 import { toMarkdown, toJSON } from './format.js';
 import { robustSelector } from './inspect.js';
 
-const VERSION = '0.5.0-rc.1';
+const VERSION = '0.5.0';
 const mountKey = Symbol.for('hitmark.mount');
 
 /** Mount the overlay in a browser. Repeated calls return the active handle. */
