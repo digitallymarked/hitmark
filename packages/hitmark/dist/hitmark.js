@@ -386,7 +386,7 @@ kbd {
 .send > button { height: 32px; display: flex; align-items: center; gap: 6px; color: inherit; border-radius: 9px; transition: opacity 120ms ease, transform 160ms var(--ease-out); }
 .send .go { padding: 0 8px 0 10px; font-size: 12px; font-weight: 500; white-space: nowrap; border-radius: 9px 0 0 9px; }
 /* Keep the full toolbar's original hit area and compact breakpoint for short labels. */
-.toolbar:not([data-compact]) .send:not([data-guest]) .go { min-width: 118px; justify-content: center; }
+.toolbar:not([data-compact], [data-icons]) .send:not([data-guest]) .go { min-width: 118px; justify-content: center; }
 :host([data-review-idle]) { display: none !important; }
 .send[data-guest] .go { border-radius: 9px; }
 .send .go .tname { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
@@ -395,29 +395,25 @@ kbd {
 .send > button:active { transform: scale(0.97); }
 .send[data-busy] .go { opacity: 0.6; pointer-events: none; }
 
-/* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Text, Copy (icon), More.
-   Batch and History, eye, the copy-target chevron and the theme row live in the '\u22EF More' menu. The spacing comes from
-   --hm-gap (JS shrinks it only if the bar would still overflow). Desktop (no data-compact) is untouched. */
+/* Icons keep the split button. Compact moves secondary actions into More. */
 .tb-more { display: none; }
 .toolbar[data-compact] .tb-more { display: grid; }
-.toolbar[data-compact] :is(.sep, .tb[data-action="history"], .tb[data-action="eye"], .send .more, .send .go .tname) { display: none; }
-.toolbar[data-compact] .send { margin-left: 0; }
-.toolbar[data-compact] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
-@media (min-width: 352px) and (pointer: fine), (min-width: 400px) {
-  .toolbar[data-compact] .send[data-guest] .go { width: auto; padding-inline: 8px; }
-  .toolbar[data-compact] .send[data-guest] .go .tname { display: block; }
-  .toolbar[data-compact] .send[data-guest] .go .swap { display: none; }
-}
+.toolbar[data-compact] :is(.tb[data-action="history"], .tb[data-action="eye"], .send .more) { display: none; }
+.toolbar:is([data-icons], [data-compact]) .sep { display: none; }
+.toolbar:is([data-icons], [data-compact]) .send { margin-left: 0; }
+.toolbar:is([data-icons], [data-compact=""]) .send .go .tname { display: none; }
+.toolbar[data-icons] .send .go { width: 44px; padding: 0; justify-content: center; }
+.toolbar[data-compact="share"] .send .go { width: 132px; padding: 0; justify-content: center; }
+.toolbar[data-compact=""] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
 .toolbar[data-compact] .tbar-clip, .toolbar[data-compact] .tbar-tools { gap: var(--hm-gap, 2px); }
-/* Coarse pointers: 44px hit areas. Visuals stay 32px; the gap makes room and an invisible ::before fills it
-   (6px above/below reaches the 44px bar edges; half the gap each side). */
-.toolbar[data-coarse] .tbar-clip, .toolbar[data-coarse] .tbar-tools { gap: var(--hm-gap, 12px); }
-.toolbar[data-coarse] .send > button { position: relative; }
-.toolbar[data-coarse] .send .more { width: 44px; }
-.toolbar[data-coarse]:not([data-compact]) .send > button::before { content: ""; position: absolute; inset: -6px 0; }
-.toolbar[data-coarse] .tb::before,
+/* 44px targets: split buttons extend vertically only, other controls fill half the gap on each side. */
+.toolbar:is([data-coarse], [data-icons], [data-compact="share"]) :is(.tbar-clip, .tbar-tools) { gap: var(--hm-gap, 12px); }
+.toolbar:is([data-coarse], [data-icons]) .send .more { width: 44px; }
+.toolbar:is([data-coarse], [data-icons]) .send > button { position: relative; }
+.toolbar:is([data-coarse], [data-icons]):not([data-compact]) .send > button::before { content: ""; position: absolute; inset: -6px 0; }
+.toolbar:is([data-coarse], [data-icons]) .tb::before,
 .toolbar[data-coarse][data-compact] .send > .go::before,
-.toolbar[data-coarse] .dot::after { content: ""; position: absolute; top: -6px; bottom: -6px; left: calc(var(--hm-gap, 12px) / -2); right: calc(var(--hm-gap, 12px) / -2); border-radius: 0; }
+.toolbar:is([data-coarse], [data-icons]) .dot::after { content: ""; position: absolute; top: -6px; bottom: -6px; left: calc(var(--hm-gap, 12px) / -2); right: calc(var(--hm-gap, 12px) / -2); border-radius: 0; }
 .hm-safe {
   position: fixed; left: 0; top: 0; width: 0; height: 0; visibility: hidden; pointer-events: none;
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
@@ -467,6 +463,23 @@ kbd {
 .outline[data-mark][data-hover],
 .root:not([data-mode]):not([data-collapsed]) .outline[data-mark]:hover { border-style: solid; box-shadow: 0 0 0 1px var(--hm-annotation); }
 .catcher[data-area] { cursor: pointer; }
+.catcher[data-mode="point"] { touch-action: pinch-zoom; }
+.catcher[data-mode="point"][data-area] { cursor: grab; }
+.area-handles { position: fixed; left: 0; top: 0; pointer-events: none; }
+/* On small screens even an inset popover can meet the edge of a large area. */
+.area-handles:has(~ .pop[data-open]) { z-index: 2; }
+.root:is([data-marks-hidden], [data-peek], [data-collapsed]) .area-handles { display: none; }
+.area-handle {
+  position: absolute; translate: -50% -50%; width: 24px; height: 24px;
+  display: grid; place-items: center; pointer-events: auto; touch-action: none;
+}
+.area-handle::after {
+  content: ""; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--hm-annotation-fill); box-shadow: 0 0 0 1.5px white, 0 0 0 2px #222;
+}
+@media (pointer: coarse) {
+  .area-handle { width: 44px; height: 44px; }
+}
 
 /* ---------- Pins ---------- */
 .pins { isolation: isolate; }
@@ -827,7 +840,7 @@ kbd {
 .delete-confirm::backdrop { background: transparent; }
 .delete-confirm .actions { justify-content: flex-end; gap: 8px; margin-top: 6px; }
 :is(.panel-foot, .delete-confirm) .btn:active { transform: none; }
-.root:has(.toolbar:is([data-compact], [data-coarse])) :is(.panel-foot, .delete-confirm) button { min-width: 44px; min-height: 44px; }
+.root:has(.toolbar:is([data-compact], [data-icons], [data-coarse])) :is(.panel-foot, .delete-confirm) button { min-width: 44px; min-height: 44px; }
 
 /* ---------- Clear fixed items prompt ----------
    Neutral chrome (never annotation red). Positioned instantly with the untransitioned translate of
@@ -2884,6 +2897,17 @@ kbd {
   var uid = () => Math.random().toString(36).slice(2, 10);
   var NOTE_VERSION = 2;
   var MOVE_HINT_LIMIT = 3;
+  var AREA_MIN = 12;
+  var AREA_HANDLES = [
+    ["nw", 0, 0, "nwse"],
+    ["n", 50, 0, "ns"],
+    ["ne", 100, 0, "nesw"],
+    ["e", 100, 50, "ew"],
+    ["se", 100, 100, "nwse"],
+    ["s", 50, 100, "ns"],
+    ["sw", 0, 100, "nesw"],
+    ["w", 0, 50, "ew"]
+  ];
   var MAX_FILE = 50 * 1024 * 1024;
   var TEXT_INLINE = 16 * 1024;
   var TEXT_EXT = /^(md|markdown|txt|json|css|html?|csv)$/;
@@ -3009,6 +3033,8 @@ kbd {
     }
     routeChanged() {
       this.cancelMove();
+      this.selectedArea = null;
+      this.setHoverArea(null);
       const from = this.route;
       if (this.editing) this.commitEdit();
       this.closeActive(true, true);
@@ -3089,6 +3115,15 @@ kbd {
       this.catcher = h("div", { class: "catcher", "aria-hidden": "true" });
       this.drawing = h("div", { class: "drawing" });
       this.marks = h("div", { class: "marks" });
+      this.areaHandles = h(
+        "div",
+        { class: "area-handles", hidden: true, "aria-hidden": "true" },
+        AREA_HANDLES.map(([side, x, y, cursor]) => h("div", {
+          class: "area-handle",
+          "data-handle": side,
+          style: { left: x + "%", top: y + "%", cursor: cursor + "-resize" }
+        }))
+      );
       this.outlines = h("div");
       this.emarks = h("div", { class: "emarks" });
       this.ehl = h("div", { class: "ehl" });
@@ -3169,7 +3204,7 @@ kbd {
       this.listBadge = h("span", { class: "badge" });
       this.dotBadge = h("span", { class: "badge" });
       this.btn = {
-        point: tb("point", icon("point"), `Point or drag an area \xB7 ${altKey}-click inside an area drops a pin`, "C"),
+        point: tb("point", icon("point"), `Point or drag an area \xB7 ${altKey}-click to pin, ${altKey}-drag to nest`, "C"),
         text: tb("text", icon("text"), "Edit text", "T"),
         history: tb("history", [icon("history"), this.listBadge], "Batch and History", "L"),
         eye: tb("eye", [icon("eye"), icon("eyeOff")], "Hide annotations", "H")
@@ -3216,6 +3251,7 @@ kbd {
         this.outlines,
         this.drawing,
         this.chip,
+        this.areaHandles,
         this.pins,
         ...this.edges,
         this.pop,
@@ -3378,6 +3414,7 @@ kbd {
       this.toolbar.addEventListener("pointerleave", () => this.tipMuted = false);
       this.catcher.addEventListener("pointermove", (e) => this.onCatcherMove(e));
       this.catcher.addEventListener("pointerdown", (e) => this.onCatcherDown(e));
+      this.areaHandles.addEventListener("pointerdown", (e) => this.onCatcherDown(e));
       this.catcher.addEventListener("pointerup", (e) => this.onCatcherUp(e));
       this.catcher.addEventListener("pointerleave", () => {
         if (this.drag) return;
@@ -3385,9 +3422,8 @@ kbd {
         this.hoverEl = null;
         this.schedule();
       });
-      this.catcher.addEventListener("pointercancel", () => {
-        this.drag = null;
-        this.drawing.removeAttribute("data-on");
+      for (const type of ["pointercancel", "lostpointercapture"]) this.catcher.addEventListener(type, (e) => {
+        if (this.drag?.pointerId === e.pointerId) this.cancelDrag();
       });
       this.catcher.addEventListener("wheel", (e) => this.onCatcherWheel(e), { passive: false });
       this.pop.querySelector("[data-close]").addEventListener("click", () => this.closeActive(true));
@@ -3618,36 +3654,45 @@ kbd {
       const n = (v) => parseFloat(v) || 0;
       return { t: n(cs.paddingTop), r: n(cs.paddingRight), b: n(cs.paddingBottom), l: n(cs.paddingLeft) };
     }
-    // Full toolbar when it fits with the normal 16px margins; otherwise compact: secondary controls move into
-    // '⋯ More', Copy becomes an icon. On coarse pointers controls get 44px hit areas; if even those
-    // don't fit, the spacing between them shrinks (CSS var --hm-gap) so the toolbar never overflows.
-    // No transitions: the toggled properties (display, gap, padding) aren't transitioned and the shell/clip insets
-    // are relative (calc(100% - 40px)), so a running collapse keeps going and nothing travels.
+    // Measure each layout at its natural spacing. Only the More fallback can shrink its gaps.
     fitToolbar(sa) {
       const tb = this.toolbar;
       const avail = innerWidth - sa.l - sa.r;
-      const wasCompact = !!this.compact;
+      const room = avail - 2 * EDGE2;
+      const focus = this.shadow.activeElement;
       tb.removeAttribute("data-compact");
+      tb.removeAttribute("data-icons");
       tb.style.removeProperty("--hm-gap");
       tb.toggleAttribute("data-coarse", typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
-      const full = tb.offsetWidth;
-      const compact = full + 2 * MARGIN > avail;
-      if (compact) {
+      const narrow = tb.offsetWidth + 2 * MARGIN > avail;
+      if (narrow) {
+        if (this.guest) tb.setAttribute("data-compact", "share");
+        else tb.setAttribute("data-icons", "");
+      }
+      if (narrow && tb.offsetWidth > room) {
+        tb.removeAttribute("data-icons");
         tb.setAttribute("data-compact", "");
-        const room = avail - 2 * EDGE2;
-        if (tb.offsetWidth > room) {
+        const over = tb.offsetWidth - room;
+        if (over > 0) {
           const n = [...this.clipEl.querySelectorAll(".dot, .tbar-tools > *")].filter((el) => el.offsetWidth > 0).length;
-          const over = tb.offsetWidth - room;
           const gap = parseFloat(getComputedStyle(this.tools).columnGap) || 0;
           tb.style.setProperty("--hm-gap", `${Math.max(0, gap - over / Math.max(1, n - 1))}px`);
         }
       }
-      this.compact = compact;
-      if (compact !== wasCompact) {
-        (compact ? this.omenu : this.menu).append(this.themeSwitch);
-        if (!compact && this.panel === "overflow") this.togglePanel(null);
+      const wasIcons = !!this.icons;
+      this.icons = tb.hasAttribute("data-icons");
+      if (this.icons) this.more.dataset.tip = this.more.getAttribute("aria-label");
+      else this.more.removeAttribute("data-tip");
+      if (this.icons !== wasIcons) this.hideTip();
+      const wasCompact = !!this.compact;
+      this.compact = tb.hasAttribute("data-compact");
+      if (this.compact !== wasCompact) {
+        if (this.panel === "overflow" || this.panel === "menu") this.togglePanel(null);
+        (this.compact ? this.omenu : this.menu).append(this.themeSwitch);
+        if (focus === this.btn.overflow || this.compact && [this.more, this.btn.eye, this.btn.history].includes(focus)) this.focusNotes();
+        this.hideTip();
       }
-      return compact ? EDGE2 : MARGIN;
+      return narrow ? EDGE2 : MARGIN;
     }
     placeToolbar() {
       const sa = this.safeArea();
@@ -3708,6 +3753,7 @@ kbd {
     }
     setMode(mode) {
       this.cancelMove();
+      this.selectedArea = null;
       if (this.editing && mode !== "text") this.commitEdit();
       this.mode = mode;
       this.root.toggleAttribute("data-mode", !!mode);
@@ -3716,7 +3762,7 @@ kbd {
       this.syncCatcher();
       if (mode) this.catcher.setAttribute("data-mode", mode);
       this.hoverEl = null;
-      if (mode === "point") this.announce("Point mode. Click to drop a pin, drag to mark an area. Esc to stop.");
+      if (mode === "point") this.announce(`Point mode. Click to drop a pin, drag to mark an area. Drag an area to move it or its handles to resize. Inside, ${altKey}-click to pin or ${altKey}-drag to nest. Esc to stop.`);
       if (mode === "text") this.announce("Edit text mode. Click text to edit it in place, or use arrow keys and Enter. Enter saves, Esc cancels.");
       this.schedule();
     }
@@ -3732,6 +3778,8 @@ kbd {
       return null;
     }
     onCatcherMove(e) {
+      if (this.drag && this.drag.pointerId !== e.pointerId) return;
+      if (this.drag?.ann) return this.trackArea(e);
       const x = e.clientX;
       const y = e.clientY;
       if (this.drag && !this.drag.text) {
@@ -3756,60 +3804,115 @@ kbd {
     }
     onCatcherDown(e) {
       e.preventDefault();
-      if (e.button !== 0) return;
-      this.downAt = { x: e.clientX, y: e.clientY };
+      if (e.button !== 0 || !this.mode || this.drag || this.pinDown) return;
+      const { clientX: x, clientY: y, pointerId, altKey: altKey2 } = e;
       this.setHoverArea(null);
+      this.hoverEl = null;
+      const d = { x, y, pointerId, altKey: altKey2, text: this.mode === "text" };
+      if (!d.text) {
+        const handle = e.target.dataset.handle;
+        const ann = !altKey2 && (handle ? this.batch.annotations.find((a) => a.id === this.selectedArea) : this.areaAt(x, y));
+        this.selectedArea = null;
+        if (this.movable(ann) && !ann.detached) {
+          this.selectedArea = ann.id;
+          d.ann = ann;
+          d.origin = this.geom(ann);
+          if (handle) {
+            const distance = ([, u, v]) => Math.hypot(x - d.origin.x - d.origin.w * u / 100, y - d.origin.y - d.origin.h * v / 100);
+            const nearest = AREA_HANDLES.reduce((a, b) => distance(a) <= distance(b) ? a : b);
+            d.side = nearest[0];
+            this.catcher.style.cursor = nearest[3] + "-resize";
+          } else this.catcher.style.cursor = "grabbing";
+        }
+      }
+      if (!d.ann && this.active) this.closeActive(true, true);
+      this.drag = d;
+      this.catcher.setPointerCapture(pointerId);
+      this.schedule();
+    }
+    cancelDrag() {
+      const d = this.drag;
+      if (!d) return;
+      this.drag = null;
+      if (this.catcher.hasPointerCapture(d.pointerId)) this.catcher.releasePointerCapture(d.pointerId);
+      this.catcher.style.removeProperty("cursor");
+      this.drawing.removeAttribute("data-on");
+      this.retryRefresh();
+      this.schedule();
+    }
+    adjustArea({ x, y, w, h: h2 }, side, dx, dy) {
+      if (this.guest) {
+        if (!side || side.includes("w")) dx = Math.max(dx, -scrollX - x);
+        if (!side || side.includes("n")) dy = Math.max(dy, -scrollY - y);
+      }
+      if (!side) return { x: x + dx, y: y + dy, w, h: h2 };
+      if (side.includes("w")) {
+        const right = x + w;
+        x = Math.min(x + dx, right - AREA_MIN);
+        w = right - x;
+      } else if (side.includes("e")) w = Math.max(AREA_MIN, w + dx);
+      if (side.includes("n")) {
+        const bottom = y + h2;
+        y = Math.min(y + dy, bottom - AREA_MIN);
+        h2 = bottom - y;
+      } else if (side.includes("s")) h2 = Math.max(AREA_MIN, h2 + dy);
+      return { x, y, w, h: h2 };
+    }
+    // Preview only. The saved note and its undo history stay untouched until pointerup.
+    trackArea(e) {
+      const d = this.drag;
+      const { ann } = d;
+      if (!this.batch.annotations.includes(ann) || !this.movable(ann) || ann.detached) return this.cancelDrag();
+      d.dx = e.clientX - d.x;
+      d.dy = e.clientY - d.y;
+      if (Math.hypot(d.dx, d.dy) >= 4) d.moved = true;
+      if (e.type !== "pointerup") return this.schedule();
+      const g = this.geom(ann);
+      this.cancelDrag();
+      if (!d.moved) {
+        if (!d.side && this.active?.ann !== ann) this.openPop(ann);
+        return;
+      }
+      const original = this.geom(ann);
+      if (g.x === original.x && g.y === original.y && g.w === original.w && g.h === original.h) return;
       if (this.active) this.closeActive(true, true);
-      if (this.mode === "text") {
-        this.catcher.setPointerCapture(e.pointerId);
-        this.drag = { x: e.clientX, y: e.clientY, text: true };
+      this.moveAnn(ann, g.x, g.y, g);
+      this.focusArea(ann);
+      this.setHoverArea(this.areaAt(e.clientX, e.clientY));
+    }
+    onCatcherUp(e) {
+      const d = this.drag;
+      if (!d || d.pointerId !== e.pointerId) return;
+      if (d.ann) return this.trackArea(e);
+      this.drag = null;
+      this.drawing.removeAttribute("data-on");
+      const travel = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+      if (!d.area && travel < 4 && !d.altKey && !e.altKey) {
+        const hit = this.areaAt(d.x, d.y);
+        if (hit) return this.openPop(hit);
+      }
+      if (this.mode === "text" && d.text) {
+        this.startEditAt(d.x, d.y, travel > 4 ? { x: e.clientX, y: e.clientY } : null);
         return;
       }
       if (this.mode === "point") {
-        this.catcher.setPointerCapture(e.pointerId);
-        this.drag = { x: e.clientX, y: e.clientY, area: false };
-      }
-    }
-    onCatcherUp(e) {
-      const d0 = this.downAt;
-      this.downAt = null;
-      if (d0 && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) < 4 && !e.altKey) {
-        const hit = this.areaAt(d0.x, d0.y);
-        if (hit) {
-          this.drag = null;
-          this.drawing.removeAttribute("data-on");
-          this.openPop(hit);
-          return;
-        }
-      }
-      if (this.mode === "text" && this.drag?.text) {
-        const d = this.drag;
-        this.drag = null;
-        const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4;
-        this.startEditAt(d.x, d.y, moved ? { x: e.clientX, y: e.clientY } : null);
-        return;
-      }
-      if (this.mode === "point" && this.drag) {
-        const d = this.drag;
-        this.drag = null;
-        this.drawing.removeAttribute("data-on");
         if (d.area) {
           const r = { left: Math.min(e.clientX, d.x), top: Math.min(e.clientY, d.y), w: Math.abs(e.clientX - d.x), h: Math.abs(e.clientY - d.y) };
           this.openPop(this.draft("area", { rect: r }));
         } else this.openPop(this.draft("point", { x: d.x, y: d.y }));
-        return;
       }
     }
-    // The smallest saved, visible area containing the viewport point (nested areas: the inner one).
+    // Prefer the selected area in Point mode, then the smallest visible area.
     areaAt(x, y) {
-      if (this.ui.marksHidden || this.peek) return null;
+      if (this.ui.marksHidden || this.peek || this.settling) return null;
       let best = null;
       let size = Infinity;
       for (const a of this.batch.annotations) {
         if (a.kind !== "area" || a.detached || !this.isHere(a)) continue;
         const g = this.geom(a);
         if (!g || x < g.x - 1 || x > g.x + g.w + 1 || y < g.y - 1 || y > g.y + g.h + 1) continue;
-        if (g.w * g.h < size) best = a, size = g.w * g.h;
+        if (this.mode === "point" && a.id === this.selectedArea) return a;
+        if (g.w * g.h <= size) best = a, size = g.w * g.h;
       }
       return best;
     }
@@ -3891,7 +3994,6 @@ kbd {
     }
     tapGrip({ ann, x, y }, e) {
       if (!this.mode) return this.active?.ann === ann ? this.closeActive(true) : this.openPop(ann);
-      this.downAt = { x, y };
       this.setHoverArea(null);
       if (this.active) this.closeActive(true, true);
       if (this.mode === "point") this.drag = { x, y, area: false };
@@ -4057,6 +4159,7 @@ kbd {
       wake();
     }
     cancelMove(settle = false) {
+      this.cancelDrag();
       if (this.tipHandle) this.hideTip();
       const d = this.pinDown;
       this.pinDown = null;
@@ -4073,9 +4176,10 @@ kbd {
     movable(ann) {
       return ann && !ann.draft && ann.kind !== "text" && !this.archiving && this.isHere(ann);
     }
-    moveAnn(ann, x, y) {
+    moveAnn(ann, x, y, directArea) {
       if (!this.batch.annotations.includes(ann) || !this.movable(ann)) return;
-      const rect = ann.kind === "area" && { left: x, top: y, w: ann.area.w, h: ann.area.h };
+      const size = directArea || ann.area;
+      const rect = ann.kind === "area" && { left: x, top: y, w: size.w, h: size.h };
       if (rect && (x >= innerWidth || y >= innerHeight || x + rect.w <= 0 || y + rect.h <= 0)) return;
       const el = !rect && this.elementAt(x, y);
       const next = { ...ann };
@@ -4098,21 +4202,22 @@ kbd {
         ]);
       };
       if (placement(next) === placement(ann)) return;
-      const entry = this.record(`Move note ${ann.number}`, [this.stateOf(ann)]);
+      const resized = rect && (rect.w !== ann.area.w || rect.h !== ann.area.h);
+      const entry = this.record(`${resized ? "Resize" : "Move"} note ${ann.number}`, [this.stateOf(ann)]);
       for (const key of Object.keys(ann)) if (!(key in next)) delete ann[key];
       Object.assign(ann, next);
       delete ann.detached;
-      delete ann.changed;
+      if (!directArea) delete ann.changed;
       ann.fp = this.fingerprint(ann);
       const moves = this.ui.moves ?? 0;
-      if (moves < MOVE_HINT_LIMIT) {
+      if (!directArea && moves < MOVE_HINT_LIMIT) {
         this.ui.moves = moves + 1;
         this.store.saveUI(this.ui);
       }
       this.persist();
       this.flush();
       this.schedule();
-      this.showToast({ msg: "Note moved", undo: () => this.undoEntry(entry) });
+      this.showToast({ msg: resized ? "Area resized" : "Note moved", undo: () => this.undoEntry(entry) });
     }
     // Target of a point (viewport x, y). On a background, a big container or a container's padding /
     // gap: the container (short text), the nearest element, and the siblings the point sits between.
@@ -4215,9 +4320,30 @@ kbd {
         x = p.x - scrollX;
         y = p.y - scrollY;
       }
-      return ann.kind === "area" ? { x, y, w: ann.area.w, h: ann.area.h } : { x, y, w: 0, h: 0 };
+      if (ann.kind !== "area") return { x, y, w: 0, h: 0 };
+      const g = { x, y, w: ann.area.w, h: ann.area.h };
+      const d = this.drag;
+      if (d?.ann !== ann || !d.moved) return g;
+      return this.adjustArea(g, d.side, d.dx + (d.origin.x - x), d.dy + (d.origin.y - y));
     }
     // ================================================================ Keyboard
+    focusArea(ann) {
+      if (ann.id === this.selectedArea) this.pins.querySelector(`.pin[data-id="${ann.id}"]`)?.focus({ preventScroll: true });
+    }
+    adjustFocusedArea(e, id) {
+      if (this.active || this.drag || this.pinDown || this.peek || this.ui.marksHidden) return;
+      const ann = this.batch.annotations.find((a) => a.id === id);
+      if (!this.movable(ann) || ann.detached || ann.kind !== "area") return;
+      const step = e.shiftKey ? 10 : 1;
+      const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+      const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+      if (!dx && !dy) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.selectedArea = id;
+      const g = this.adjustArea(this.geom(ann), e.altKey ? dx ? "e" : "s" : null, dx, dy);
+      this.moveAnn(ann, g.x, g.y, g);
+    }
     onKey(e) {
       if (e.isComposing || e.keyCode === 229) return;
       if (!this.loaded || this.archiving || this.guest?.isIdle() || this.guest?.isDialogOpen()) return;
@@ -4252,12 +4378,15 @@ kbd {
         return;
       }
       if (this.ui.collapsed) return;
-      if (this.pinDown && e.key === "Escape") {
+      if ((this.pinDown || this.drag?.ann) && e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
         return this.cancelMove(true);
       }
       if (isEditableEvent(e)) return;
+      if (this.mode === "point" && !e.metaKey && !e.ctrlKey && e.key.startsWith("Arrow") && path.includes(this.pins)) {
+        return this.adjustFocusedArea(e, this.focusPin);
+      }
       const stop = () => (e.preventDefault(), e.stopPropagation());
       const ur = isUndoKey(e);
       if (ur) {
@@ -4385,6 +4514,7 @@ kbd {
       if (!!this.peek === v) return;
       if (v) this.cancelMove();
       this.peek = v;
+      if (v) this.setHoverArea(null);
       this.root.toggleAttribute("data-peek", v);
     }
     applyVisibility() {
@@ -4475,7 +4605,7 @@ kbd {
     }
     async refreshNotes() {
       const clean = () => {
-        if (this.loaded && !this.destroyed && !this.saving && !this.saveFailed && !this.saveT && !this.archiving && !this.active && !this.editing && !this.moving && !this.busy) return true;
+        if (this.loaded && !this.destroyed && !this.saving && !this.saveFailed && !this.saveT && !this.archiving && !this.active && !this.editing && !this.moving && !this.drag?.ann && !this.busy) return true;
         this.refreshPending = true;
         return false;
       };
@@ -5728,6 +5858,7 @@ kbd {
     openPop(ann) {
       this.cancelMove();
       if (this.active && this.active.ann !== ann) this.closeActive(true, true);
+      this.selectedArea = this.mode === "point" && ann.kind === "area" && !ann.draft ? ann.id : null;
       this.togglePanel(null);
       this.active = { ann, before: ann.draft || !this.batch.annotations.includes(ann) ? null : this.stateOf(ann) };
       this.popNum.textContent = String(ann.number ?? this.creationDraft().nextNumber);
@@ -5785,16 +5916,22 @@ kbd {
       if (g) {
         const pb = ann.kind === "point" && this.pinBoxes?.get(ann.id);
         const bottom = Math.max(g.y + g.h, pb ? pb.b - 14 + 6 : -Infinity);
+        const gap = ann.id === this.selectedArea ? 24 : 8;
         x = ann.kind === "point" ? g.x - 12 : g.x;
         ax = g.x;
-        if (innerHeight - bottom >= ph + 20) y = bottom + (ann.kind === "point" ? 14 : 8), ay = bottom;
-        else if (g.y >= ph + 32) y = g.y - ph - (ann.kind === "point" ? 32 : 8), ay = g.y;
+        if (innerHeight - bottom >= ph + gap + 12) y = bottom + (ann.kind === "point" ? 14 : gap), ay = bottom;
+        else if (g.y >= ph + 32) y = g.y - ph - (ann.kind === "point" ? 32 : gap), ay = g.y;
         else {
           y = clamp(g.y, 8, innerHeight - ph - 8);
           ay = g.y + g.h / 2;
-          const right = g.x + g.w + 16 + pw < innerWidth;
-          x = right ? g.x + g.w + 16 : g.x - pw - 16;
+          const sideGap = Math.max(gap, 16);
+          const right = g.x + g.w + sideGap + pw < innerWidth;
+          x = right ? g.x + g.w + sideGap : g.x - pw - sideGap;
           ax = right ? g.x + g.w : g.x;
+          if (ann.id === this.selectedArea && x < 8) {
+            x = g.x + gap;
+            y = g.y + gap;
+          }
         }
       }
       x = clamp(x, 8, innerWidth - pw - 8);
@@ -5818,6 +5955,7 @@ kbd {
       this.pop.removeAttribute("data-open");
       if (this.pop.contains(this.shadow.activeElement)) this.shadow.activeElement.blur();
       this.active = null;
+      if (!silent) this.focusArea(ann);
       const empty = !ann.note.trim() && !ann.attachments.length && ann.kind !== "text";
       const b = a.before;
       const edited = b && this.batch.annotations.includes(ann) && (b.state.note !== ann.note || JSON.stringify(attIds(b.state)) !== JSON.stringify(attIds(ann)));
@@ -5847,7 +5985,7 @@ kbd {
       const back = (el) => (this.compact ? this.btn.overflow : el).focus({ preventScroll: true });
       if (focus && this.panel === "menu" && this.menu.contains(focus)) back(this.more);
       if (focus && this.panel === "list" && this.list.contains(focus)) back(this.btn.history);
-      if (focus && this.panel === "overflow" && this.omenu.contains(focus)) this.btn.overflow.focus({ preventScroll: true });
+      if (focus && this.panel === "overflow" && this.omenu.contains(focus)) back(this.btn.history);
       this.previewHistory();
       this.historySelection = null;
       this.list.removeAttribute("data-open");
@@ -5907,13 +6045,13 @@ kbd {
             { class: "empty" },
             h("b", null, this.guest ? "Point, describe, share" : "Point, describe, copy"),
             this.guest ? "Notes stay here until you choose to share them." : "Open notes appear here. Resolved notes move to History.",
-            h(
+            this.guest ? h(
               "div",
               { class: "steps" },
               h("div", { class: "row" }, h("span", { class: "n" }, "1"), "Point at a spot or drag an area", h("kbd", null, "C")),
-              h("div", { class: "row" }, h("span", { class: "n" }, "2"), this.guest ? "Describe it, optionally attach an image" : "Describe it, paste or drop files", h("kbd", null, `${modKey}V`)),
-              h("div", { class: "row" }, h("span", { class: "n" }, "3"), this.guest ? "Preview and share feedback" : this.defaultChoice().label, h("kbd", null, modEnter))
-            )
+              h("div", { class: "row" }, h("span", { class: "n" }, "2"), "Describe it, optionally attach an image", h("kbd", null, `${modKey}V`)),
+              h("div", { class: "row" }, h("span", { class: "n" }, "3"), "Preview and share feedback", h("kbd", null, modEnter))
+            ) : null
           )
         );
       } else {
@@ -6721,8 +6859,15 @@ kbd {
           this.bindMark(m);
           this.marks.append(m);
         }
-        place(m, g, this.active?.ann === a);
+        place(m, g, this.active?.ann === a || id === this.selectedArea);
         m.toggleAttribute("data-hover", !a.draft && (this.hoverArea === id || this.hoverPin?.id === id || this.focusPin === id));
+      }
+      const selected = want.get(this.selectedArea);
+      this.areaHandles.hidden = !selected;
+      if (selected) place(this.areaHandles, selected[1]);
+      else {
+        this.selectedArea = null;
+        if (this.drag?.ann) this.cancelDrag();
       }
       const els = [];
       if (this.active && this.active.ann.kind === "element") els.push(...this.elementsOf(this.active.ann));
@@ -6788,7 +6933,7 @@ kbd {
         if (!pin) {
           pin = h("button", { class: "pin", type: "button", "data-id": id, "data-kind": ann.kind }, h("span"), h("i", { class: "pin-badge", "aria-hidden": "true" }), h("i", { class: "cd", "aria-hidden": "true" }));
           pin.addEventListener("keydown", (e) => {
-            if (e.code !== "KeyR" || this.moving || e.metaKey || e.ctrlKey || e.altKey) return;
+            if (e.code !== "KeyR" || this.moving || this.drag?.ann || e.metaKey || e.ctrlKey || e.altKey) return;
             e.preventDefault();
             e.stopPropagation();
             this.resolveAnn(this.batch.annotations.find((x) => x.id === id));
@@ -6796,7 +6941,7 @@ kbd {
           const down = (e) => {
             e.stopPropagation();
             this.hideTip();
-            if (e.button !== 0 || this.pinDown) return;
+            if (e.button !== 0 || this.pinDown || this.drag) return;
             this.draggedPin = null;
             if (this.ui.collapsed || this.ui.marksHidden || this.peek || this.ui.hidden) return;
             let target2;
@@ -6815,7 +6960,7 @@ kbd {
             this.pinDown = { ...target2, pointerId: e.pointerId, x: e.clientX, y: e.clientY, origin };
           };
           const click = (e) => {
-            if (this.moving || this.draggedPin === pin && e.detail) return;
+            if (this.moving || this.drag?.ann || this.draggedPin === pin && e.detail) return;
             const a = this.batch.annotations.find((x) => x.id === id);
             if (a) this.active?.ann === a ? this.closeActive(true) : this.openPop(a);
           };
@@ -6853,6 +6998,8 @@ kbd {
         pin.toggleAttribute("data-new", isNewSinceCopy(this.batch, ann));
         pin.title = ann.changed ? "Changed, check it" : state;
         pin.setAttribute("aria-label", `Note ${number}${state ? " (" + state.toLowerCase() + ")" : ""}${ann.changed ? " (changed, check it)" : ""}${ann.note ? ": " + ann.note.slice(0, 60) : ""}. Press R to resolve.`);
+        if (this.mode === "point" && ann.kind === "area") pin.setAttribute("aria-description", `Arrows move, ${altKey} and arrows resize. Hold Shift for 10 pixels.`);
+        else pin.removeAttribute("aria-description");
         pin.toggleAttribute("data-active", this.active?.ann === ann);
         const g = this.geom(ann);
         if (g && !ann.draft && (g.y + g.h < 0 || g.y >= innerHeight)) {
@@ -6889,9 +7036,16 @@ kbd {
     placePins(todo) {
       const vw = innerWidth;
       const vh = innerHeight;
-      const gap = matchMedia("(pointer: coarse)").matches ? 18 : 14;
+      const coarse = matchMedia("(pointer: coarse)").matches;
+      const gap = coarse ? 18 : 14;
       const sizes = todo.map(([pin]) => [pin.offsetWidth || 18, pin.offsetHeight || 18]);
-      const placed = [];
+      const selection = this.selectedArea && todo.find(([, ann]) => ann.id === this.selectedArea)?.[2];
+      const radius = coarse ? 22 : 12;
+      const placed = selection ? AREA_HANDLES.map(([, u, v]) => {
+        const x = selection.x + selection.w * u / 100;
+        const y = selection.y + selection.h * v / 100;
+        return { l: x - radius, t: y - radius, r: x + radius, b: y + radius };
+      }) : [];
       this.pinBoxes = /* @__PURE__ */ new Map();
       const cache = this.obsCache ||= /* @__PURE__ */ new Map();
       const live = /* @__PURE__ */ new Set();

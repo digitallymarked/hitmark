@@ -192,8 +192,7 @@ test.describe('mobile', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
   test('touch tap resolves', async ({ page }) => {
     await open(page, { batch: false });
-    await ui(page, '.tb-more').tap();
-    await ui(page, '[data-more=history]').tap();
+    await ui(page, '[data-action=history]').tap();
     await button(page).tap();
     await expect(ui(page, '.toast[data-open] .msg small')).toHaveText('Moved to History');
   });
@@ -281,7 +280,7 @@ for (const prompt of [false, true]) test(`modified keys never resolve (prompt: $
 test.describe('captured touch', () => {
   test.use({ hasTouch: true, reducedMotion: 'reduce' });
   for (const reason of ['route', 'list', 'prompt', 'collapse', 'History', 'compact close']) test(`cancel when hiding via ${reason}`, async ({ page, context }) => {
-    if (reason === 'compact close') await page.setViewportSize({ width: 390, height: 844 });
+    if (reason === 'compact close') await page.setViewportSize({ width: 320, height: 844 });
     await open(page, { batch: reason !== 'prompt' });
     if (reason === 'prompt') await flagFixed(page);
     const b = reason === 'prompt' ? ui(page, '.fixp [data-fx="resolve"]') : button(page);

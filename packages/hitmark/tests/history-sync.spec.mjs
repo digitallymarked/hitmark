@@ -69,10 +69,9 @@ for (const touch of [false, true]) test.describe(touch ? '390px touch' : 'deskto
       await openDemo(page);
       const other = await context.newPage();
       await openDemo(other);
-      if (touch) {
-        await ui(page, '.tb-more').tap();
-        await ui(page, '[data-more=history]').tap();
-      } else await ui(page, '[data-action=history]').click();
+      const trigger = ui(page, '[data-action=history]');
+      if (touch) await trigger.tap();
+      else await trigger.click();
       if (tab === 'Batch') await page.getByRole('tab', { name: 'Batch' }).click();
       await expect(page.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true');
       const panel = ui(page, '.panel');

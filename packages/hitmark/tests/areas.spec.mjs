@@ -27,8 +27,8 @@ async function drag(page, r, { alt } = {}) {
   if (alt) await page.keyboard.up('Alt');
 }
 
-async function area(page, r, note) {
-  await drag(page, r);
+async function area(page, r, note, options) {
+  await drag(page, r, options);
   await writeNote(page, note);
   await save(page);
 }
@@ -220,12 +220,12 @@ test('areas are click targets: open in any mode, hover highlight, nested drags, 
     expect(await page.evaluate(() => window.__outside)).toBe(1);
   });
 
-  await test.step('point mode: click inside opens the area (no new pin); Alt-click drops a pin; a drag inside draws a nested area', async () => {
+  await test.step('point mode: click inside opens the area (no new pin); Alt-click drops a pin; Alt-drag draws a nested area', async () => {
     await page.keyboard.press('c');
     const p = inside(AREA_A, 0.3, 0.3);
     await page.mouse.move(p.x, p.y);
     await expect(markOf(page, outer.id)).toHaveAttribute('data-hover', '');
-    await expect(ui(page, '.catcher')).toHaveCSS('cursor', 'pointer');
+    await expect(ui(page, '.catcher')).toHaveCSS('cursor', 'grab');
     await page.mouse.click(p.x, p.y);
     await expect(pop).toHaveAttribute('data-open', '');
     await expect(num).toHaveText('1');
@@ -240,7 +240,7 @@ test('areas are click targets: open in any mode, hover highlight, nested drags, 
     await save(page);
     expect((await anns(page)).map((a) => a.kind)).toEqual(['area', 'point']);
     const inner = { x: AREA_A.x + 120, y: AREA_A.y + 60, w: 70, h: 50 };
-    await area(page, inner, 'nested area');
+    await area(page, inner, 'nested area', { alt: true });
     expect((await anns(page)).map((a) => a.kind)).toEqual(['area', 'point', 'area']);
     const q = inside(inner);
     await page.mouse.click(q.x, q.y);

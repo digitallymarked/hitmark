@@ -138,6 +138,7 @@ export function mountGuestReview(options) {
     instance.host.removeAttribute('data-review-idle');
     instance.setHiddenAll(false);
     instance.setCollapsed(false);
+    instance.placeToolbar();
     instance.applyEdits();
     instance.btn.point.focus({ preventScroll: true });
   }

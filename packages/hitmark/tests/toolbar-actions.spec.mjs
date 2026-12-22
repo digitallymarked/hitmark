@@ -137,43 +137,7 @@ test('Batch and History toggles the panel, Escape returns focus and L selects Ba
   await state(false);
 });
 
-for (const width of [320, 375, 390]) test.describe(`touch at ${width}px`, () => {
-  test.use({ hasTouch: true, viewport: { width, height: 844 } });
-  test('toolbar and hit areas fit, More opens History or Batch', async ({ page }) => {
-    await open(page);
-    const bar = ui(page, '.toolbar[data-compact]');
-    const box = await bar.boundingBox();
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(width);
-    const controls = await bar.locator('button:visible').evaluateAll((els) => els.map((el) => {
-      const r = el.getBoundingClientRect();
-      const hit = getComputedStyle(el, el.matches('.dot') ? '::after' : '::before');
-      return { left: r.left + parseFloat(hit.left), right: r.right - parseFloat(hit.right) };
-    }));
-    expect(controls).toHaveLength(5);
-    for (const [i, r] of controls.entries()) {
-      expect(r.right - r.left).toBeGreaterThanOrEqual(44);
-      expect(r.left).toBeGreaterThanOrEqual(i ? controls[i - 1].right : 0);
-      expect(r.right).toBeLessThanOrEqual(width);
-    }
-    await ui(page, '.tb-more').tap();
-    await expect(ui(page, '.omenu .t')).toHaveText(['Hide annotations', 'Batch and History', 'Copy or export']);
-    await expect(ui(page, '[data-more=resolve-all]')).toHaveCount(0);
-    await ui(page, '[data-more=history]').press('ArrowDown');
-    await expect(ui(page, '[data-more=targets]')).toBeFocused();
-    await ui(page, '[data-more=history]').tap();
-    await expect(page.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
-    await page.keyboard.press('Escape');
-    await add(page);
-    await ui(page, '.tb-more').tap();
-    await ui(page, '[data-more=history]').tap();
-    await expect(page.getByRole('tab', { name: 'Batch' })).toHaveAttribute('aria-selected', 'true');
-    await resolve(page).tap();
-    await toastMessage(page, 'Resolved 1 note');
-  });
-});
-
-test('guest review keeps Share feedback and omits Resolve all', async ({ page }) => {
+async function openGuest(page, viewport) {
   await page.route('**/guest-test', (route) => route.fulfill({ contentType: 'text/html', body: '<main>Review</main>' }));
   await page.route(/\/review-source\/.+\.js$/, (route) => {
     const file = new URL(route.request().url()).pathname.slice('/review-source/'.length);
@@ -184,7 +148,86 @@ test('guest review keeps Share feedback and omits Resolve all', async ({ page })
     const { mountGuestReview } = await import('/review-source/review.js');
     await mountGuestReview({ projectKey: 'acme', reviewId: 'billing', buildId: 'test-1' }).ready;
   });
+  if (viewport) {
+    await page.setViewportSize(viewport);
+    await page.waitForTimeout(200);
+  }
   await page.getByRole('button', { name: 'Add feedback' }).click();
+}
+
+async function checkTouchTargets(page, width, count) {
+  const bar = ui(page, '.toolbar');
+  const box = await bar.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(8);
+  expect(box.x + box.width).toBeLessThanOrEqual(width - 8);
+  const controls = await bar.locator('button:visible').evaluateAll((els) => els.map((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = getComputedStyle(el, el.matches('.dot') ? '::after' : '::before');
+    const target = el.getRootNode().elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return { left: r.left + parseFloat(hit.left), right: r.right - parseFloat(hit.right),
+      height: r.height - parseFloat(hit.top) - parseFloat(hit.bottom), hit: el.contains(target) };
+  }));
+  expect(controls).toHaveLength(count);
+  for (const [i, r] of controls.entries()) {
+    expect(r.hit).toBe(true);
+    expect(r.height).toBeGreaterThanOrEqual(44);
+    expect(r.right - r.left).toBeGreaterThanOrEqual(44);
+    expect(r.left).toBeGreaterThanOrEqual(i ? controls[i - 1].right : box.x);
+    expect(r.right).toBeLessThanOrEqual(box.x + box.width);
+  }
+}
+
+for (const width of [320, 375, 390, 414]) test.describe(`touch at ${width}px`, () => {
+  test.use({ hasTouch: true, viewport: { width, height: 844 } });
+  test('toolbar hit areas fit without overlap, History or Batch opens', async ({ page }) => {
+    await open(page);
+    const compact = width === 320;
+    await checkTouchTargets(page, width, compact ? 5 : 7);
+    const openNotes = async () => {
+      if (!compact) return history(page).tap();
+      await ui(page, '.tb-more').tap();
+      await expect(ui(page, '.omenu .t')).toHaveText(['Hide annotations', 'Batch and History', 'Copy or export']);
+      await expect(ui(page, '[data-more=resolve-all]')).toHaveCount(0);
+      await ui(page, '[data-more=history]').press('ArrowDown');
+      await expect(ui(page, '[data-more=targets]')).toBeFocused();
+      await ui(page, '[data-more=history]').tap();
+    };
+    await openNotes();
+    await expect(page.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Escape');
+    await add(page);
+    await openNotes();
+    await expect(page.getByRole('tab', { name: 'Batch' })).toHaveAttribute('aria-selected', 'true');
+    await resolve(page).tap();
+    await toastMessage(page, 'Resolved 1 note');
+  });
+
+  if (width === 375 || width === 390) test('guest keeps a labelled Share feedback and More without a caret', async ({ page }) => {
+    await openGuest(page);
+    await expect(ui(page, '.send .more')).toHaveCount(0);
+    await expect(ui(page, '.go')).toHaveAccessibleName('Share feedback');
+    await expect(ui(page, '.go .tname')).toBeVisible();
+    await checkTouchTargets(page, width, 5);
+    await ui(page, '.tb-more').tap();
+    await expect(ui(page, '.omenu .theme-row')).toBeVisible();
+    await expect(ui(page, '[data-more=share]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await ui(page, '.go').tap();
+    await expect(page.getByRole('dialog', { name: 'Share feedback' })).toBeVisible();
+  });
+});
+
+test.describe('guest rotation', () => {
+  test.use({ hasTouch: true, viewport: { width: 844, height: 390 } });
+  test('measures at launch after rotation while idle', async ({ page }) => {
+    await openGuest(page, { width: 390, height: 844 });
+    await checkTouchTargets(page, 390, 5);
+    await expect(ui(page, '.go .tname')).toBeVisible();
+  });
+});
+
+test('guest review keeps Share feedback and omits Resolve all', async ({ page }) => {
+  await openGuest(page);
   await expect(ui(page, '.go')).toHaveAccessibleName('Share feedback');
   await page.keyboard.press('l');
   await expect(ui(page, '.panel-foot')).toBeVisible();
