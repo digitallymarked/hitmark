@@ -1,65 +1,52 @@
-// Site chrome: theme switch, copy buttons, tabs and the two page-level live demos.
+// Site chrome: the Human / Agent switch, code copy buttons and tabs.
 
-const THEME_KEY = 'hitmark-site:theme';
-type Theme = 'system' | 'light' | 'dark';
-
-function readTheme(): Theme {
-  try {
-    const t = localStorage.getItem(THEME_KEY);
-    return t === 'light' || t === 'dark' ? t : 'system';
-  } catch {
-    return 'system';
-  }
+const choices = document.querySelectorAll<HTMLInputElement>('input[name="audience"]');
+function syncAudience() {
+  const agent = location.hash === '#agent' || /^\/agent\/?$/.test(location.pathname);
+  document.title = agent ? 'hitmark: agent guide' : 'hitmark: point at your UI, hand the notes to your agent';
+  for (const input of choices) input.checked = input.value === (agent ? 'agent' : 'human');
 }
-
-function applyTheme(theme: Theme) {
-  const root = document.documentElement;
-  if (theme === 'system') delete root.dataset.theme;
-  else root.dataset.theme = theme;
-  try {
-    if (theme === 'system') localStorage.removeItem(THEME_KEY);
-    else localStorage.setItem(THEME_KEY, theme);
-  } catch {}
-  for (const input of document.querySelectorAll<HTMLInputElement>('input[name="site-theme"]')) {
-    input.checked = input.value === theme;
-  }
+for (const input of choices) {
+  input.addEventListener('change', () => {
+    const path = input.value === 'agent' ? '/agent' : '/';
+    history.pushState(null, '', path + location.search);
+    syncAudience();
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Home' && event.key !== 'End') return;
+    event.preventDefault();
+    const choice = choices[event.key === 'Home' ? 0 : choices.length - 1];
+    choice.focus();
+    choice.click();
+  });
 }
+window.addEventListener('popstate', syncAudience);
+window.addEventListener('hashchange', syncAudience);
+window.addEventListener('pageshow', syncAudience);
 
-function effectiveTheme(): 'light' | 'dark' {
-  const t = document.documentElement.dataset.theme;
-  if (t === 'light' || t === 'dark') return t;
-  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-applyTheme(readTheme());
-document.querySelector('[data-theme-switch]')?.addEventListener('change', (event) => {
-  const value = (event.target as HTMLInputElement).value as Theme;
-  applyTheme(value);
-});
-for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-flip-theme]')) {
-  btn.addEventListener('click', () => applyTheme(effectiveTheme() === 'dark' ? 'light' : 'dark'));
-}
-
-// Copy buttons on code blocks.
-for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+// Copy icons on highlighted code: copy the snippet in the visible panel, confirm or explain a failure.
+const pasteKey = /mac|iphone|ipad/i.test(navigator.platform) ? '⌘C' : 'Ctrl+C';
+for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-copy-code]')) {
+  const card = btn.closest('.code-card')!;
+  const note = card.querySelector<HTMLElement>('[data-copy-note]')!;
+  let timer = 0;
   btn.addEventListener('click', async () => {
-    const block = btn.closest('.code');
-    const code = block?.querySelector('pre code')?.textContent ?? '';
+    const node = card.querySelector('pre code');
+    const text = [...(node?.querySelectorAll('.line') ?? [])].map((line) => line.textContent).join('\n');
+    clearTimeout(timer);
     try {
-      await navigator.clipboard.writeText(code);
-      btn.textContent = 'Copied';
+      await navigator.clipboard.writeText(text);
+      btn.dataset.state = 'done';
+      note.textContent = 'Copied';
     } catch {
-      btn.textContent = 'Press ⌘C';
-      const range = document.createRange();
-      const node = block?.querySelector('pre code');
-      if (node) {
-        range.selectNodeContents(node);
-        const sel = getSelection();
-        sel?.removeAllRanges();
-        sel?.addRange(range);
-      }
+      btn.dataset.state = 'fail';
+      note.textContent = `Couldn’t copy. Press ${pasteKey}.`;
+      if (node) getSelection()?.selectAllChildren(node);
     }
-    setTimeout(() => (btn.textContent = 'Copy'), 1600);
+    timer = window.setTimeout(() => {
+      delete btn.dataset.state;
+      note.textContent = '';
+    }, btn.dataset.state === 'fail' ? 4000 : 1600);
   });
 }
 
@@ -91,34 +78,4 @@ for (const root of document.querySelectorAll<HTMLElement>('[data-tabs]')) {
       }
     });
   }
-}
-
-// Break this page's CSS: hostile global rules, including ones aimed at the overlay host.
-// The overlay's Shadow DOM and :host reset keep it unchanged.
-const HOSTILE = `
-  html { font-size: 22px !important; }
-  *:not(hitmark-overlay) { font-family: "Comic Sans MS", "Chalkboard SE", Papyrus, cursive !important; letter-spacing: 0.06em !important; text-transform: uppercase !important; border-radius: 0 !important; }
-  p, li, h1, h2, h3, h4, span, a, code, kbd, button { color: #ff00aa !important; }
-  section, article, figure, .code, .mock, .callout { background: #fff36b !important; outline: 4px dashed #00a37a !important; }
-  button, .btn { background: #6b00ff !important; color: #ffffff !important; border: 3px solid #00e5ff !important; }
-  *::before { content: "\\2605  " !important; }
-  hitmark-overlay, [data-hitmark] { display: none !important; opacity: 0 !important; transform: scale(3) rotate(8deg) !important; filter: blur(8px) !important; }
-  :host { display: none !important; }
-`;
-for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-hostile]')) {
-  btn.addEventListener('click', () => {
-    let style = document.getElementById('hostile-css');
-    const on = !style;
-    if (on) {
-      style = document.createElement('style');
-      style.id = 'hostile-css';
-      style.textContent = HOSTILE;
-      document.head.append(style);
-    } else {
-      style?.remove();
-    }
-    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-hostile]')) {
-      b.setAttribute('aria-pressed', String(on));
-    }
-  });
 }

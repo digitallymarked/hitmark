@@ -1,0 +1,14 @@
+---
+// Astro port of https://coss.com/ui/r/segmented-control.json (MIT, /coss-license.txt).
+// Two equal segments let CSS track the active rect without a ResizeObserver.
+const agent = Astro.url.pathname.replace(/\/$/, '') === '/agent';
+---
+<fieldset class="audience-switch" data-slot="segmented-control">
+  <legend class="sr-only">Show instructions for</legend>
+  <label data-slot="segmented-control-item"><input type="radio" name="audience" value="human" checked={!agent} autocomplete="off" />Human</label>
+  <label data-slot="segmented-control-item"><input type="radio" name="audience" value="agent" checked={agent} autocomplete="off" />Agent</label>
+  <span aria-hidden="true" data-slot="segmented-control-indicator"></span>
+</fieldset>
+<script is:inline>
+  if (location.hash === '#agent') document.querySelector('[name=audience][value=agent]').checked = true;
+</script>

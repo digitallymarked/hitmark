@@ -70,7 +70,7 @@
   var CHROME_LIGHT = (
     /* css */
     `
-  /* Spec: chrome-tokens-spec.md (product designer). Light chrome, normally over a dark page. */
+  /* Light chrome, normally over a dark page. */
   --bg: rgba(255, 255, 255, 0.9);          /* panels, popover, menu, toast, fixp */
   --bg-bar: rgba(255, 255, 255, 0.8);      /* toolbar shell: icons only, glassiest */
   --bg-solid: #ffffff;
@@ -386,9 +386,7 @@ kbd {
 .send > button { height: 32px; display: flex; align-items: center; gap: 6px; color: inherit; border-radius: 9px; transition: opacity 120ms ease, transform 160ms var(--ease-out); }
 .send .go { padding: 0 8px 0 10px; font-size: 12px; font-weight: 500; white-space: nowrap; border-radius: 9px 0 0 9px; }
 /* Keep the full toolbar's original hit area and compact breakpoint for short labels. */
-.toolbar:not([data-compact], [data-icons]) .send:not([data-guest]) .go { min-width: 118px; justify-content: center; }
-:host([data-review-idle]) { display: none !important; }
-.send[data-guest] .go { border-radius: 9px; }
+.toolbar:not([data-compact], [data-icons]) .send .go { min-width: 118px; justify-content: center; }
 .send .go .tname { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
 .send .more { width: 24px; justify-content: center; border-radius: 0 9px 9px 0; box-shadow: inset 1px 0 0 rgba(127,127,127,0.35); }
 @media (hover: hover) and (pointer: fine) { .send > button:hover { opacity: 0.86; } }
@@ -401,10 +399,9 @@ kbd {
 .toolbar[data-compact] :is(.tb[data-action="history"], .tb[data-action="eye"], .send .more) { display: none; }
 .toolbar:is([data-icons], [data-compact]) .sep { display: none; }
 .toolbar:is([data-icons], [data-compact]) .send { margin-left: 0; }
-.toolbar:is([data-icons], [data-compact=""]) .send .go .tname { display: none; }
+.toolbar:is([data-icons], [data-compact]) .send .go .tname { display: none; }
 .toolbar[data-icons] .send .go { width: 44px; padding: 0; justify-content: center; }
-.toolbar[data-compact="share"] .send .go { width: 132px; padding: 0; justify-content: center; }
-.toolbar[data-compact=""] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
+.toolbar[data-compact] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
 .toolbar[data-compact] .tbar-clip, .toolbar[data-compact] .tbar-tools { gap: var(--hm-gap, 2px); }
 /* 44px targets: split buttons extend vertically only, other controls fill half the gap on each side. */
 .toolbar:is([data-coarse], [data-icons], [data-compact="share"]) :is(.tbar-clip, .tbar-tools) { gap: var(--hm-gap, 12px); }
@@ -656,7 +653,7 @@ kbd {
 .btn.danger { color: var(--danger); background: transparent; padding: 0 8px; }
 @media (hover: hover) and (pointer: fine) { .btn.danger:hover { background: var(--danger-soft); } }
 
-/* DialKit-style rows: a label on the left, a value or control on the right, on a quiet surface. */
+/* Rows: a label on the left, a value or control on the right, on a quiet surface. */
 .row {
   display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px 0 10px; border-radius: 8px;
   background: var(--row); font-size: 12px; color: var(--fg2);
@@ -981,7 +978,6 @@ kbd {
   var clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   var platform = typeof navigator === "undefined" ? "" : navigator.userAgentData && navigator.userAgentData.platform || navigator.platform || navigator.userAgent || "";
   var isMac = /mac|iphone|ipad|ios/i.test(platform);
-  var modKey = isMac ? "\u2318" : "Ctrl";
   var altKey = isMac ? "\u2325" : "Alt";
   var undoKeys = isMac ? "\u2318Z" : "Ctrl+Z";
   var redoKeys = isMac ? "\u21E7\u2318Z" : "Ctrl+Y";
@@ -2143,10 +2139,10 @@ kbd {
   }
   var routeMigration;
   var archiving = /* @__PURE__ */ new Map();
-  function createStore(projectKey, guestScope) {
+  function createStore(projectKey) {
     const scoped = projectKey !== void 0;
     if (scoped && (typeof projectKey !== "string" || !projectKey.trim())) throw new TypeError("Hitmark projectKey must be a non-empty string.");
-    const suffix = guestScope ? `:guest-review:${JSON.stringify(guestScope)}` : scoped ? `:project:${JSON.stringify(projectKey)}` : "";
+    const suffix = scoped ? `:project:${JSON.stringify(projectKey)}` : "";
     const ns = NS + suffix;
     const dbRun = (store, mode, fn) => run(DB_NAME + suffix, store, mode, fn);
     const pending = (id) => `${ns}:pending:${id}`;
@@ -2943,10 +2939,9 @@ kbd {
   var attIds = (a) => (a?.attachments || []).map((x) => x.id);
   var ROUND_META = ["created", "copiedAt", "copies", "fixDismissed"];
   var Hitmark = class {
-    constructor({ companion, projectKey, targets, guest } = {}) {
+    constructor({ companion, projectKey, targets } = {}) {
       this.companionUrl = companion;
-      this.guest = guest;
-      this.store = createStore(projectKey, guest?.scope);
+      this.store = createStore(projectKey);
       this.targets = createTargets(targets);
       this.ui = this.store.loadUI();
       const target = this.defaultTarget();
@@ -3135,13 +3130,13 @@ kbd {
         return button;
       });
       this.pins = h("div", { class: "pins", role: "group", "aria-label": "Annotation pins" });
-      this.fileInput = h("input", { type: "file", multiple: true, hidden: true, tabindex: "-1", accept: this.guest ? "image/png,image/jpeg" : null });
+      this.fileInput = h("input", { type: "file", multiple: true, hidden: true, tabindex: "-1" });
       this.popNum = h("span", { class: "num" });
       this.popTitle = h("b");
       this.popSub = h("span");
-      this.popNote = h("textarea", { class: "note", rows: "2", placeholder: this.guest ? "What should change? You can attach a PNG or JPEG." : "What should change? Paste or drop images, videos or files here.", maxlength: this.guest ? 8e3 : null, spellcheck: "true", "aria-label": "Note" });
+      this.popNote = h("textarea", { class: "note", rows: "2", placeholder: "What should change? Paste or drop images, videos or files here.", spellcheck: "true", "aria-label": "Note" });
       this.popThumbs = h("div", { class: "thumbs", "aria-label": "Attachments" });
-      this.actAttach = h("button", { class: "act attach", type: "button", title: this.guest ? "Attach PNG or JPEG (up to 5 MiB)" : "Attach images, videos or files (max 50 MB each)" }, icon("clip"), h("span", { class: "sr" }, "Attach"));
+      this.actAttach = h("button", { class: "act attach", type: "button", title: "Attach images, videos or files (max 50 MB each)" }, icon("clip"), h("span", { class: "sr" }, "Attach"));
       this.popDrop = h(
         "div",
         { class: "drop composer" },
@@ -3177,7 +3172,7 @@ kbd {
       this.tabHist = h("button", { type: "button", role: "tab", "aria-selected": "false" }, icon("history"), "History");
       this.lBody = h("div", { class: "panel-body" });
       this.lClear = h("button", { class: "ib danger", type: "button", "aria-label": "Clear open notes", title: `Clear open notes (undo: ${undoKeys})` }, icon("trash"));
-      this.lResolve = this.guest ? null : h("button", { class: "btn resolve-all", type: "button" }, icon("check"), "Resolve all");
+      this.lResolve = h("button", { class: "btn resolve-all", type: "button" }, icon("check"), "Resolve all");
       this.lFoot = h("div", { class: "panel-foot" }, this.lClear, this.lResolve);
       this.list = h(
         "div",
@@ -3215,7 +3210,7 @@ kbd {
       this.goLabel = h("span", { class: "tname" });
       this.go = h("button", { class: "go", type: "button", "data-tip": "Copy", "data-keys": modEnter }, this.goIcon, this.goLabel);
       this.more = h("button", { class: "more", type: "button", "aria-label": "Choose copy target", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("chevron"));
-      this.send = h("div", { class: "send", "data-guest": this.guest ? "" : null }, this.go, this.guest ? null : this.more);
+      this.send = h("div", { class: "send" }, this.go, this.more);
       this.moreBadge = h("span", { class: "badge" });
       this.btn.overflow = h("button", { class: "tb tb-more", type: "button", "aria-label": "More", "aria-haspopup": "menu", "aria-expanded": "false", "data-tip": "More", "data-action": "overflow" }, icon("dots"), this.moreBadge);
       this.omenuList = h("div", { class: "menu-list", role: "menu", "aria-label": "More" });
@@ -3665,10 +3660,7 @@ kbd {
       tb.style.removeProperty("--hm-gap");
       tb.toggleAttribute("data-coarse", typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
       const narrow = tb.offsetWidth + 2 * MARGIN > avail;
-      if (narrow) {
-        if (this.guest) tb.setAttribute("data-compact", "share");
-        else tb.setAttribute("data-icons", "");
-      }
+      if (narrow) tb.setAttribute("data-icons", "");
       if (narrow && tb.offsetWidth > room) {
         tb.removeAttribute("data-icons");
         tb.setAttribute("data-compact", "");
@@ -3841,10 +3833,6 @@ kbd {
       this.schedule();
     }
     adjustArea({ x, y, w, h: h2 }, side, dx, dy) {
-      if (this.guest) {
-        if (!side || side.includes("w")) dx = Math.max(dx, -scrollX - x);
-        if (!side || side.includes("n")) dy = Math.max(dy, -scrollY - y);
-      }
       if (!side) return { x: x + dx, y: y + dy, w, h: h2 };
       if (side.includes("w")) {
         const right = x + w;
@@ -3965,7 +3953,6 @@ kbd {
       delete ann._anchor;
       delete ann.anchor;
       delete ann.container;
-      if (this.guest) ann.reviewViewport = { width: innerWidth, height: innerHeight };
       if (kind === "point") {
         const el = o.el || this.elementAt(o.x, o.y);
         ann.point = { x: Math.round(o.x + scrollX), y: Math.round(o.y + scrollY), vx: Math.round(o.x), vy: Math.round(o.y) };
@@ -3989,7 +3976,6 @@ kbd {
       } else {
         ann.targets = o.elements.map((el) => describe(el, { style: true }));
         ann._els = o.elements;
-        if (this.guest) ann.reviewSelectors = o.elements.map(this.guest.selector);
       }
     }
     tapGrip({ ann, x, y }, e) {
@@ -4346,7 +4332,7 @@ kbd {
     }
     onKey(e) {
       if (e.isComposing || e.keyCode === 229) return;
-      if (!this.loaded || this.archiving || this.guest?.isIdle() || this.guest?.isDialogOpen()) return;
+      if (!this.loaded || this.archiving) return;
       if (this.cancelDelete) {
         e.stopPropagation();
         if (e.key === "Escape") {
@@ -4402,7 +4388,7 @@ kbd {
       if (blocked && mod && e.key === "Enter" && path.includes(this.host)) return void stop();
       if (!blocked && mod && !e.shiftKey && !e.altKey && !e.repeat && !path.includes(this.pop)) {
         if (e.key === "Enter") return void (stop(), this.primaryAction());
-        if (isMac && e.code === "KeyE" && !this.guest) return void (stop(), this.runTarget(this.targets.get("zip")));
+        if (isMac && e.code === "KeyE") return void (stop(), this.runTarget(this.targets.get("zip")));
       }
       if (e.key === "Escape") {
         if (this.escape()) stop();
@@ -4422,7 +4408,7 @@ kbd {
       else if (k === "KeyT") stop(), this.toggleMode("text");
       else if (k === "KeyL") stop(), this.togglePanel("list", "batch");
       else if (k === "KeyH") stop(), this.setMarksHidden(!this.ui.marksHidden);
-      else if (k === "KeyE" && !e.repeat && !this.guest) stop(), this.runTarget(this.targets.get("zip"));
+      else if (k === "KeyE" && !e.repeat) stop(), this.runTarget(this.targets.get("zip"));
     }
     navigatePick(e) {
       const k = e.key;
@@ -5260,10 +5246,6 @@ kbd {
       for (const f of files) {
         if (this.destroyed) return;
         const name = f.name || "file";
-        if (this.guest && (!["image/png", "image/jpeg"].includes(f.type) || f.size > 5 * 1024 * 1024)) {
-          problems.push("Attach a PNG or JPEG up to 5 MiB.");
-          continue;
-        }
         if (f.size > MAX_FILE) {
           problems.push(`${name} is over 50 MB (${fmtSize(f.size)}) \xB7 not attached`);
           continue;
@@ -5392,7 +5374,7 @@ kbd {
       this.popThumbs.replaceChildren(
         ...ann.attachments.map(
           (att) => this.thumb(att, {
-            onCopy: this.guest ? null : () => this.copyAttachment(att),
+            onCopy: () => this.copyAttachment(att),
             onRemove: () => {
               ann.attachments = ann.attachments.filter((a) => a !== att);
               this.releaseBlobs([att.id]);
@@ -5413,7 +5395,6 @@ kbd {
     // The editable thing under a hovered element: an input/textarea, or the element's own text.
     editTarget(el) {
       if (!el || el === document.body || el.closest?.("hitmark-overlay")) return null;
-      if (this.guest && el.closest('input, textarea, select, [contenteditable], [role="textbox"]')) return null;
       if (fieldAttr(el)) return el;
       return ownText(el) ? el : null;
     }
@@ -5671,10 +5652,6 @@ kbd {
             ...ed.source
           }
         };
-        if (this.guest) {
-          ann.reviewViewport = { width: innerWidth, height: innerHeight };
-          ann.reviewSelectors = [this.guest.selector(ed.el)];
-        }
         if (this.ui.marksHidden) this.setMarksHidden(false);
         this.addNote(ann);
       }
@@ -5746,7 +5723,7 @@ kbd {
     // Returns true when a flag changed. A live edit whose node was replaced or reset (framework
     // re-render, HMR) is flagged, never re-applied over the framework and never dropped.
     syncEdit(a) {
-      if (a.kind !== "text" || this.editing || this.guest?.isIdle()) return false;
+      if (a.kind !== "text" || this.editing) return false;
       const e = a.edit;
       if (a._applied) {
         const n = a._node;
@@ -5978,7 +5955,6 @@ kbd {
         this.setTab(tab);
         return (tab === "history" ? this.tabHist : this.tabBatch).focus({ preventScroll: true });
       }
-      if (this.guest && name === "menu") return;
       const next = name && this.panel === name ? null : name;
       if (this.panel === next) return;
       const focus = this.shadow.activeElement;
@@ -6043,15 +6019,8 @@ kbd {
           h(
             "div",
             { class: "empty" },
-            h("b", null, this.guest ? "Point, describe, share" : "Point, describe, copy"),
-            this.guest ? "Notes stay here until you choose to share them." : "Open notes appear here. Resolved notes move to History.",
-            this.guest ? h(
-              "div",
-              { class: "steps" },
-              h("div", { class: "row" }, h("span", { class: "n" }, "1"), "Point at a spot or drag an area", h("kbd", null, "C")),
-              h("div", { class: "row" }, h("span", { class: "n" }, "2"), "Describe it, optionally attach an image", h("kbd", null, `${modKey}V`)),
-              h("div", { class: "row" }, h("span", { class: "n" }, "3"), "Preview and share feedback", h("kbd", null, modEnter))
-            ) : null
+            h("b", null, "Point, describe, copy"),
+            "Open notes appear here. Resolved notes move to History."
           )
         );
       } else {
@@ -6490,7 +6459,7 @@ kbd {
       return this.companion = info;
     }
     defaultTarget() {
-      return this.targets.get(!this.guest && this.ui.target === chatResolve.id ? "chat" : this.ui.target);
+      return this.targets.get(this.ui.target === chatResolve.id ? "chat" : this.ui.target);
     }
     defaultChoice() {
       return this.ui.target === chatResolve.id ? chatResolve : this.defaultTarget() || this.targets.get("chat");
@@ -6533,7 +6502,7 @@ kbd {
         return b;
       };
       const items = targets.map(choice);
-      if (!this.guest) items.push(h("div", { class: "menu-sep", role: "separator" }), choice(chatResolve));
+      items.push(h("div", { class: "menu-sep", role: "separator" }), choice(chatResolve));
       const focused = this.shadow.activeElement;
       const fallback = focused === this.menuList.querySelector(".mi:enabled") && this.menuList.querySelector('[aria-checked="true"]:disabled');
       this.menuList.replaceChildren(...items);
@@ -6550,20 +6519,11 @@ kbd {
         [item({ "data-more": "eye", role: "menuitemcheckbox", "aria-checked": String(hidden) }, hidden ? "eyeOff" : "eye", hidden ? "Show annotations" : "Hide annotations", hidden ? "Pins and areas are hidden \xB7 H" : "Pins and areas stay on the page \xB7 H", hidden), () => (this.setMarksHidden(!hidden), this.togglePanel(null))],
         [item({ "data-more": "history" }, "history", "Batch and History", `${n} open \xB7 Batch (L)`), () => this.toggleNotes()]
       ];
-      const target = this.guest ? [item({ "data-more": "share" }, "file", "Share feedback", "Preview before downloading or sending"), () => this.primaryAction()] : [item({ "data-more": "targets" }, "chevron", "Copy or export", `Now: ${go.label} \xB7 ${modEnter}`), () => this.togglePanel("menu")];
+      const target = [item({ "data-more": "targets" }, "chevron", "Copy or export", `Now: ${go.label} \xB7 ${modEnter}`), () => this.togglePanel("menu")];
       for (const [b, fn] of [...items, target]) b.addEventListener("click", fn);
       this.omenuList.replaceChildren(...items.map(([b]) => b), h("div", { class: "menu-sep", role: "separator" }), target[0]);
     }
     renderGo() {
-      if (this.guest) {
-        this.goLabel.textContent = "Share feedback";
-        this.go.setAttribute("aria-label", "Share feedback");
-        this.go.setAttribute("aria-haspopup", "dialog");
-        this.go.dataset.tip = "Share feedback";
-        this.goIcon.firstChild.replaceWith(icon("file"));
-        this.placeToolbar();
-        return;
-      }
       const t = this.defaultChoice();
       this.goLabel.textContent = t.label;
       this.go.setAttribute("aria-label", `${t.label} (${modEnter})`);
@@ -6696,20 +6656,13 @@ kbd {
       return j;
     }
     primaryAction(input = "keyboard") {
-      if (!this.guest) {
-        if (this.ui.target === chatResolve.id) {
-          return this.runTarget(this.defaultTarget(), this.batch, { resolve: true, input });
-        }
-        return this.runTarget(this.defaultTarget());
+      if (this.ui.target === chatResolve.id) {
+        return this.runTarget(this.defaultTarget(), this.batch, { resolve: true, input });
       }
-      if (!this.loaded || this.destroyed) return;
-      this.closeActive(true, true);
-      this.togglePanel(null);
-      this.setMode(null);
-      this.guest.share(this.batch);
+      return this.runTarget(this.defaultTarget());
     }
     async runTarget(target, batch = this.batch, opts = {}) {
-      if (this.guest || !target || this.busy || !this.loaded || this.destroyed || this.archiving) return;
+      if (!target || this.busy || !this.loaded || this.destroyed || this.archiving) return;
       if (target.requires && !this.companionUrl) {
         this.showToast({ msg: `${target.label} is unavailable here`, detail: "It needs the local companion. Use Copy or Export.", error: true });
         return;

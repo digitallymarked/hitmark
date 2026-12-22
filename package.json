@@ -12,7 +12,6 @@
     "build": "npm run build -w hitmark",
     "dev": "npm run dev -w hitmark",
     "serve": "npm run serve -w hitmark",
-    "review": "npm run review -w hitmark",
     "test": "npm test -w hitmark",
     "pack:sdk": "npm run build -w hitmark && mkdir -p artifacts && npm pack -w hitmark --pack-destination artifacts",
     "web:dev": "npm run build -w hitmark && npm run dev -w @hitmark/web",

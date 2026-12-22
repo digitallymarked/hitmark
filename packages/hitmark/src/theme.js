@@ -1,7 +1,7 @@
 // Host page theme detection. hitmark's chrome takes the inverse of the page's theme; marks drawn on
 // the page (pins, outlines, edit markers) take the page's own theme so they contrast with it.
 //
-// Order (also in the README):
+// Order:
 //  1. Painted background: body's background-color composited over html's over the canvas default.
 //     If body or html paints anything and the result is clearly light or dark (relative luminance
 //     >= 0.6 or < 0.4), that decides.

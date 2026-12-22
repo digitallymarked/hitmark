@@ -117,7 +117,7 @@ export async function idbSummary(page) {
 
 export async function seedElementNote(page, selectors, note) {
   await page.evaluate(({ selectors, note }) => {
-    const app = window.__hitmark?.instance || window.handle?.instance || window.guestInstance;
+    const app = window.__hitmark?.instance || window.handle?.instance;
     const elements = selectors.map((s) => document.querySelector(s));
     const a = app.draft('element', { elements });
     a.note = note;

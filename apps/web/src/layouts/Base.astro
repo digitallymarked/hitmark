@@ -1,23 +1,15 @@
 ---
 import '../styles/global.css';
 import Lockup from '../components/Lockup.astro';
-import ThemeSwitch from '../components/ThemeSwitch.astro';
+import AudienceSwitch from '../components/AudienceSwitch.astro';
 
 interface Props {
   title: string;
   description: string;
   path: string;
-  mountHitmark?: boolean;
 }
-const { title, description, path, mountHitmark = true } = Astro.props;
+const { title, description, path } = Astro.props;
 const canonical = new URL(path, 'https://hitmark.dev').href;
-const nav = [
-  { href: '/#try', label: 'Try it' },
-  { href: '/#tour', label: 'Tour' },
-  { href: '/#dev-flow', label: 'Dev flow' },
-  { href: '/agent', label: 'Agent', keep: true },
-  { href: 'https://github.com/digitallymarked/hitmark', label: 'GitHub', keep: true },
-];
 ---
 <!doctype html>
 <html lang="en">
@@ -46,29 +38,13 @@ const nav = [
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="hitmark logo">
 <meta name="twitter:card" content="summary_large_image">
-<script is:inline>
-  // Before first paint: apply a stored Light/Dark choice. "System" leaves the attribute off.
-  try {
-    var t = localStorage.getItem('hitmark-site:theme');
-    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
-  } catch (e) {}
-</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="wrap header-row">
     <a class="brand" href="/" aria-label="hitmark home"><Lockup class="lockup" label="hitmark" /></a>
-    <nav aria-label="Primary" class="nav">
-      <ul>
-        {nav.map((item) => (
-          <li class:list={{ 'nav-keep': item.keep }}>
-            <a href={item.href} aria-current={path === item.href ? 'page' : undefined}>{item.label}</a>
-          </li>
-        ))}
-      </ul>
-    </nav>
-    <ThemeSwitch />
+    <AudienceSwitch />
   </div>
 </header>
 <main id="main" tabindex="-1">
@@ -76,18 +52,9 @@ const nav = [
 </main>
 <footer class="site-footer">
   <div class="wrap footer-row">
-    <p>Created with care by <a href="https://digitallymarked.com" rel="noopener">Mark Markov</a>. MIT licence.</p>
-    <p><a href="/agent">Agent guide</a> · <a href="/llms.txt">llms.txt</a></p>
+    <p>Created with care by <a href="https://digitallymarked.com">Mark Markov</a>.</p>
   </div>
 </footer>
-{mountHitmark && <script src="../scripts/mount.ts"></script>}
 <script src="../scripts/site.ts"></script>
 </body>
 </html>
-
-<style>
-  .header-row {
-    flex-wrap: wrap;
-    row-gap: 0.25rem;
-  }
-</style>

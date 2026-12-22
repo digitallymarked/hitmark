@@ -77,10 +77,9 @@ const ROUND_META = ['created', 'copiedAt', 'copies', 'fixDismissed'];
 
 
 export class Hitmark {
-  constructor({ companion, projectKey, targets, guest } = {}) {
+  constructor({ companion, projectKey, targets } = {}) {
     this.companionUrl = companion;
-    this.guest = guest;
-    this.store = createStore(projectKey, guest?.scope);
+    this.store = createStore(projectKey);
     this.targets = createTargets(targets);
     this.ui = this.store.loadUI();
     const target = this.defaultTarget();
@@ -274,15 +273,15 @@ export class Hitmark {
       return button;
     });
     this.pins = h('div', { class: 'pins', role: 'group', 'aria-label': 'Annotation pins' });
-    this.fileInput = h('input', { type: 'file', multiple: true, hidden: true, tabindex: '-1', accept: this.guest ? 'image/png,image/jpeg' : null });
+    this.fileInput = h('input', { type: 'file', multiple: true, hidden: true, tabindex: '-1' });
 
     // ---- Note popover
     this.popNum = h('span', { class: 'num' });
     this.popTitle = h('b');
     this.popSub = h('span');
-    this.popNote = h('textarea', { class: 'note', rows: '2', placeholder: this.guest ? 'What should change? You can attach a PNG or JPEG.' : 'What should change? Paste or drop images, videos or files here.', maxlength: this.guest ? 8000 : null, spellcheck: 'true', 'aria-label': 'Note' });
+    this.popNote = h('textarea', { class: 'note', rows: '2', placeholder: 'What should change? Paste or drop images, videos or files here.', spellcheck: 'true', 'aria-label': 'Note' });
     this.popThumbs = h('div', { class: 'thumbs', 'aria-label': 'Attachments' });
-    this.actAttach = h('button', { class: 'act attach', type: 'button', title: this.guest ? 'Attach PNG or JPEG (up to 5 MiB)' : 'Attach images, videos or files (max 50 MB each)' }, icon('clip'), h('span', { class: 'sr' }, 'Attach'));
+    this.actAttach = h('button', { class: 'act attach', type: 'button', title: 'Attach images, videos or files (max 50 MB each)' }, icon('clip'), h('span', { class: 'sr' }, 'Attach'));
     this.popDrop = h(
       'div',
       { class: 'drop composer' },
@@ -321,7 +320,7 @@ export class Hitmark {
     this.tabHist = h('button', { type: 'button', role: 'tab', 'aria-selected': 'false' }, icon('history'), 'History');
     this.lBody = h('div', { class: 'panel-body' });
     this.lClear = h('button', { class: 'ib danger', type: 'button', 'aria-label': 'Clear open notes', title: `Clear open notes (undo: ${undoKeys})` }, icon('trash'));
-    this.lResolve = this.guest ? null : h('button', { class: 'btn resolve-all', type: 'button' }, icon('check'), 'Resolve all');
+    this.lResolve = h('button', { class: 'btn resolve-all', type: 'button' }, icon('check'), 'Resolve all');
     this.lFoot = h('div', { class: 'panel-foot' }, this.lClear, this.lResolve);
     this.list = h(
       'div',
@@ -363,7 +362,7 @@ export class Hitmark {
     this.goLabel = h('span', { class: 'tname' });
     this.go = h('button', { class: 'go', type: 'button', 'data-tip': 'Copy', 'data-keys': modEnter }, this.goIcon, this.goLabel);
     this.more = h('button', { class: 'more', type: 'button', 'aria-label': 'Choose copy target', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, icon('chevron'));
-    this.send = h('div', { class: 'send', 'data-guest': this.guest ? '' : null }, this.go, this.guest ? null : this.more);
+    this.send = h('div', { class: 'send' }, this.go, this.more);
     // Narrow screens (compact toolbar): the secondary controls move into this '⋯ More' menu.
     this.moreBadge = h('span', { class: 'badge' });
     this.btn.overflow = h('button', { class: 'tb tb-more', type: 'button', 'aria-label': 'More', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'data-tip': 'More', 'data-action': 'overflow' }, icon('dots'), this.moreBadge);
@@ -843,11 +842,7 @@ export class Hitmark {
     tb.style.removeProperty('--hm-gap');
     tb.toggleAttribute('data-coarse', typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
     const narrow = tb.offsetWidth + 2 * MARGIN > avail;
-    if (narrow) {
-      // Guests have a labelled Share button instead of a split Copy button.
-      if (this.guest) tb.setAttribute('data-compact', 'share');
-      else tb.setAttribute('data-icons', '');
-    }
+    if (narrow) tb.setAttribute('data-icons', '');
     if (narrow && tb.offsetWidth > room) {
       tb.removeAttribute('data-icons');
       tb.setAttribute('data-compact', '');
@@ -1035,11 +1030,6 @@ export class Hitmark {
   }
 
   adjustArea({ x, y, w, h }, side, dx, dy) {
-    // Shared guest packets require non-negative page coordinates.
-    if (this.guest) {
-      if (!side || side.includes('w')) dx = Math.max(dx, -scrollX - x);
-      if (!side || side.includes('n')) dy = Math.max(dy, -scrollY - y);
-    }
     if (!side) return { x: x + dx, y: y + dy, w, h };
     if (side.includes('w')) {
       const right = x + w;
@@ -1171,7 +1161,6 @@ export class Hitmark {
     delete ann._anchor;
     delete ann.anchor;
     delete ann.container;
-    if (this.guest) ann.reviewViewport = { width: innerWidth, height: innerHeight };
     if (kind === 'point') {
       const el = o.el || this.elementAt(o.x, o.y);
       ann.point = { x: Math.round(o.x + scrollX), y: Math.round(o.y + scrollY), vx: Math.round(o.x), vy: Math.round(o.y) };
@@ -1195,7 +1184,6 @@ export class Hitmark {
     } else {
       ann.targets = o.elements.map((el) => describe(el, { style: true }));
       ann._els = o.elements;
-      if (this.guest) ann.reviewSelectors = o.elements.map(this.guest.selector);
     }
   }
 
@@ -1560,7 +1548,7 @@ export class Hitmark {
 
   onKey(e) {
     if (e.isComposing || e.keyCode === 229) return;
-    if (!this.loaded || this.archiving || this.guest?.isIdle() || this.guest?.isDialogOpen()) return;
+    if (!this.loaded || this.archiving) return;
     if (this.cancelDelete) {
       // Only the dialog owns the keyboard, including while Edit text mode is on.
       e.stopPropagation();
@@ -1618,7 +1606,7 @@ export class Hitmark {
     if (blocked && mod && e.key === 'Enter' && path.includes(this.host)) return void stop();
     if (!blocked && mod && !e.shiftKey && !e.altKey && !e.repeat && !path.includes(this.pop)) {
       if (e.key === 'Enter') return void (stop(), this.primaryAction());
-      if (isMac && e.code === 'KeyE' && !this.guest) return void (stop(), this.runTarget(this.targets.get('zip')));
+      if (isMac && e.code === 'KeyE') return void (stop(), this.runTarget(this.targets.get('zip')));
     }
     if (e.key === 'Escape') {
       if (this.escape()) stop();
@@ -1638,7 +1626,7 @@ export class Hitmark {
     else if (k === 'KeyT') (stop(), this.toggleMode('text'));
     else if (k === 'KeyL') (stop(), this.togglePanel('list', 'batch'));
     else if (k === 'KeyH') (stop(), this.setMarksHidden(!this.ui.marksHidden));
-    else if (k === 'KeyE' && !e.repeat && !this.guest) (stop(), this.runTarget(this.targets.get('zip')));
+    else if (k === 'KeyE' && !e.repeat) (stop(), this.runTarget(this.targets.get('zip')));
   }
 
   navigatePick(e) {
@@ -2542,10 +2530,6 @@ export class Hitmark {
     for (const f of files) {
       if (this.destroyed) return;
       const name = f.name || 'file';
-      if (this.guest && (!['image/png', 'image/jpeg'].includes(f.type) || f.size > 5 * 1024 * 1024)) {
-        problems.push('Attach a PNG or JPEG up to 5 MiB.');
-        continue;
-      }
       if (f.size > MAX_FILE) {
         problems.push(`${name} is over 50 MB (${fmtSize(f.size)}) · not attached`);
         continue;
@@ -2681,7 +2665,7 @@ export class Hitmark {
     this.popThumbs.replaceChildren(
       ...ann.attachments.map((att) =>
         this.thumb(att, {
-          onCopy: this.guest ? null : () => this.copyAttachment(att),
+          onCopy: () => this.copyAttachment(att),
           onRemove: () => {
             ann.attachments = ann.attachments.filter((a) => a !== att);
             this.releaseBlobs([att.id]);
@@ -2704,7 +2688,6 @@ export class Hitmark {
   // The editable thing under a hovered element: an input/textarea, or the element's own text.
   editTarget(el) {
     if (!el || el === document.body || el.closest?.('hitmark-overlay')) return null;
-    if (this.guest && el.closest('input, textarea, select, [contenteditable], [role="textbox"]')) return null;
     if (fieldAttr(el)) return el;
     return ownText(el) ? el : null;
   }
@@ -2979,10 +2962,6 @@ export class Hitmark {
           ...ed.source,
         },
       };
-      if (this.guest) {
-        ann.reviewViewport = { width: innerWidth, height: innerHeight };
-        ann.reviewSelectors = [this.guest.selector(ed.el)];
-      }
       if (this.ui.marksHidden) this.setMarksHidden(false);
       this.addNote(ann);
     }
@@ -3061,7 +3040,7 @@ export class Hitmark {
   // Returns true when a flag changed. A live edit whose node was replaced or reset (framework
   // re-render, HMR) is flagged, never re-applied over the framework and never dropped.
   syncEdit(a) {
-    if (a.kind !== 'text' || this.editing || this.guest?.isIdle()) return false;
+    if (a.kind !== 'text' || this.editing) return false;
     const e = a.edit;
     if (a._applied) {
       const n = a._node;
@@ -3312,7 +3291,6 @@ export class Hitmark {
       this.setTab(tab);
       return (tab === 'history' ? this.tabHist : this.tabBatch).focus({ preventScroll: true });
     }
-    if (this.guest && name === 'menu') return;
     const next = name && this.panel === name ? null : name;
     if (this.panel === next) return;
     // Return focus to the trigger so a hidden panel never keeps (and swallows) keyboard focus.
@@ -3381,15 +3359,8 @@ export class Hitmark {
         h(
           'div',
           { class: 'empty' },
-          h('b', null, this.guest ? 'Point, describe, share' : 'Point, describe, copy'),
-          this.guest ? 'Notes stay here until you choose to share them.' : 'Open notes appear here. Resolved notes move to History.',
-          this.guest ? h(
-            'div',
-            { class: 'steps' },
-            h('div', { class: 'row' }, h('span', { class: 'n' }, '1'), 'Point at a spot or drag an area', h('kbd', null, 'C')),
-            h('div', { class: 'row' }, h('span', { class: 'n' }, '2'), 'Describe it, optionally attach an image', h('kbd', null, `${modKey}V`)),
-            h('div', { class: 'row' }, h('span', { class: 'n' }, '3'), 'Preview and share feedback', h('kbd', null, modEnter)),
-          ) : null,
+          h('b', null, 'Point, describe, copy'),
+          'Open notes appear here. Resolved notes move to History.',
         ),
       );
     } else {
@@ -3841,7 +3812,7 @@ export class Hitmark {
   }
 
   defaultTarget() {
-    return this.targets.get(!this.guest && this.ui.target === chatResolve.id ? 'chat' : this.ui.target);
+    return this.targets.get(this.ui.target === chatResolve.id ? 'chat' : this.ui.target);
   }
 
   defaultChoice() {
@@ -3887,7 +3858,7 @@ export class Hitmark {
       return b;
     };
     const items = targets.map(choice);
-    if (!this.guest) items.push(h('div', { class: 'menu-sep', role: 'separator' }), choice(chatResolve));
+    items.push(h('div', { class: 'menu-sep', role: 'separator' }), choice(chatResolve));
     const focused = this.shadow.activeElement;
     // A companion check may enable the selected choice after focus fell back to the first item.
     const fallback = focused === this.menuList.querySelector('.mi:enabled') && this.menuList.querySelector('[aria-checked="true"]:disabled');
@@ -3907,23 +3878,12 @@ export class Hitmark {
       [item({ 'data-more': 'eye', role: 'menuitemcheckbox', 'aria-checked': String(hidden) }, hidden ? 'eyeOff' : 'eye', hidden ? 'Show annotations' : 'Hide annotations', hidden ? 'Pins and areas are hidden · H' : 'Pins and areas stay on the page · H', hidden), () => (this.setMarksHidden(!hidden), this.togglePanel(null))],
       [item({ 'data-more': 'history' }, 'history', 'Batch and History', `${n} open · Batch (L)`), () => this.toggleNotes()],
     ];
-    const target = this.guest
-      ? [item({ 'data-more': 'share' }, 'file', 'Share feedback', 'Preview before downloading or sending'), () => this.primaryAction()]
-      : [item({ 'data-more': 'targets' }, 'chevron', 'Copy or export', `Now: ${go.label} · ${modEnter}`), () => this.togglePanel('menu')];
+    const target = [item({ 'data-more': 'targets' }, 'chevron', 'Copy or export', `Now: ${go.label} · ${modEnter}`), () => this.togglePanel('menu')];
     for (const [b, fn] of [...items, target]) b.addEventListener('click', fn);
     this.omenuList.replaceChildren(...items.map(([b]) => b), h('div', { class: 'menu-sep', role: 'separator' }), target[0]);
   }
 
   renderGo() {
-    if (this.guest) {
-      this.goLabel.textContent = 'Share feedback';
-      this.go.setAttribute('aria-label', 'Share feedback');
-      this.go.setAttribute('aria-haspopup', 'dialog');
-      this.go.dataset.tip = 'Share feedback';
-      this.goIcon.firstChild.replaceWith(icon('file'));
-      this.placeToolbar();
-      return;
-    }
     const t = this.defaultChoice();
     this.goLabel.textContent = t.label;
     this.go.setAttribute('aria-label', `${t.label} (${modEnter})`);
@@ -4061,21 +4021,14 @@ export class Hitmark {
   }
 
   primaryAction(input = 'keyboard') {
-    if (!this.guest) {
-      if (this.ui.target === chatResolve.id) {
-        return this.runTarget(this.defaultTarget(), this.batch, { resolve: true, input });
-      }
-      return this.runTarget(this.defaultTarget());
+    if (this.ui.target === chatResolve.id) {
+      return this.runTarget(this.defaultTarget(), this.batch, { resolve: true, input });
     }
-    if (!this.loaded || this.destroyed) return;
-    this.closeActive(true, true);
-    this.togglePanel(null);
-    this.setMode(null);
-    this.guest.share(this.batch);
+    return this.runTarget(this.defaultTarget());
   }
 
   async runTarget(target, batch = this.batch, opts = {}) {
-    if (this.guest || !target || this.busy || !this.loaded || this.destroyed || this.archiving) return;
+    if (!target || this.busy || !this.loaded || this.destroyed || this.archiving) return;
     if (target.requires && !this.companionUrl) {
       this.showToast({ msg: `${target.label} is unavailable here`, detail: 'It needs the local companion. Use Copy or Export.', error: true });
       return;
@@ -4629,7 +4582,7 @@ function place(el, g, active) {
   if (active !== undefined) el.toggleAttribute('data-active', !!active);
 }
 
-export function download(blob, name) {
+function download(blob, name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;

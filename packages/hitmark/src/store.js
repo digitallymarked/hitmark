@@ -348,10 +348,10 @@ function saveUI(ns, ui) {
 
 let routeMigration;
 const archiving = new Map();
-export function createStore(projectKey, guestScope) {
+export function createStore(projectKey) {
   const scoped = projectKey !== undefined;
   if (scoped && (typeof projectKey !== 'string' || !projectKey.trim())) throw new TypeError('Hitmark projectKey must be a non-empty string.');
-  const suffix = guestScope ? `:guest-review:${JSON.stringify(guestScope)}` : scoped ? `:project:${JSON.stringify(projectKey)}` : '';
+  const suffix = scoped ? `:project:${JSON.stringify(projectKey)}` : '';
   const ns = NS + suffix;
   const dbRun = (store, mode, fn) => run(DB_NAME + suffix, store, mode, fn);
   const pending = (id) => `${ns}:pending:${id}`;

@@ -1,5 +1,4 @@
 import { test, expect } from '@playwright/test';
-import { fileURLToPath } from 'node:url';
 import { ready, seedElementNote, toastMessage, ui } from './helpers.mjs';
 
 const resolve = (page) => ui(page, '.panel-foot .resolve-all');
@@ -137,24 +136,6 @@ test('Batch and History toggles the panel, Escape returns focus and L selects Ba
   await state(false);
 });
 
-async function openGuest(page, viewport) {
-  await page.route('**/guest-test', (route) => route.fulfill({ contentType: 'text/html', body: '<main>Review</main>' }));
-  await page.route(/\/review-source\/.+\.js$/, (route) => {
-    const file = new URL(route.request().url()).pathname.slice('/review-source/'.length);
-    return route.fulfill({ path: fileURLToPath(new URL('../src/' + file, import.meta.url)), contentType: 'text/javascript' });
-  });
-  await page.goto('/guest-test');
-  await page.evaluate(async () => {
-    const { mountGuestReview } = await import('/review-source/review.js');
-    await mountGuestReview({ projectKey: 'acme', reviewId: 'billing', buildId: 'test-1' }).ready;
-  });
-  if (viewport) {
-    await page.setViewportSize(viewport);
-    await page.waitForTimeout(200);
-  }
-  await page.getByRole('button', { name: 'Add feedback' }).click();
-}
-
 async function checkTouchTargets(page, width, count) {
   const bar = ui(page, '.toolbar');
   const box = await bar.boundingBox();
@@ -201,40 +182,4 @@ for (const width of [320, 375, 390, 414]) test.describe(`touch at ${width}px`, (
     await resolve(page).tap();
     await toastMessage(page, 'Resolved 1 note');
   });
-
-  if (width === 375 || width === 390) test('guest keeps a labelled Share feedback and More without a caret', async ({ page }) => {
-    await openGuest(page);
-    await expect(ui(page, '.send .more')).toHaveCount(0);
-    await expect(ui(page, '.go')).toHaveAccessibleName('Share feedback');
-    await expect(ui(page, '.go .tname')).toBeVisible();
-    await checkTouchTargets(page, width, 5);
-    await ui(page, '.tb-more').tap();
-    await expect(ui(page, '.omenu .theme-row')).toBeVisible();
-    await expect(ui(page, '[data-more=share]')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await ui(page, '.go').tap();
-    await expect(page.getByRole('dialog', { name: 'Share feedback' })).toBeVisible();
-  });
-});
-
-test.describe('guest rotation', () => {
-  test.use({ hasTouch: true, viewport: { width: 844, height: 390 } });
-  test('measures at launch after rotation while idle', async ({ page }) => {
-    await openGuest(page, { width: 390, height: 844 });
-    await checkTouchTargets(page, 390, 5);
-    await expect(ui(page, '.go .tname')).toBeVisible();
-  });
-});
-
-test('guest review keeps Share feedback and omits Resolve all', async ({ page }) => {
-  await openGuest(page);
-  await expect(ui(page, '.go')).toHaveAccessibleName('Share feedback');
-  await page.keyboard.press('l');
-  await expect(ui(page, '.panel-foot')).toBeVisible();
-  await expect(resolve(page)).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await page.setViewportSize({ width: 320, height: 720 });
-  await ui(page, '.tb-more').click();
-  await expect(ui(page, '[data-more=share]')).toBeVisible();
-  await expect(ui(page, '[data-more=resolve-all]')).toHaveCount(0);
 });
