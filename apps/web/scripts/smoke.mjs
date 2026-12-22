@@ -26,6 +26,8 @@ const UI_KEY = 'hitmark:v2:project:"hitmark.dev:examples:v2":ui';
 // docks' reserved boxes before any script touches them.
 function probes() {
   const rec = window.__rec = { inserted: null, frames: [], canvas: 0, periodHidden: 0, shifts: [], docks: null };
+  // The site binds its own listeners locally: any attempt to patch the global one throws (a page error).
+  Object.defineProperty(EventTarget.prototype, 'addEventListener', { writable: false, configurable: false });
   window.__entranceTrace = [];
   const toolbar = () => document.querySelector('hitmark-overlay')?.shadowRoot?.querySelector('.toolbar');
   new MutationObserver(list => {
@@ -487,6 +489,189 @@ async function run(width, colorScheme) {
     }));
     if (shots && width !== 320) await page.screenshot({ fullPage: true, path: join(shots, `${view}-${width}-${colorScheme}.png`) });
   }
+  // The toolbar opens the SDK's own Batch/History and Copy popovers beside the toolbar, without moving
+  // the page. The docked panels stay live and show the same SDK state: one instance, one store, one handler per action.
+  async function toolbarPopovers() {
+    const popList = `${host} .panel[data-open]`;
+    const popMenu = `${host} .menu[data-open]`;
+    const shown = s => el(s).first().isVisible();
+    // Icon toolbars show the trigger itself; compact ones keep it in More. Follow what is actually visible.
+    const triggerFor = async which => {
+      const direct = which === 'history' ? `${host} [data-action=history]` : `${host} .send .more`;
+      return await shown(direct) ? direct : `${host} [data-action=overflow]`;
+    };
+    const open = async which => {
+      const trigger = await triggerFor(which);
+      await act(trigger);
+      if (trigger.endsWith('[data-action=overflow]')) {
+        await expect(el(`${host} .omenu[data-open]`)).toBeVisible();
+        await act(`${host} .omenu [data-more=${which}]`);
+      }
+      return trigger;
+    };
+    const settle = s => el(s).evaluate(n => Promise.all(n.getAnimations().map(a => a.finished)));
+    const scroll = () => page.evaluate(() => Math.round(scrollY));
+    const still = () => expect.poll(async () => {
+      const a = await scroll();
+      await page.waitForTimeout(150);
+      return a === await scroll();
+    }).toBe(true);
+    const focusIn = (s, match) => el(s).evaluate((n, m) => !!n.getRootNode().activeElement?.closest(m), match);
+    const bodyText = s => el(s).evaluate(n => n.querySelector('.panel-body').innerText.trim());
+    // Beside the toolbar (8px gap, above it from a bottom corner, below it from a top one), inside the viewport.
+    async function besideToolbar(s, name) {
+      await settle(s);
+      const [p, t] = await Promise.all([el(s).boundingBox(), el(`${host} .toolbar`).boundingBox()]);
+      const above = t.y - (p.y + p.height), below = p.y - (t.y + t.height);
+      assert(p.x >= 0 && p.y >= 0 && p.x + p.width <= width + 0.5 && p.y + p.height <= page.viewportSize().height + 0.5, `${name} popover clipped ${JSON.stringify(p)}`);
+      assert((above >= 0 && above <= 24) || (below >= 0 && below <= 24), `${name} popover not beside the toolbar: ${JSON.stringify({ p, t })}`);
+      assert(p.x < t.x + t.width && p.x + p.width > t.x, `${name} popover not over the toolbar's edge`);
+    }
+    await page.evaluate(() => document.activeElement?.blur());
+
+    // Batch and History: native popover, the dock in view and unchanged in place.
+    await center(LIST);
+    let y = await scroll();
+    const dockBox = await el(LIST).boundingBox();
+    const listTrigger = await open('history');
+    await expect(el(popList)).toBeVisible();
+    await expect(el(`${host} .panel`)).toHaveCount(1);
+    await besideToolbar(popList, 'list');
+    assert.equal(await scroll(), y, 'opening Batch and History scrolled the page');
+    assert.deepEqual(await el(LIST).boundingBox(), dockBox, 'the docked list moved');
+    await expect(el(`${LIST} .docked`)).toHaveCSS('opacity', '1');
+    assert(await focusIn(popList, '.item, .history-note, .btn, [role=tab]'), 'popover list not focused');
+    // Same default tab and the same rows in both.
+    await expect(el(`${popList} [role=tab][aria-selected=true]`)).toHaveText('Batch');
+    await expect(el(`${tabs}[aria-selected=true]`)).toHaveText('Batch');
+    await expect(el(`${popList} .item`)).toHaveCount(3);
+    assert.equal(await bodyText(popList), await bodyText(`${LIST} .docked`));
+    if (shots) await page.screenshot({ path: join(shots, `popover-list-${width}-${colorScheme}.png`) });
+    // Tab switching in the popover is the dock's tab too.
+    await act(`${popList} [role=tab] >> nth=1`);
+    await expect(el(`${popList} [role=tab] >> nth=1`)).toHaveAttribute('aria-selected', 'true');
+    await expect(el(`${tabs} >> nth=1`)).toHaveAttribute('aria-selected', 'true');
+    assert.equal(await bodyText(popList), await bodyText(`${LIST} .docked`));
+    await act(`${popList} [role=tab] >> nth=0`);
+    await expect(el(`${tabs} >> nth=0`)).toHaveAttribute('aria-selected', 'true');
+    // Resolving from the popover updates the dock live; Undo brings it back in both.
+    await act(`${popList} [data-resolve] >> nth=0`);
+    await expect(el(`${host} .toast[data-open]`)).toContainText('Resolved note 1');
+    await expect(el(popList)).toBeVisible();
+    await expect(el(`${popList} .item`)).toHaveCount(2);
+    await expect(el(items)).toHaveCount(2);
+    await expect(el(count)).toHaveText('2 notes · 1 file');
+    // The resolved note in History: opening it in the popover opens it in the dock; Back returns both.
+    await act(`${popList} [role=tab] >> nth=1`);
+    await expect(el(`${tabs} >> nth=1`)).toHaveAttribute('aria-selected', 'true');
+    await act(`${popList} .history-note >> nth=0`);
+    await expect(el(`${popList} .history-detail`)).toBeVisible();
+    await expect(el(`${LIST} .history-detail h3`)).toHaveText(await el(`${popList} .history-detail h3`).innerText());
+    assert.equal(await bodyText(popList), await bodyText(`${LIST} .docked`));
+    assert(await focusIn(popList, '.history-detail'), 'the docked copy took focus from the popover');
+    await act(`${popList} .history-detail [aria-label=Back]`);
+    await expect(el(`${popList} .history-detail`)).toHaveCount(0);
+    await expect(el(`${LIST} .history-detail`)).toHaveCount(0);
+    await act(`${popList} [role=tab] >> nth=0`);
+    await act(`${host} .toast[data-open] button:has-text("Undo")`);
+    await expect(el(`${popList} .item`)).toHaveCount(3);
+    await expect(el(items)).toHaveCount(3);
+    assert.equal(await bodyText(popList), await bodyText(`${LIST} .docked`));
+    // Opening a History note reveals its spot on the page (native, smooth); measure again once it settles.
+    await still();
+    await center(LIST);
+    await still();
+    y = await scroll();
+    // Escape dismisses it and returns focus to the trigger; the dock stays.
+    await page.keyboard.press('Escape');
+    await expect(el(popList)).toHaveCount(0);
+    assert(await el(host).evaluate((n, s) => n.shadowRoot.activeElement?.matches(s), listTrigger.replace(`${host} `, '')), 'focus did not return to the trigger');
+    await expect(el(items)).toHaveCount(3);
+    // The trigger toggles it closed.
+    await open('history');
+    await expect(el(popList)).toBeVisible();
+    if (listTrigger.endsWith('[data-action=history]')) {
+      await act(listTrigger);
+      await expect(el(popList)).toHaveCount(0);
+      await open('history');
+      await expect(el(popList)).toBeVisible();
+    }
+    // A press on the dock dismisses the popover and still lands once in the dock.
+    await act(`${tabs} >> nth=1`);
+    await expect(el(popList)).toHaveCount(0);
+    await expect(el(`${tabs} >> nth=1`)).toHaveAttribute('aria-selected', 'true');
+    await act(`${tabs} >> nth=0`);
+    await expect(el(items)).toHaveCount(3);
+    // The dock's own tab state carries over: the toolbar opens on the SDK default (Batch with open notes).
+    if (!touch) {
+      // Keyboard: L opens it from the page, Escape closes; Enter on the trigger opens it focused.
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.keyboard.press('l');
+      await expect(el(popList)).toBeVisible();
+      assert(await focusIn(popList, '.item'), 'L did not focus the first note');
+      await page.keyboard.press('ArrowDown');
+      assert(await el(popList).evaluate(n => n.getRootNode().activeElement === n.querySelectorAll('.item')[1]), 'arrow keys in the popover');
+      await page.keyboard.press('Escape');
+      await expect(el(popList)).toHaveCount(0);
+      await el(listTrigger).focus();
+      await page.keyboard.press('Enter');
+      await expect(el(popList)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(el(popList)).toHaveCount(0);
+    }
+    assert.equal(await scroll(), y, 'list routes scrolled the page');
+
+    // Copy or export: native menu beside the toolbar, the same choice as the dock.
+    await center(MENU);
+    const my = await scroll();
+    const menuDock = await el(MENU).boundingBox();
+    const checked = s => el(`${s} [data-target][aria-checked=true]`).getAttribute('data-target');
+    const before = await checked(MENU);
+    const menuTrigger = await open('targets');
+    await expect(el(popMenu)).toBeVisible();
+    await besideToolbar(popMenu, 'menu');
+    assert.equal(await scroll(), my, 'opening the Copy menu scrolled the page');
+    assert.deepEqual(await el(MENU).boundingBox(), menuDock, 'the docked menu moved');
+    await expect(el(`${popMenu} [role=menu] .mi[data-target] .t`)).toHaveText(['Copy', 'Export', 'Copy & Resolve']);
+    assert.equal(await checked(popMenu), before);
+    assert(await focusIn(popMenu, `[data-target=${before}][aria-checked=true]`), 'Copy menu not focused on the default');
+    if (await el(`${MENU} [data-theme]`).count()) {
+      assert.deepEqual(await el(`${popMenu} [data-theme]`).evaluateAll(n => n.map(b => b.getAttribute('aria-checked'))),
+        await el(`${MENU} [data-theme]`).evaluateAll(n => n.map(b => b.getAttribute('aria-checked'))));
+    }
+    if (shots) await page.screenshot({ path: join(shots, `popover-menu-${width}-${colorScheme}.png`) });
+    if (!touch) {
+      await page.keyboard.press('ArrowDown');
+      assert(await focusIn(popMenu, '.mi[data-target]'), 'arrow keys left the Copy menu');
+    }
+    // Choosing in the popover sets the default once, closes it natively and checks the same row in the dock.
+    const pick = before === 'chat' ? 'zip' : 'chat';
+    await act(`${popMenu} [data-target=${pick}]`);
+    await expect(el(popMenu)).toHaveCount(0);
+    await expect(el(`${MENU} [data-target=${pick}]`)).toHaveAttribute('aria-checked', 'true');
+    await expect(el(`${MENU} [aria-checked=true][data-target]`)).toHaveCount(1);
+    assert.equal(JSON.parse(await page.evaluate(key => localStorage.getItem(key), UI_KEY)).target, pick);
+    assert(await el(host).evaluate((n, s) => n.shadowRoot.activeElement?.matches(s), menuTrigger.replace(`${host} `, '')), 'focus did not return to the Copy trigger');
+    // Choosing in the dock shows in the popover next time.
+    await act(`${MENU} [data-target=chat]`);
+    await open('targets');
+    await expect(el(`${popMenu} [data-target=chat]`)).toHaveAttribute('aria-checked', 'true');
+    await expect(el(`${popMenu} [aria-checked=true][data-target]`)).toHaveCount(1);
+    await expect(el(go)).toHaveAccessibleName(/^Copy \(/);
+    // Escape closes it; a press on the dock closes it and still chooses there.
+    await page.keyboard.press('Escape');
+    await expect(el(popMenu)).toHaveCount(0);
+    await open('targets');
+    await act(`${MENU} [data-target=zip]`);
+    await expect(el(popMenu)).toHaveCount(0);
+    await expect(el(`${MENU} [data-target=zip]`)).toHaveAttribute('aria-checked', 'true');
+    await expect(el(go)).toHaveAccessibleName(/^Export/);
+    await act(`${MENU} [data-target=chat]`);
+    await expect(el(go)).toHaveAccessibleName(/^Copy \(/);
+    assert.equal(await scroll(), my, 'menu routes scrolled the page');
+    assert.deepEqual(errors, []);
+  }
+  const go = `${host} .send .go`;
   await page.goto(url + '/');
   await expect(el('.site-header a')).toHaveCount(1);
   await expect(el('.site-header input')).toHaveCount(2);
@@ -526,7 +711,8 @@ async function run(width, colorScheme) {
   await expect(el(`${MENU} .menu`)).not.toContainText(/Copy JSON|batch\.json/);
   await expect(el(`${MENU} [data-target=chat]`)).toHaveAttribute('aria-checked', 'true');
   // The theme override follows the SDK: in the Copy menu on a full toolbar, in More on a compact one.
-  const compact = await el(`${host} .toolbar`).evaluate(n => n.hasAttribute('data-compact'));
+  // Where it sits is the SDK's call (More on compact toolbars); follow the DOM, not a width.
+  const compact = await el(`${host} .omenu [data-theme]`).count() > 0;
   const themes = compact ? `${host} .omenu` : MENU;
   await expect(el(`${themes} [data-theme]`)).toHaveText(['Auto (inverse)', 'Light', 'Dark']);
   await expect(el(`${compact ? MENU : `${host} .omenu`} [data-theme]`)).toHaveCount(0);
@@ -644,7 +830,6 @@ async function run(width, colorScheme) {
   // Docked menu: choosing sets the default without running it; Copy runs it on every open note.
   await center(MENU);
   const menuBox = await el(MENU).boundingBox();
-  const go = `${host} .send .go`;
   const toast = `${host} .toast[data-open]`;
   await page.evaluate(() => navigator.clipboard.writeText('unchanged'));
   let downloads = 0;
@@ -692,6 +877,10 @@ async function run(width, colorScheme) {
     await expect(el(`${MENU} [data-target=zip]`)).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(el(`${MENU} [data-target=chat-resolve]`)).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(el(`${MENU} [data-target=chat]`)).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(el(`${MENU} [data-target=chat-resolve]`)).toBeFocused();
   }
   const theme = async value => {
     if (compact && !(await el(`${themes} [data-theme=${value}]`).isVisible())) await act(`${host} [data-action=overflow]`);
@@ -732,24 +921,7 @@ async function run(width, colorScheme) {
   await expect(el(items)).toHaveCount(3);
   assert.equal(Math.round((await el(LIST).boundingBox()).height), Math.round(listBox.height));
 
-  // The toolbar's list trigger (More on compact toolbars) brings the docked list into view and focuses it.
-  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
-  if (touch) {
-    await act(`${host} [data-action=overflow]`);
-    await act(`${host} [data-more=history]`);
-  } else await act(`${host} [data-action=history]`);
-  await expect.poll(() => el(LIST).evaluate(n => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })).toBe(true);
-  await expect.poll(() => el(LIST).evaluate(n => !!n.shadowRoot.activeElement?.matches('.item, .history-note, .btn, [role=tab]'))).toBe(true);
-  // The Copy-menu trigger (chevron, or More > Copy or export) brings the docked native menu into view, focused on the default.
-  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
-  if (compact) {
-    await act(`${host} [data-action=overflow]`);
-    await expect(el(`${host} .omenu [data-more]`)).toHaveCount(3);
-    assert.deepEqual(await el(`${host} .omenu [data-more]`).evaluateAll(n => n.map(e => e.dataset.more)), ['eye', 'history', 'targets']);
-    await act(`${host} [data-more=targets]`);
-  } else await act(`${host} .send .more`);
-  await expect.poll(() => el(MENU).evaluate(n => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })).toBe(true);
-  await expect.poll(() => el(MENU).evaluate(n => !!n.shadowRoot.activeElement?.matches('[data-target][aria-checked=true]'))).toBe(true);
+  await toolbarPopovers();
 
   // Install and Usage: one column, highlighted, tabbed; Copy takes exactly the visible snippet.
   await chromeChecks('human');
@@ -872,7 +1044,7 @@ async function run(width, colorScheme) {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
   await page.close();
-  console.log(`PASS ${width} ${colorScheme}: native pins, area, save/reload, attachment, resize, diff/revert, docked batch/history (live notes, tabs, keys, delete confirm over dock, resolve all, history, undo), native copy menu (Copy, Export, Copy & Resolve only; default choice without running, chat copy, ZIP with batch.json, arrow keys, no companion or site targets, native widths, theme in Copy menu or More), footer credit only, no header/footer dividers, repo link, toolbar to dock, code tabs with exact copy and failure, keyboard, routing, guide, no layout shift`);
+  console.log(`PASS ${width} ${colorScheme}: native pins, area, save/reload, attachment, resize, diff/revert, docked batch/history (live notes, tabs, keys, delete confirm over dock, resolve all, history, undo), native copy menu (Copy, Export, Copy & Resolve only; default choice without running, chat copy, ZIP with batch.json, arrow keys, no companion or site targets, native widths, theme in Copy menu or More), footer credit only, no header/footer dividers, repo link, toolbar popovers (beside the toolbar, no scroll, tabs, dismissal, keys, synced with live docks), code tabs with exact copy and failure, keyboard, routing, guide, no layout shift`);
 }
 
 // A saved Copy JSON default from the old site target falls back to Copy, in the UI and in storage.

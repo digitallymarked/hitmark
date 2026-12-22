@@ -10,7 +10,6 @@ const duration = get('#duration');
 const headline = get('#headline');
 const resetButton = get('#reset');
 const docks = { list: get('[data-dock=list]'), menu: get('[data-dock=menu]') };
-const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // The SDK's own panels render inside the examples, each in its own shadow root with the SDK styles.
 // Only layout changes: the surfaces stay in the page flow, always open, at their native width and the
@@ -37,6 +36,16 @@ const DOCK_CSS = `
 .docked.panel .panel-body { flex: 1; }
 `;
 
+// The SDK surfaces a view is made of. The toolbar's popovers use the SDK's own; the docks use copies of
+// them that the same instance renders from the same state and drives through the same SDK methods.
+const VIEW = ['list', 'lBody', 'lCount', 'lFoot', 'lClear', 'lResolve', 'tabBatch', 'tabHist', 'menu', 'menuList'];
+const pathOf = (root, node) => {
+  const path = [];
+  for (; node !== root; node = node.parentNode) path.unshift([...node.parentNode.childNodes].indexOf(node));
+  return path;
+};
+const at = (root, path) => path.reduce((node, i) => node.childNodes[i], root);
+
 // Native picking uses elementFromPoint, which cannot see a chart below the fold.
 class ExampleOverlay extends Hitmark {
   constructor(options, hosts) {
@@ -59,10 +68,20 @@ class ExampleOverlay extends Hitmark {
   }
 
   attachDocks() {
-    const surfaces = { list: this.list, menu: this.menu };
-    // History previews are inserted before the list; keep its old place in the overlay.
-    this.listSlot = document.createComment('docked list');
-    this.list.before(this.listSlot);
+    const native = Object.fromEntries(VIEW.map(key => [key, this[key]]));
+    const copies = new Map([[native.list, native.list.cloneNode(true)], [native.menu, native.menu.cloneNode(true)]]);
+    const copyOf = node => {
+      for (const [root, copy] of copies) if (root.contains(node)) return at(copy, pathOf(root, node));
+    };
+    const dock = Object.fromEntries(VIEW.map(key => [key, copyOf(native[key])]));
+    // The theme row moves between the Copy menu and More; the dock keeps its own row (see syncDockTheme).
+    dock.menu.querySelector('.theme-row')?.remove();
+    this.dockTheme = this.themeSwitch.cloneNode(true);
+    this.dockThemeBtns = [...this.dockTheme.querySelectorAll('[data-theme]')];
+    this.views = { native, dock };
+    this.bindDock(dock);
+
+    const surfaces = { list: dock.list, menu: dock.menu };
     this.dockRoots = Object.entries(this.dockHosts).map(([name, host]) => {
       const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
       const style = document.createElement('style');
@@ -76,13 +95,20 @@ class ExampleOverlay extends Hitmark {
       surface.setAttribute('aria-label', name === 'list' ? 'Batch and history panel' : 'Copy or export menu');
       root.append(surface);
       shadow.replaceChildren(style, root);
+      // Moving into a dock while a toolbar popover is open dismisses it, as any press outside does.
+      host.addEventListener('focusin', () => this.view === native && this.togglePanel(null), { signal: this.lifetime.signal });
       return root;
     });
     // Focus inside a docked panel lives in that panel's shadow root; the SDK reads focus from this.shadow.
+    // While the docks repeat a render, nothing there is focused, so it never takes focus from the popover.
     const shadows = Object.values(this.dockHosts).map(host => host.shadowRoot);
+    const app = this;
     this.shadow = new Proxy(this.shadow, {
       get(target, key) {
-        if (key === 'activeElement') return target.activeElement ?? shadows.map(s => s.activeElement).find(Boolean) ?? null;
+        if (key === 'activeElement') {
+          if (app.mirroring) return null;
+          return target.activeElement ?? shadows.map(s => s.activeElement).find(Boolean) ?? null;
+        }
         const value = Reflect.get(target, key, target);
         return typeof value === 'function' ? value.bind(target) : value;
       },
@@ -94,14 +120,100 @@ class ExampleOverlay extends Hitmark {
     this.inertSync = new MutationObserver(syncInert);
     this.inertSync.observe(this.host, { attributes: true, attributeFilter: ['inert'] });
     syncInert();
+    this.useView(dock);
+    this.syncDockTheme();
     this.applyTheme();
+  }
+
+  // The docks' own controls, bound like the SDK binds its panels (app.js, "List" and "Menu"). Each press
+  // runs once, in the dock it happened in: a press or focus there first closes any toolbar popover.
+  bindDock(dock) {
+    const signal = this.lifetime.signal;
+    const on = (el, type, fn) => el.addEventListener(type, fn, { signal });
+    on(dock.tabBatch, 'click', () => this.setTab('batch'));
+    on(dock.tabHist, 'click', () => this.setTab('history'));
+    on(dock.lClear, 'click', () => this.confirmDelete(dock.lClear));
+    on(dock.lResolve, 'click', () => this.resolveAll({ fromBatch: true }));
+    // Arrow keys move between notes; Delete (or ⌘⌫) asks to delete the focused open note.
+    on(dock.lBody, 'keydown', e => {
+      const items = [...dock.lBody.querySelectorAll('.history-note, .item')]
+        .filter(el => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
+      const i = items.indexOf(this.shadow.activeElement);
+      if (i < 0) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[Math.min(Math.max(i + (e.key === 'ArrowDown' ? 1 : -1), 0), items.length - 1)].focus();
+      } else if (this.tab === 'batch' && ((e.key === 'Backspace' && (e.metaKey || e.ctrlKey)) || e.key === 'Delete')) {
+        e.preventDefault();
+        const ann = this.batch.annotations.find(a => a.id === items[i].dataset.id);
+        if (ann) this.confirmDelete(items[i], ann, i);
+      }
+    });
+    // Arrow keys, Home and End move through the choices; Tab goes on to the dock's theme row.
+    on(dock.menu, 'keydown', e => {
+      const items = [...dock.menuList.querySelectorAll('.mi:not([disabled]), .capoff button')];
+      const i = items.indexOf(this.shadow.activeElement);
+      if (i < 0) return;
+      if (e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        items[e.key === 'Home' ? 0 : items.length - 1].focus();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+      }
+    });
+    on(this.dockTheme, 'click', e => {
+      const b = e.target.closest('[data-theme]');
+      if (b) this.setThemePref(b.dataset.theme);
+    });
+    on(this.dockTheme, 'keydown', e => {
+      const d = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const buttons = this.dockThemeBtns;
+      const i = buttons.findIndex(b => b.dataset.theme === (this.ui.theme || 'auto'));
+      const next = buttons[(i + d + buttons.length) % buttons.length];
+      this.setThemePref(next.dataset.theme);
+      next.focus({ preventScroll: true });
+    });
+  }
+
+  // With no toolbar popover open, the SDK works on the docks. Opening one switches it to its own surfaces.
+  useView(view) {
+    Object.assign(this, view);
+    this.view = view;
+  }
+
+  inView(view, fn) {
+    const previous = this.view;
+    if (previous === view) return fn();
+    this.useView(view);
+    try {
+      return fn();
+    } finally {
+      this.useView(previous);
+    }
+  }
+
+  // The open popover renders itself; the docks then repeat that render from the same state.
+  mirror(fn) {
+    if (!this.views || this.view !== this.views.native || this.mirroring) return;
+    this.mirroring = true;
+    try {
+      this.inView(this.views.dock, fn);
+    } finally {
+      this.mirroring = false;
+    }
   }
 
   async showDocks() {
     await this.checkCompanion();
     if (this.destroyed) return;
-    this.renderList();
-    this.renderMenu(true);
+    this.inView(this.views.dock, () => {
+      this.renderList();
+      this.renderMenu(true);
+    });
     for (const root of this.dockRoots) root.removeAttribute('data-loading');
   }
 
@@ -117,22 +229,78 @@ class ExampleOverlay extends Hitmark {
     }
   }
 
-  // The toolbar's list and Copy-menu triggers bring the docked panel into view instead of a popover.
+  // The docked menu shows the theme row where the SDK does: in the Copy menu on a full toolbar.
+  syncDockTheme() {
+    if (!this.views) return;
+    if (this.views.native.menu.contains(this.themeSwitch)) this.views.dock.menu.append(this.dockTheme);
+    else this.dockTheme.remove();
+    const value = this.ui.theme || 'auto';
+    for (const b of this.dockThemeBtns) {
+      b.setAttribute('aria-checked', String(b.dataset.theme === value));
+      b.tabIndex = b.dataset.theme === value ? 0 : -1;
+    }
+  }
+
+  renderThemeSwitch() {
+    super.renderThemeSwitch();
+    this.syncDockTheme();
+  }
+
+  fitToolbar(...args) {
+    if (!this.views) return super.fitToolbar(...args);
+    const margin = this.inView(this.views.native, () => super.fitToolbar(...args));
+    this.syncDockTheme();
+    return margin;
+  }
+
+  // The toolbar's Batch/History and Copy triggers open the SDK's own popovers, beside the toolbar.
   togglePanel(name, tab) {
-    if (!this.dockRoots || (name !== 'list' && name !== 'menu')) return super.togglePanel(name, tab);
-    super.togglePanel(null);
-    this.dockHosts[name].scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' });
-    if (name === 'list') this.setTab(tab ?? 'batch');
-    const focus = name === 'list'
-      ? this.lBody.querySelector('.history-note, .item, .btn') || (this.tab === 'history' ? this.tabHist : this.tabBatch)
-      : this.menuList.querySelector('[aria-checked="true"]:not([disabled])') || this.menuList.querySelector('.mi:not([disabled])');
-    focus?.focus({ preventScroll: true });
+    if (!this.views) return super.togglePanel(name, tab);
+    this.cancelDelete?.();
+    const selection = this.historySelection;
+    if (name === 'list' || name === 'menu') this.useView(this.views.native);
+    super.togglePanel(name, tab);
+    if (this.panel === 'list' || this.panel === 'menu') return;
+    this.useView(this.views.dock);
+    // The docked list still shows the History note that was open in it (or in the popover).
+    this.historySelection = selection;
+  }
+
+  syncDockTabs() {
+    this.tabBatch.setAttribute('aria-selected', String(this.tab === 'batch'));
+    this.tabHist.setAttribute('aria-selected', String(this.tab === 'history'));
+  }
+
+  renderList() {
+    this.renderingList = true;
+    try {
+      super.renderList();
+    } finally {
+      this.renderingList = false;
+    }
+    this.mirror(() => (this.syncDockTabs(), super.renderList()));
+  }
+
+  renderHistory(reveal) {
+    super.renderHistory(reveal);
+    if (!this.renderingList) this.mirror(() => super.renderList());
+  }
+
+  renderMenu(checked) {
+    super.renderMenu(checked);
+    this.mirror(() => super.renderMenu(true));
+  }
+
+  // A repeated render must not reveal, preview or scroll again: the popover already did.
+  previewHistory(...args) {
+    if (!this.mirroring) return super.previewHistory(...args);
   }
 
   positionHistoryPreview(g) {
-    if (!this.dockRoots || this.historyPreview) return super.positionHistoryPreview(g);
+    if (!this.views || this.historyPreview) return super.positionHistoryPreview(g);
+    // History previews sit just before the SDK's own list, also while a docked list is the active one.
     const insert = this.root.insertBefore;
-    this.root.insertBefore = (node, ref) => insert.call(this.root, node, ref?.parentNode === this.root ? ref : this.listSlot);
+    this.root.insertBefore = (node, ref) => insert.call(this.root, node, ref?.parentNode === this.root ? ref : this.views.native.list);
     try {
       return super.positionHistoryPreview(g);
     } finally {
@@ -141,18 +309,18 @@ class ExampleOverlay extends Hitmark {
   }
 
   placeNear(panel, anchor) {
-    if (this.dockRoots && (panel === this.list || panel === this.menu)) return;
+    if (this.views && (panel === this.views.dock.list || panel === this.views.dock.menu)) return;
     super.placeNear(panel, anchor);
   }
 
   persist(save) {
     super.persist(save);
-    if (this.dockRoots && this.panel !== 'list') this.renderList();
+    if (this.views && this.panel !== 'list') this.renderList();
   }
 
   renderGo() {
     super.renderGo();
-    if (this.dockRoots && this.loaded) this.renderMenu(true);
+    if (this.views && this.loaded) this.renderMenu(true);
   }
 
   // Delete confirmations sit inside their panel, positioned from the floating panel's --x and --y.
