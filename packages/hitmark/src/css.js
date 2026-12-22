@@ -329,7 +329,7 @@ kbd {
 .send > button { height: 32px; display: flex; align-items: center; gap: 6px; color: inherit; border-radius: 9px; transition: opacity 120ms ease, transform 160ms var(--ease-out); }
 .send .go { padding: 0 8px 0 10px; font-size: 12px; font-weight: 500; white-space: nowrap; border-radius: 9px 0 0 9px; }
 /* Keep the full toolbar's original hit area and compact breakpoint for short labels. */
-.toolbar:not([data-compact]) .send:not([data-guest]) .go { min-width: 118px; justify-content: center; }
+.toolbar:not([data-compact], [data-icons]) .send:not([data-guest]) .go { min-width: 118px; justify-content: center; }
 :host([data-review-idle]) { display: none !important; }
 .send[data-guest] .go { border-radius: 9px; }
 .send .go .tname { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
@@ -338,29 +338,25 @@ kbd {
 .send > button:active { transform: scale(0.97); }
 .send[data-busy] .go { opacity: 0.6; pointer-events: none; }
 
-/* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Text, Copy (icon), More.
-   Batch and History, eye, the copy-target chevron and the theme row live in the '⋯ More' menu. The spacing comes from
-   --hm-gap (JS shrinks it only if the bar would still overflow). Desktop (no data-compact) is untouched. */
+/* Icons keep the split button. Compact moves secondary actions into More. */
 .tb-more { display: none; }
 .toolbar[data-compact] .tb-more { display: grid; }
-.toolbar[data-compact] :is(.sep, .tb[data-action="history"], .tb[data-action="eye"], .send .more, .send .go .tname) { display: none; }
-.toolbar[data-compact] .send { margin-left: 0; }
-.toolbar[data-compact] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
-@media (min-width: 352px) and (pointer: fine), (min-width: 400px) {
-  .toolbar[data-compact] .send[data-guest] .go { width: auto; padding-inline: 8px; }
-  .toolbar[data-compact] .send[data-guest] .go .tname { display: block; }
-  .toolbar[data-compact] .send[data-guest] .go .swap { display: none; }
-}
+.toolbar[data-compact] :is(.tb[data-action="history"], .tb[data-action="eye"], .send .more) { display: none; }
+.toolbar:is([data-icons], [data-compact]) .sep { display: none; }
+.toolbar:is([data-icons], [data-compact]) .send { margin-left: 0; }
+.toolbar:is([data-icons], [data-compact=""]) .send .go .tname { display: none; }
+.toolbar[data-icons] .send .go { width: 44px; padding: 0; justify-content: center; }
+.toolbar[data-compact="share"] .send .go { width: 132px; padding: 0; justify-content: center; }
+.toolbar[data-compact=""] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
 .toolbar[data-compact] .tbar-clip, .toolbar[data-compact] .tbar-tools { gap: var(--hm-gap, 2px); }
-/* Coarse pointers: 44px hit areas. Visuals stay 32px; the gap makes room and an invisible ::before fills it
-   (6px above/below reaches the 44px bar edges; half the gap each side). */
-.toolbar[data-coarse] .tbar-clip, .toolbar[data-coarse] .tbar-tools { gap: var(--hm-gap, 12px); }
-.toolbar[data-coarse] .send > button { position: relative; }
-.toolbar[data-coarse] .send .more { width: 44px; }
-.toolbar[data-coarse]:not([data-compact]) .send > button::before { content: ""; position: absolute; inset: -6px 0; }
-.toolbar[data-coarse] .tb::before,
+/* 44px targets: split buttons extend vertically only, other controls fill half the gap on each side. */
+.toolbar:is([data-coarse], [data-icons], [data-compact="share"]) :is(.tbar-clip, .tbar-tools) { gap: var(--hm-gap, 12px); }
+.toolbar:is([data-coarse], [data-icons]) .send .more { width: 44px; }
+.toolbar:is([data-coarse], [data-icons]) .send > button { position: relative; }
+.toolbar:is([data-coarse], [data-icons]):not([data-compact]) .send > button::before { content: ""; position: absolute; inset: -6px 0; }
+.toolbar:is([data-coarse], [data-icons]) .tb::before,
 .toolbar[data-coarse][data-compact] .send > .go::before,
-.toolbar[data-coarse] .dot::after { content: ""; position: absolute; top: -6px; bottom: -6px; left: calc(var(--hm-gap, 12px) / -2); right: calc(var(--hm-gap, 12px) / -2); border-radius: 0; }
+.toolbar:is([data-coarse], [data-icons]) .dot::after { content: ""; position: absolute; top: -6px; bottom: -6px; left: calc(var(--hm-gap, 12px) / -2); right: calc(var(--hm-gap, 12px) / -2); border-radius: 0; }
 .hm-safe {
   position: fixed; left: 0; top: 0; width: 0; height: 0; visibility: hidden; pointer-events: none;
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
@@ -787,7 +783,7 @@ kbd {
 .delete-confirm::backdrop { background: transparent; }
 .delete-confirm .actions { justify-content: flex-end; gap: 8px; margin-top: 6px; }
 :is(.panel-foot, .delete-confirm) .btn:active { transform: none; }
-.root:has(.toolbar:is([data-compact], [data-coarse])) :is(.panel-foot, .delete-confirm) button { min-width: 44px; min-height: 44px; }
+.root:has(.toolbar:is([data-compact], [data-icons], [data-coarse])) :is(.panel-foot, .delete-confirm) button { min-width: 44px; min-height: 44px; }
 
 /* ---------- Clear fixed items prompt ----------
    Neutral chrome (never annotation red). Positioned instantly with the untransitioned translate of

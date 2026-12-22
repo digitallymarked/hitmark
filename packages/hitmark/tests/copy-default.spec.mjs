@@ -239,7 +239,7 @@ test('a legacy SDK scope still delivers the complete draft and records all', asy
 });
 
 test.describe('compact toolbar', () => {
-  test.use({ hasTouch: true, viewport: { width: 360, height: 720 } });
+  test.use({ hasTouch: true, viewport: { width: 320, height: 720 } });
   test('More selects without executing until primary tap', async ({ page }) => {
     const more = ui(page, '[data-action="overflow"]');
     const targets = ui(page, '[data-more="targets"]');

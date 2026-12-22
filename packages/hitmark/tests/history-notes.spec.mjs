@@ -215,8 +215,7 @@ test('keyboard navigation ends at the last note with no whole-round actions', as
   await button(page, 'Back').click();
   await expect(rows(page).last()).toBeFocused();
   await page.keyboard.press('Escape');
-  await ui(page, '.tb-more').click();
-  await ui(page, '[data-more=history]').click();
+  await ui(page, '[data-action=history]').click();
   await expect(rows(page)).toHaveCount(3);
   await expect(ui(page, '.history-advanced')).toHaveCount(0);
 });

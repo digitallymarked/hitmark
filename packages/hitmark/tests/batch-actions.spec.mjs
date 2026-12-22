@@ -197,13 +197,9 @@ test('cancelling still focuses the same note when a page change reorders the row
 for (const theme of ['light', 'dark']) test.describe(theme + ' touch', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
-  test('More opens the matching tab and both confirmations fit, with readable text and 44px actions', async ({ page }) => {
+  test('History opens the matching tab and both confirmations fit, with readable text and 44px actions', async ({ page }) => {
     await page.evaluate(pref => window.__hitmark.instance.setThemePref(pref), theme);
-    const open = async () => {
-      await ui(page, '.tb-more').tap();
-      await expect(ui(page, '[data-more=resolve-all]')).toHaveCount(0);
-      await ui(page, '[data-more=history]').tap();
-    };
+    const open = () => trigger(page).tap();
     await open();
     await expect(history(page)).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Escape');

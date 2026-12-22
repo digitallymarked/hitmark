@@ -386,7 +386,7 @@ kbd {
 .send > button { height: 32px; display: flex; align-items: center; gap: 6px; color: inherit; border-radius: 9px; transition: opacity 120ms ease, transform 160ms var(--ease-out); }
 .send .go { padding: 0 8px 0 10px; font-size: 12px; font-weight: 500; white-space: nowrap; border-radius: 9px 0 0 9px; }
 /* Keep the full toolbar's original hit area and compact breakpoint for short labels. */
-.toolbar:not([data-compact]) .send:not([data-guest]) .go { min-width: 118px; justify-content: center; }
+.toolbar:not([data-compact], [data-icons]) .send:not([data-guest]) .go { min-width: 118px; justify-content: center; }
 :host([data-review-idle]) { display: none !important; }
 .send[data-guest] .go { border-radius: 9px; }
 .send .go .tname { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
@@ -395,29 +395,25 @@ kbd {
 .send > button:active { transform: scale(0.97); }
 .send[data-busy] .go { opacity: 0.6; pointer-events: none; }
 
-/* Compact toolbar (narrow viewports, set by fitToolbar): logo, Point, Text, Copy (icon), More.
-   Batch and History, eye, the copy-target chevron and the theme row live in the '\u22EF More' menu. The spacing comes from
-   --hm-gap (JS shrinks it only if the bar would still overflow). Desktop (no data-compact) is untouched. */
+/* Icons keep the split button. Compact moves secondary actions into More. */
 .tb-more { display: none; }
 .toolbar[data-compact] .tb-more { display: grid; }
-.toolbar[data-compact] :is(.sep, .tb[data-action="history"], .tb[data-action="eye"], .send .more, .send .go .tname) { display: none; }
-.toolbar[data-compact] .send { margin-left: 0; }
-.toolbar[data-compact] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
-@media (min-width: 352px) and (pointer: fine), (min-width: 400px) {
-  .toolbar[data-compact] .send[data-guest] .go { width: auto; padding-inline: 8px; }
-  .toolbar[data-compact] .send[data-guest] .go .tname { display: block; }
-  .toolbar[data-compact] .send[data-guest] .go .swap { display: none; }
-}
+.toolbar[data-compact] :is(.tb[data-action="history"], .tb[data-action="eye"], .send .more) { display: none; }
+.toolbar:is([data-icons], [data-compact]) .sep { display: none; }
+.toolbar:is([data-icons], [data-compact]) .send { margin-left: 0; }
+.toolbar:is([data-icons], [data-compact=""]) .send .go .tname { display: none; }
+.toolbar[data-icons] .send .go { width: 44px; padding: 0; justify-content: center; }
+.toolbar[data-compact="share"] .send .go { width: 132px; padding: 0; justify-content: center; }
+.toolbar[data-compact=""] .send .go { width: 32px; padding: 0; justify-content: center; border-radius: 9px; }
 .toolbar[data-compact] .tbar-clip, .toolbar[data-compact] .tbar-tools { gap: var(--hm-gap, 2px); }
-/* Coarse pointers: 44px hit areas. Visuals stay 32px; the gap makes room and an invisible ::before fills it
-   (6px above/below reaches the 44px bar edges; half the gap each side). */
-.toolbar[data-coarse] .tbar-clip, .toolbar[data-coarse] .tbar-tools { gap: var(--hm-gap, 12px); }
-.toolbar[data-coarse] .send > button { position: relative; }
-.toolbar[data-coarse] .send .more { width: 44px; }
-.toolbar[data-coarse]:not([data-compact]) .send > button::before { content: ""; position: absolute; inset: -6px 0; }
-.toolbar[data-coarse] .tb::before,
+/* 44px targets: split buttons extend vertically only, other controls fill half the gap on each side. */
+.toolbar:is([data-coarse], [data-icons], [data-compact="share"]) :is(.tbar-clip, .tbar-tools) { gap: var(--hm-gap, 12px); }
+.toolbar:is([data-coarse], [data-icons]) .send .more { width: 44px; }
+.toolbar:is([data-coarse], [data-icons]) .send > button { position: relative; }
+.toolbar:is([data-coarse], [data-icons]):not([data-compact]) .send > button::before { content: ""; position: absolute; inset: -6px 0; }
+.toolbar:is([data-coarse], [data-icons]) .tb::before,
 .toolbar[data-coarse][data-compact] .send > .go::before,
-.toolbar[data-coarse] .dot::after { content: ""; position: absolute; top: -6px; bottom: -6px; left: calc(var(--hm-gap, 12px) / -2); right: calc(var(--hm-gap, 12px) / -2); border-radius: 0; }
+.toolbar:is([data-coarse], [data-icons]) .dot::after { content: ""; position: absolute; top: -6px; bottom: -6px; left: calc(var(--hm-gap, 12px) / -2); right: calc(var(--hm-gap, 12px) / -2); border-radius: 0; }
 .hm-safe {
   position: fixed; left: 0; top: 0; width: 0; height: 0; visibility: hidden; pointer-events: none;
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
@@ -844,7 +840,7 @@ kbd {
 .delete-confirm::backdrop { background: transparent; }
 .delete-confirm .actions { justify-content: flex-end; gap: 8px; margin-top: 6px; }
 :is(.panel-foot, .delete-confirm) .btn:active { transform: none; }
-.root:has(.toolbar:is([data-compact], [data-coarse])) :is(.panel-foot, .delete-confirm) button { min-width: 44px; min-height: 44px; }
+.root:has(.toolbar:is([data-compact], [data-icons], [data-coarse])) :is(.panel-foot, .delete-confirm) button { min-width: 44px; min-height: 44px; }
 
 /* ---------- Clear fixed items prompt ----------
    Neutral chrome (never annotation red). Positioned instantly with the untransitioned translate of
@@ -3658,36 +3654,45 @@ kbd {
       const n = (v) => parseFloat(v) || 0;
       return { t: n(cs.paddingTop), r: n(cs.paddingRight), b: n(cs.paddingBottom), l: n(cs.paddingLeft) };
     }
-    // Full toolbar when it fits with the normal 16px margins; otherwise compact: secondary controls move into
-    // '⋯ More', Copy becomes an icon. On coarse pointers controls get 44px hit areas; if even those
-    // don't fit, the spacing between them shrinks (CSS var --hm-gap) so the toolbar never overflows.
-    // No transitions: the toggled properties (display, gap, padding) aren't transitioned and the shell/clip insets
-    // are relative (calc(100% - 40px)), so a running collapse keeps going and nothing travels.
+    // Measure each layout at its natural spacing. Only the More fallback can shrink its gaps.
     fitToolbar(sa) {
       const tb = this.toolbar;
       const avail = innerWidth - sa.l - sa.r;
-      const wasCompact = !!this.compact;
+      const room = avail - 2 * EDGE2;
+      const focus = this.shadow.activeElement;
       tb.removeAttribute("data-compact");
+      tb.removeAttribute("data-icons");
       tb.style.removeProperty("--hm-gap");
       tb.toggleAttribute("data-coarse", typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
-      const full = tb.offsetWidth;
-      const compact = full + 2 * MARGIN > avail;
-      if (compact) {
+      const narrow = tb.offsetWidth + 2 * MARGIN > avail;
+      if (narrow) {
+        if (this.guest) tb.setAttribute("data-compact", "share");
+        else tb.setAttribute("data-icons", "");
+      }
+      if (narrow && tb.offsetWidth > room) {
+        tb.removeAttribute("data-icons");
         tb.setAttribute("data-compact", "");
-        const room = avail - 2 * EDGE2;
-        if (tb.offsetWidth > room) {
+        const over = tb.offsetWidth - room;
+        if (over > 0) {
           const n = [...this.clipEl.querySelectorAll(".dot, .tbar-tools > *")].filter((el) => el.offsetWidth > 0).length;
-          const over = tb.offsetWidth - room;
           const gap = parseFloat(getComputedStyle(this.tools).columnGap) || 0;
           tb.style.setProperty("--hm-gap", `${Math.max(0, gap - over / Math.max(1, n - 1))}px`);
         }
       }
-      this.compact = compact;
-      if (compact !== wasCompact) {
-        (compact ? this.omenu : this.menu).append(this.themeSwitch);
-        if (!compact && this.panel === "overflow") this.togglePanel(null);
+      const wasIcons = !!this.icons;
+      this.icons = tb.hasAttribute("data-icons");
+      if (this.icons) this.more.dataset.tip = this.more.getAttribute("aria-label");
+      else this.more.removeAttribute("data-tip");
+      if (this.icons !== wasIcons) this.hideTip();
+      const wasCompact = !!this.compact;
+      this.compact = tb.hasAttribute("data-compact");
+      if (this.compact !== wasCompact) {
+        if (this.panel === "overflow" || this.panel === "menu") this.togglePanel(null);
+        (this.compact ? this.omenu : this.menu).append(this.themeSwitch);
+        if (focus === this.btn.overflow || this.compact && [this.more, this.btn.eye, this.btn.history].includes(focus)) this.focusNotes();
+        this.hideTip();
       }
-      return compact ? EDGE2 : MARGIN;
+      return narrow ? EDGE2 : MARGIN;
     }
     placeToolbar() {
       const sa = this.safeArea();
@@ -5980,7 +5985,7 @@ kbd {
       const back = (el) => (this.compact ? this.btn.overflow : el).focus({ preventScroll: true });
       if (focus && this.panel === "menu" && this.menu.contains(focus)) back(this.more);
       if (focus && this.panel === "list" && this.list.contains(focus)) back(this.btn.history);
-      if (focus && this.panel === "overflow" && this.omenu.contains(focus)) this.btn.overflow.focus({ preventScroll: true });
+      if (focus && this.panel === "overflow" && this.omenu.contains(focus)) back(this.btn.history);
       this.previewHistory();
       this.historySelection = null;
       this.list.removeAttribute("data-open");

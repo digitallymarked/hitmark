@@ -249,7 +249,7 @@ test('another tab resolving all notes during copy prevents a second archive', as
 });
 
 test.describe('compact toolbar', () => {
-  test.use({ hasTouch: true, viewport: { width: 360, height: 720 } });
+  test.use({ hasTouch: true, viewport: { width: 320, height: 720 } });
   test('More → Copy or export → Copy waits for a tap and includes both routes', async ({ page }) => {
     await mixedRoutes(page);
     await ui(page, '[data-action="overflow"]').tap();

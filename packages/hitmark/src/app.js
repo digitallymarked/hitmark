@@ -19,7 +19,7 @@ const chatResolve = {
 };
 const inMenu = (t) => t.id !== 'paths' && t.id !== 'files';
 const MARGIN = 16;
-const EDGE = 8; // compact toolbar: margin to the viewport (plus safe area)
+const EDGE = 8; // narrow toolbar: margin to the viewport (plus safe area)
 // Collapsed circle: DOT_SIZE px, inset DOT_INSET px inside the 44px toolbar box, concentric with the 32px glyph button.
 const DOT_INSET = 4;
 const DOT_SIZE = 36;
@@ -487,7 +487,7 @@ export class Hitmark {
       if (this.tipHandle) this.hideTip();
       this.schedule();
     }, { capture: true, passive: true });
-    // Resize / rotation: refit the toolbar (compact or full) at most once a frame, then once more after it settles.
+    // Resize / rotation: refit the toolbar at most once a frame, then once more after it settles.
     const refit = () => {
       if (!this.fitRaf) this.fitRaf = this.frame(() => ((this.fitRaf = 0), this.placeToolbar(), this.schedule()));
       this.clearAfter(this.fitT);
@@ -832,39 +832,46 @@ export class Hitmark {
     return { t: n(cs.paddingTop), r: n(cs.paddingRight), b: n(cs.paddingBottom), l: n(cs.paddingLeft) };
   }
 
-  // Full toolbar when it fits with the normal 16px margins; otherwise compact: secondary controls move into
-  // '⋯ More', Copy becomes an icon. On coarse pointers controls get 44px hit areas; if even those
-  // don't fit, the spacing between them shrinks (CSS var --hm-gap) so the toolbar never overflows.
-  // No transitions: the toggled properties (display, gap, padding) aren't transitioned and the shell/clip insets
-  // are relative (calc(100% - 40px)), so a running collapse keeps going and nothing travels.
+  // Measure each layout at its natural spacing. Only the More fallback can shrink its gaps.
   fitToolbar(sa) {
     const tb = this.toolbar;
     const avail = innerWidth - sa.l - sa.r;
-    const wasCompact = !!this.compact;
+    const room = avail - 2 * EDGE;
+    const focus = this.shadow.activeElement;
     tb.removeAttribute('data-compact');
+    tb.removeAttribute('data-icons');
     tb.style.removeProperty('--hm-gap');
-    // Measure with touch spacing before deciding whether the full toolbar fits.
     tb.toggleAttribute('data-coarse', typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
-    const full = tb.offsetWidth;
-    const compact = full + 2 * MARGIN > avail;
-    if (compact) {
+    const narrow = tb.offsetWidth + 2 * MARGIN > avail;
+    if (narrow) {
+      // Guests have a labelled Share button instead of a split Copy button.
+      if (this.guest) tb.setAttribute('data-compact', 'share');
+      else tb.setAttribute('data-icons', '');
+    }
+    if (narrow && tb.offsetWidth > room) {
+      tb.removeAttribute('data-icons');
       tb.setAttribute('data-compact', '');
-      const room = avail - 2 * EDGE;
-      if (tb.offsetWidth > room) {
-        // Shrink the per-control pitch (gap) until the bar fits; 32px visuals never shrink.
+      const over = tb.offsetWidth - room;
+      if (over > 0) {
         const n = [...this.clipEl.querySelectorAll('.dot, .tbar-tools > *')].filter((el) => el.offsetWidth > 0).length;
-        const over = tb.offsetWidth - room;
         const gap = parseFloat(getComputedStyle(this.tools).columnGap) || 0;
         tb.style.setProperty('--hm-gap', `${Math.max(0, gap - over / Math.max(1, n - 1))}px`);
       }
     }
-    this.compact = compact;
-    if (compact !== wasCompact) {
-      // The theme override follows the menu that is reachable: More (compact) or the Copy menu (full).
-      (compact ? this.omenu : this.menu).append(this.themeSwitch);
-      if (!compact && this.panel === 'overflow') this.togglePanel(null);
+    const wasIcons = !!this.icons;
+    this.icons = tb.hasAttribute('data-icons');
+    if (this.icons) this.more.dataset.tip = this.more.getAttribute('aria-label');
+    else this.more.removeAttribute('data-tip');
+    if (this.icons !== wasIcons) this.hideTip();
+    const wasCompact = !!this.compact;
+    this.compact = tb.hasAttribute('data-compact');
+    if (this.compact !== wasCompact) {
+      if (this.panel === 'overflow' || this.panel === 'menu') this.togglePanel(null);
+      (this.compact ? this.omenu : this.menu).append(this.themeSwitch);
+      if (focus === this.btn.overflow || (this.compact && [this.more, this.btn.eye, this.btn.history].includes(focus))) this.focusNotes();
+      this.hideTip();
     }
-    return compact ? EDGE : MARGIN;
+    return narrow ? EDGE : MARGIN;
   }
 
   placeToolbar() {
@@ -3314,7 +3321,7 @@ export class Hitmark {
     const back = (el) => ((this.compact ? this.btn.overflow : el).focus({ preventScroll: true }));
     if (focus && this.panel === 'menu' && this.menu.contains(focus)) back(this.more);
     if (focus && this.panel === 'list' && this.list.contains(focus)) back(this.btn.history);
-    if (focus && this.panel === 'overflow' && this.omenu.contains(focus)) this.btn.overflow.focus({ preventScroll: true });
+    if (focus && this.panel === 'overflow' && this.omenu.contains(focus)) back(this.btn.history);
     this.previewHistory();
     this.historySelection = null;
     this.list.removeAttribute('data-open');
